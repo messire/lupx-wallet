@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -63,6 +63,8 @@ import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component'
 import { MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { WalletsListComponent } from '../../components/wallets-list/wallets-list.component';
 import { WalletCardViewModel, WalletsListIntent, WalletsListViewModel } from '../../view-models/wallets-list.view-model';
+import { WALLET_CARD_ATTRIBUTE } from '../../view-models/wallet-card-gesture.directive';
+import { ThemeService } from '../../../../core/theme/theme.service';
 
 /** An action awaiting user confirmation before an irreversible API call. */
 interface PendingWalletAction {
@@ -144,6 +146,7 @@ export class WalletsComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly motionEvents = inject(MotionEventsService);
+  private readonly themeService = inject(ThemeService);
   /** Default renderer of slot `wallets.list` (ADR-0015 §4). */
   protected readonly walletsListRenderer = WalletsListComponent;
   protected readonly walletIcon = walletIcon;
@@ -353,6 +356,11 @@ export class WalletsComponent implements OnInit {
       if (this.editingWallet()) {
         this.editNameInput()?.nativeElement.focus();
       }
+    });
+    // A theme switch replaces the card renderer (ADR-0015 §4): the captured card is gone, its pointerup never comes.
+    effect(() => {
+      this.themeService.theme();
+      untracked(() => this.abortCardGesture());
     });
   }
 
@@ -1348,6 +1356,37 @@ export class WalletsComponent implements OnInit {
     this.cancelCardDrag();
   }
 
+  /**
+   * The end of a drag whose card no longer gets the pointer (its renderer was replaced, the capture was lost): the
+   * `pointerup` bubbles to the document instead. A drag the card already ended is gone by then — nothing happens.
+   */
+  @HostListener('document:pointerup', ['$event'])
+  onDocumentPointerUp(pointer: PointerEvent): void {
+    if (this.cardDrag()?.pointerId === pointer.pointerId) {
+      this.onCardPointerUp(pointer);
+    }
+  }
+
+  @HostListener('document:pointercancel', ['$event'])
+  onDocumentPointerCancel(pointer: PointerEvent): void {
+    if (this.cardDrag()?.pointerId === pointer.pointerId) {
+      this.onCardPointerCancel();
+    }
+  }
+
+  /** The window lost focus mid-gesture (another app, a system dialog): no `pointerup` will reach the page. */
+  @HostListener('window:blur')
+  onWindowBlurForCardDrag(): void {
+    this.abortCardGesture();
+  }
+
+  /** Drops any card gesture in progress — drag, pending drag, long press — with its ghost, highlight and timers. */
+  private abortCardGesture(): void {
+    if (this.cardDrag() || this.pendingCardDrag || this.cardLongPress.pending) {
+      this.onCardPointerCancel();
+    }
+  }
+
   private startCardDrag(pending: PendingCardDrag, x: number, y: number): void {
     if (this.pendingCardDrag !== pending) {
       return;
@@ -1389,13 +1428,20 @@ export class WalletsComponent implements OnInit {
     }
   }
 
-  /** The id of the wallet card under the point, if any. */
+  /**
+   * The id of the wallet card under the point, if any: a card of this page's `wallets.list` slot, found by the shared
+   * marker of `WalletCardGestureDirective` — never by a renderer's own classes (issue #128: the lookup by the
+   * default renderer's `.wallets-grid` found no card in the other seven themes, so a drop opened nothing).
+   */
   private walletIdAt(x: number, y: number): string | null {
     if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
       return null;
     }
-    const card = document.elementFromPoint(x, y)?.closest<HTMLElement>('.wallets-grid [data-wallet-id]');
-    return card?.dataset['walletId'] ?? null;
+    const card = document.elementFromPoint(x, y)?.closest<HTMLElement>(`[${WALLET_CARD_ATTRIBUTE}]`);
+    if (!card || !this.host.nativeElement.contains(card) || card.closest('dialog')) {
+      return null;
+    }
+    return card.dataset['walletId'] ?? null;
   }
 
   /** Near the top/bottom edge of the viewport the page scrolls, so a card below the fold can be reached. */

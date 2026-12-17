@@ -60,7 +60,12 @@ function dateParts(iso: string): { dayMonth: string; year: string } {
               <tbody>
                 @for (transfer of vm().rows; track transfer.id) {
                   @let date = parts(transfer.date);
-                  <tr [class.is-deleted]="transfer.deleted" [class.is-group-start]="transfer.groupStart" [class.is-inked]="inked().has(transfer.id)">
+                  <tr
+                    [class.is-deleted]="transfer.deleted"
+                    [class.is-group-start]="transfer.groupStart"
+                    [class.is-inked]="inked().has(transfer.id)"
+                    [class.has-meta]="!!transfer.rateText || !!transfer.feeText"
+                  >
                     <td class="date-col"><span class="date">{{ date.dayMonth }}</span><span class="year">.{{ date.year }}</span></td>
                     <td class="who who--from">{{ transfer.sourceWalletName }}</td>
                     <td class="stroke-col" aria-hidden="true">
@@ -74,6 +79,9 @@ function dateParts(iso: string): { dayMonth: string; year: string } {
                       <span class="rn-amt">{{ transfer.amountText }}</span>
                       @if (transfer.rateText; as rate) {
                         <small>{{ rate }}</small>
+                      }
+                      @if (transfer.feeText; as fee) {
+                        <small class="transfer-fee">{{ fee }}</small>
                       }
                       @if (transfer.deleted) {
                         <span class="rn-chip rn-chip--shu">Удалён</span>
@@ -247,7 +255,18 @@ function dateParts(iso: string): { dayMonth: string; year: string } {
       .amounts {
         grid-column: 2;
         grid-row: 2 / span 2;
+        min-width: 0;
         white-space: normal;
+      }
+      .amounts .rn-amt {
+        white-space: nowrap;
+      }
+      /* A conversion or a fee (issue #120): the amount with its rate and fee takes a line of its own under the names,
+         so they keep their width (review #120 C-120-2); the rate wraps at « · ». */
+      .xfers tr.has-meta .amounts {
+        grid-column: 1 / 3;
+        grid-row: auto;
+        margin-top: 2px;
       }
       .actions {
         grid-column: 3;

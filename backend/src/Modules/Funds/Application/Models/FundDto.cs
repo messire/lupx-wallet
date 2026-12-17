@@ -54,6 +54,17 @@ public sealed record FundDto(
 
     /// <summary>Deadline: what no contribution date before the deadline can take, in the strategy's account currency.</summary>
     public decimal? ScheduleDeficit { get; init; }
+
+    // ---- #125 ----
+
+    /// <summary>Goal, Debt or Unclassified (a legacy fund outside the debt queue until its type is chosen).</summary>
+    public FundKind Kind { get; init; }
+
+    /// <summary>A debt whose return date (TargetDate) is before today and that is not fully returned (remaining &gt; 0).</summary>
+    public bool IsOverdue { get; init; }
+
+    /// <summary>The fund takes part in the debt repayment queue of a financial plan (#126): an active Debt without a loan link.</summary>
+    public bool InDebtQueue { get; init; }
 }
 
 /// <summary>Automatic schedule of a fund (R3): wallet + currency of the account, day, Fixed amount, start, revision.</summary>

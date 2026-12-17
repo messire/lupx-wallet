@@ -101,6 +101,19 @@ export const RPG_JOURNAL_STYLES = `
     font-weight: 700;
     font-size: 14.5px;
   }
+  /* Issue #130: the description — a second line under the category, at most two lines (full text in title). */
+  .row-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    margin-top: 2px;
+    max-width: 42ch;
+    font-size: 12.5px;
+    color: var(--rpg-ink-2);
+  }
+
   .row-note,
   .main-col small,
   .amount-col small {

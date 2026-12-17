@@ -8,6 +8,7 @@ import { appendPage } from '@shared/pagination/cursor-page';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Money, formatAmount, formatMoney } from '@shared/money/money';
 import { formatRate } from '@shared/money/rate-math';
+import { amountWithExact, exactAmountTitle, feeAmountText } from '@shared/transfers/transfer-fee';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
@@ -515,6 +516,7 @@ export class TransfersComponent implements OnInit {
       targetWalletName: target,
       amountText: amount,
       rateText: this.isConversion(transfer) ? this.rateText(transfer) : null,
+      feeText: this.feeText(transfer),
       deleted: transfer.isDeleted,
       actionsLabel: `Действия с переводом: ${source} → ${target}, ${amount}, ${transfer.transferDate}`,
     };
@@ -534,17 +536,66 @@ export class TransfersComponent implements OnInit {
     return !!transfer.targetAmount && transfer.targetAmount.currencyId !== transfer.amount.currencyId;
   }
 
-  /** «100.00 EUR → 108.32 USD» for a conversion, the single amount otherwise. */
+  /**
+   * «100.00 EUR → 108.32 USD» for a conversion, «100.00 EUR → 98.00 EUR» for one currency with a fee (issue #120), the
+   * single amount otherwise.
+   */
   amountText(transfer: Transfer): string {
-    return this.isConversion(transfer) ? `${this.money(transfer.amount)} → ${this.money(transfer.targetAmount)}` : this.money(transfer.amount);
+    return this.isConversion(transfer) || transfer.fee
+      ? `${this.money(transfer.amount)} → ${this.money(transfer.targetAmount)}`
+      : this.money(transfer.amount);
   }
 
-  /** «1 EUR = 1.0832 USD». */
+  /**
+   * «1 EUR = 1.0832 USD» — the conversion rate (T / N); with a fee also the effective one (T / G):
+   * «1 EUR = 1.1 USD · с комиссией 1.078» (issue #120).
+   */
   rateText(transfer: Transfer): string {
+    const conversion = this.rateValueText(transfer, transfer.conversionRate ?? transfer.rate);
+    if (!transfer.fee) {
+      return conversion;
+    }
+    // Each rate is one unbreakable piece: a narrow row wraps the line only at « · » (review #120 C-120-2).
+    const unbreakable = (text: string) => text.replace(/ /g, '\u00a0');
+    return `${unbreakable(conversion)} · ${unbreakable(`с комиссией ${formatAmount(formatRate(transfer.rate))}`)}`;
+  }
+
+  /** «1 EUR = 1.1 USD» — the conversion rate T / N of a conversion (the detail view). */
+  conversionRateText(transfer: Transfer): string {
+    return this.rateValueText(transfer, transfer.conversionRate ?? transfer.rate);
+  }
+
+  /** «1 EUR = 1.078 USD» — the effective rate T / G, the fee included. */
+  effectiveRateText(transfer: Transfer): string {
+    return this.rateValueText(transfer, transfer.rate);
+  }
+
+  /** «Комиссия 2.00 EUR (2.5 %)» of a transfer with a fee (issue #120); `null` without one. */
+  feeText(transfer: Transfer): string | null {
+    const fee = transfer.fee;
+    if (!fee) {
+      return null;
+    }
+    const code = fee.amount.currencyCode ?? this.currencies().find((currency) => currency.id === fee.amount.currencyId)?.code;
+    const amount = feeAmountText(fee.amount.amount, code, this.money(fee.amount));
+    return fee.mode === 'Percent' ? `Комиссия ${amount} (${fee.value}\u00a0%)` : `Комиссия ${amount}`;
+  }
+
+  /** An exact amount with its code and, when display rounding hides digits, the exact value («2.50 EUR (точно 2.49975)»). */
+  exactMoney(value: Money): string {
+    return amountWithExact(value.amount, value.currencyCode ?? this.currencies().find((currency) => currency.id === value.currencyId)?.code);
+  }
+
+  /** The full exact value as a tooltip when {@link exactMoney} cut it (review #120 R-120-3); `null` otherwise. */
+  exactTitle(value: Money): string | null {
+    return exactAmountTitle(value.amount, value.currencyCode ?? this.currencies().find((currency) => currency.id === value.currencyId)?.code);
+  }
+
+  private rateValueText(transfer: Transfer, rate: string): string {
     const from = this.money({ ...transfer.amount, amount: '1' });
     // A rate is not money (ADR-0012 М19): up to 6 decimals, not the target currency's minor unit.
     const target = transfer.targetAmount;
     const code = target.currencyCode ?? this.currencies().find((currency) => currency.id === target.currencyId)?.code;
-    return `${from} = ${formatAmount(formatRate(transfer.rate))}${code ? ` ${code}` : ''}`;
+    return `${from} = ${formatAmount(formatRate(rate))}${code ? ` ${code}` : ''}`;
   }
 }

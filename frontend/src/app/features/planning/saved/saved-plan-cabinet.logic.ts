@@ -100,7 +100,7 @@ export const EDITOR_GROUPS: readonly EditorGroupDefinition[] = [
   { group: 'Income', title: 'Доходы', add: '+ Доход' },
   { group: 'Payments', title: 'Плановые платежи', add: '+ Платёж' },
   { group: 'Everyday', title: 'Повседневные расходы', add: '+ Лимит' },
-  { group: 'Goals', title: 'Цели и накопления', add: '+ Цель/накопление' },
+  { group: 'Goals', title: 'Цели и накопления', add: '+ Накопление / долги' },
 ];
 
 export const GROUP_TITLES: Record<SavedPlanMatrixGroupName, string> = {
@@ -116,7 +116,8 @@ export const GROUP_KINDS: Record<Exclude<SavedPlanMatrixGroupName, 'Unknown'>, r
   Income: ['PlannedTransaction'],
   Payments: ['PlannedTransaction', 'Loan'],
   Everyday: ['Everyday', 'BudgetCategory'],
-  Goals: ['Fund'],
+  // #127: a goal saving or the shared debt repayment budget; a legacy link to a fund (its own schedule) stays linkable.
+  Goals: ['GoalSaving', 'DebtRepayment', 'Fund'],
 };
 
 export function rowKey(row: Pick<SavedPlanMatrixRow, 'kind' | 'sourceId'>): string {
@@ -245,6 +246,7 @@ export function sourceLink(kind: SavedPlanEntryKind, sourceId: string, month: st
     case 'Loan':
       return { path: '/obligations/loans', query: { loanId: sourceId } };
     case 'Fund':
+    case 'GoalSaving':
       return { path: '/funds', query: { fundId: sourceId } };
     case 'BudgetCategory':
       return { path: '/planning/budgets', query: month ? { month } : {} };
@@ -259,6 +261,7 @@ export function auditLink(kind: SavedPlanEntryKind, sourceId: string): SourceLin
     PlannedTransaction: 'PlannedTransaction',
     Loan: 'Loan',
     Fund: 'Fund',
+    GoalSaving: 'Fund',
     BudgetCategory: 'ExpenseCategory',
   };
   const type = entityType[kind];
@@ -279,9 +282,18 @@ export function overlapConflicts(error: unknown): SavedPlanOverlap[] | null {
   return body.conflicts as SavedPlanOverlap[];
 }
 
+/** #126/#127: a `409` of a budget item already in another open plan (its text names the plan and the month) — not a version. */
+export function isFundBudgetConflict(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse) || error.status !== 409) {
+    return false;
+  }
+  const body = error.error as { type?: string } | null;
+  return (body?.type ?? '').includes('financial-plan-fund-budget-conflict');
+}
+
 /** A `409` of an optimistic version (the plan changed since it was read). */
 export function isVersionConflict(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && error.status === 409 && overlapConflicts(error) === null;
+  return error instanceof HttpErrorResponse && error.status === 409 && overlapConflicts(error) === null && !isFundBudgetConflict(error);
 }
 
 /** The answer of a create was not received: the source may exist (network, timeout, gateway) — never create it again blindly. */

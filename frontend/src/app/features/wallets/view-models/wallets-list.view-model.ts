@@ -9,15 +9,19 @@ import { IconName } from '@shared/ui/icon/icon.component';
  * only as a swatch/line with a contrasting ring, never as text colour (ADR-0015 §6).
  *
  * DOM contract the owner relies on (keep it in a theme renderer, or the feature degrades):
- * - each card element carries `data-wallet-id` (drop target lookup by `elementFromPoint`);
+ * - each card element carries the shared `WalletCardGestureDirective` (`[lwWalletCard]="wallet.id"
+ *   (lwWalletCardIntent)="action.emit($event)"`, wallet-card-gesture.directive.ts): it sets `data-wallet-id` and the
+ *   marker `data-wallet-card` (the owner's drop target lookup by `elementFromPoint` — never a renderer's own class,
+ *   issue #128) and forwards the card's pointer/touch/context-menu events as the intents below — one implementation for
+ *   every theme, a renderer does not bind these events itself;
  * - the «···» button carries `data-wallet-menu-trigger="<id>"` and sits inside an element with class
  *   `wallet-card__menu` (the page positions its popover from the trigger and returns focus to it);
  * - the wallet context menu (issue #65 §2) is required in every theme: forward the card's `contextmenu` as
  *   `context-menu` (right click, the browser's long press, ContextMenu key / Shift+F10 on the focused card) and its
  *   pointer events as `pointer` (the touch long press, ~500 ms, is detected by the owner; a move cancels it, so the
  *   page still scrolls); the owner builds the menu, the renderer never does;
- * - drag-to-transfer uses the same `pointer`/`touch-move` intents (mouse: a move; touch: a move after the long
- *   press); a renderer that does not forward them simply offers transfers through the menu only.
+ * - drag-to-transfer (UC-16) uses the same `pointer`/`touch-move` intents (mouse: a move; touch: a move after the long
+ *   press); the renderer only shows `drag` state of the view model (source, drop target, blocked).
  */
 
 export interface WalletAccountViewModel {

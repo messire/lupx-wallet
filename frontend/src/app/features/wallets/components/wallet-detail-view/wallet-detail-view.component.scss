@@ -275,6 +275,16 @@
   overflow-wrap: anywhere;
 }
 
+.tx__description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-badge);
+}
+
 .tx__meta {
   color: var(--lw-text-muted);
   font-size: var(--lw-type-badge);

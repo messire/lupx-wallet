@@ -61,8 +61,18 @@ describe('FundContributionsComponent', () => {
   let restoreDialog: () => void;
   let changed: string[];
 
-  function flush(items: FundContribution[], history: FundContributionExecution[] = []): void {
-    const model: FundContributions = { asOf: '2027-01-15', to: '2027-03-31', items, coverage: { metric: 'FreeBalance', status: 'Complete', reasons: [] } };
+  function flush(
+    items: FundContribution[],
+    history: FundContributionExecution[] = [],
+    planBudgetMonths: FundContributions['planBudgetMonths'] = [],
+  ): void {
+    const model: FundContributions = {
+      asOf: '2027-01-15',
+      to: '2027-03-31',
+      items,
+      coverage: { metric: 'FreeBalance', status: 'Complete', reasons: [] },
+      planBudgetMonths,
+    };
     httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`).flush(model);
     httpMock.expectOne((req) => req.url === `${api}/funds/contribution-executions`).flush(history);
     fixture.detectChanges();
@@ -94,6 +104,20 @@ describe('FundContributionsComponent', () => {
     expect(rows[0].textContent).toContain('покрыт частично');
     expect(rows[0].textContent).toContain('Исполнить');
     expect(rows[1].textContent).not.toContain('Исполнить');
+  });
+
+  it('critic M7: an occurrence in a month of a plan item is shown as superseded by it and is never offered for execution', () => {
+    flush(
+      [item(), item({ originalDate: '2026-12-15', date: '2027-01-15' })],
+      [],
+      [{ fundId: 'f-1', month: '2027-01', planId: 'fp-1', planName: 'Январь', kind: 'DebtRepayment' }],
+    );
+    const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('[data-testid="contribution-row"]'));
+    expect(rows[0].textContent).toContain('по статье «Погашение долгов» плана «Январь»');
+    expect(rows[0].textContent).not.toContain('Исполнить');
+    expect(component.canExecute(component.items()[0])).toBe(false);
+    // An open rest of a December occurrence (no item in December) is still the fund's own — offered as before.
+    expect(rows[1].textContent).toContain('Исполнить');
   });
 
   it('sends the TOTAL executed amount, suggests what is covered and rejects more than planned', () => {

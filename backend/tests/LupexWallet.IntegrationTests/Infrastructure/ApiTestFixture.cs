@@ -23,9 +23,16 @@ public sealed class ApiTestFixture : IAsyncLifetime
     private static readonly string? ExternalConnectionString =
         Environment.GetEnvironmentVariable("LUPEX_TEST_POSTGRES");
 
+    /// <summary>
+    /// Postgres image of the Testcontainers database; CI points it at a Docker Hub mirror
+    /// (Docker Hub rate-limits the shared runners). Default: the Docker Hub image.
+    /// </summary>
+    private static readonly string PostgresImage =
+        Environment.GetEnvironmentVariable("LUPEX_TEST_POSTGRES_IMAGE") is { Length: > 0 } image ? image : "postgres:16";
+
     private readonly PostgreSqlContainer? _container = ExternalConnectionString is null
         ? new PostgreSqlBuilder()
-            .WithImage("postgres:16")
+            .WithImage(PostgresImage)
             .WithDatabase("lupex_wallet")
             .WithUsername("postgres")
             .WithPassword("postgres")

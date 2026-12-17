@@ -22,10 +22,21 @@ public interface IFundReservesSource
     /// second one). Exactly one query, whatever the input.
     /// </summary>
     Task<IReadOnlyList<FundSpendingLink>> ListSpendingLinksAsync(IReadOnlyCollection<OperationId> operationIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// #126/#127 (Codex review of #133): the date from which the reserve journal of each of <paramref name="fundIds"/> is complete,
+    /// whatever the fund status (closing a goal never changes the completeness of its historical actuals); null — complete from its
+    /// start; an unknown id is absent. Exactly one query, whatever the input.
+    /// </summary>
+    Task<IReadOnlyDictionary<FundId, DateOnly?>> ListReserveJournalStartsAsync(IReadOnlyCollection<FundId> fundIds, CancellationToken cancellationToken);
 }
 
 /// <summary>An operation linked to a fund as its spending (one operation is a spending of at most one fund).</summary>
-public sealed record FundSpendingLink(OperationId OperationId, FundId FundId);
+public sealed record FundSpendingLink(OperationId OperationId, FundId FundId)
+{
+    /// <summary>#126: the fund was a Debt when the spending was recorded (critic C2: never by the current type) — an actual debt return.</summary>
+    public bool IsDebt { get; init; }
+}
 
 /// <param name="TargetAmount">Target in the fund currency.</param>
 /// <param name="RemainingToTarget">
@@ -46,7 +57,23 @@ public sealed record FundReserveView(
     Guid? LinkedLoanId,
     DateTimeOffset CreatedAt,
     IReadOnlyList<FundReserveAllocation> Allocations,
-    IReadOnlyList<CurrencyId> MissingRateCurrencyIds);
+    IReadOnlyList<CurrencyId> MissingRateCurrencyIds)
+{
+    /// <summary>#125: Goal, Debt or Unclassified.</summary>
+    public string Kind { get; init; } = "Unclassified";
+
+    /// <summary>#126: an active Debt without a loan link — a member of the debt repayment queue.</summary>
+    public bool InDebtQueue { get; init; }
+
+    /// <summary>Order of the queue (higher first, then the fund id).</summary>
+    public int Priority { get; init; }
+
+    /// <summary>The return date of a debt / the target date of a goal (never a payment date).</summary>
+    public DateOnly? TargetDate { get; init; }
+
+    /// <summary>#126: the reserve journal of the fund is complete from this business date; null — from its start.</summary>
+    public DateOnly? ReserveJournalFrom { get; init; }
+}
 
 /// <summary>A current allocation of the fund on one account (ADR-0012 М3): the amount is in the account currency.</summary>
 public sealed record FundReserveAllocation(WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Amount);

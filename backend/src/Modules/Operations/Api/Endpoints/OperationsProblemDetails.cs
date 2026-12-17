@@ -38,6 +38,8 @@ public static class OperationsProblemDetails
     public const string CurrencyRequiredType = "https://lupexwallet/errors/currency-required";
     public const string InvalidPartsType = "https://lupexwallet/errors/invalid-parts";
     public const string RateRequiredType = "https://lupexwallet/errors/rate-required";
+    public const string TransferFeeInvalidType = "https://lupexwallet/errors/transfer-fee-invalid";
+    public const string DescriptionInvalidType = "https://lupexwallet/errors/operation-description-invalid";
 
     /// <summary>400; the stage-2 errors carry their own type (docs/api/api-design.md, «Счета и мультивалютность»).</summary>
     public static ProblemDetails Validation(OperationsDomainException ex) => new()
@@ -51,6 +53,8 @@ public static class OperationsProblemDetails
             CurrencyRequiredException => CurrencyRequiredType,
             InvalidSpillPartsException => InvalidPartsType,
             RateRequiredException => RateRequiredType,
+            TransferFeeInvalidException => TransferFeeInvalidType,
+            OperationDescriptionInvalidException or OperationDescriptionNotAllowedException => DescriptionInvalidType,
             _ => ValidationType,
         },
     };

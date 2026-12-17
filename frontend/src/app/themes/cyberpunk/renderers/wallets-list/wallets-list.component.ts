@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IconComponent } from '@shared/ui/icon/icon.component';
-import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletsListIntent, WalletsListViewModel } from '../../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { CyberpunkPulse } from '../../motion/cyberpunk-pulse';
 
 /**
@@ -13,7 +14,7 @@ import { CyberpunkPulse } from '../../motion/cyberpunk-pulse';
 @Component({
   selector: 'lw-cp-wallets-list',
   standalone: true,
-  imports: [RouterLink, IconComponent],
+  imports: [WalletCardGestureDirective, RouterLink, IconComponent],
   providers: [CyberpunkPulse],
   templateUrl: './wallets-list.component.html',
   styleUrl: './wallets-list.component.scss',
@@ -26,9 +27,5 @@ export class CyberpunkWalletsListComponent {
 
   code(index: number): string {
     return `VLT-${String(index + 1).padStart(2, '0')}`;
-  }
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
   }
 }

@@ -64,3 +64,8 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* ADR-0026 §10: an executed schedule row (settled at creation without payments) — muted, its badge says «Исполнен». */
+.row--executed td {
+  color: var(--lw-text-muted);
+}

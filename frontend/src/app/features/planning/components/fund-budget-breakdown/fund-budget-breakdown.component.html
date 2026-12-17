@@ -1,0 +1,45 @@
+@if (budget(); as b) {
+  <div class="fbb" data-fund-budget [attr.data-status]="b.status">
+    <dl class="fbb__totals">
+      <div><dt>План</dt><dd data-fb="planned">{{ money(b.planned, b.currencyId) }}</dd></div>
+      <div><dt>Внесено</dt><dd data-fb="actual">{{ money(b.actual, b.currencyId) }}</dd></div>
+      <div><dt>Распределено</dt><dd data-fb="distributed">{{ money(b.distributed, b.currencyId) }}</dd></div>
+      <div><dt>Свободно</dt><dd data-fb="unallocated">{{ b.unallocated === null ? 'неизвестно' : money(b.unallocated, b.currencyId) }}</dd></div>
+      @if (b.repaid !== null) {
+        <div><dt>Погашено</dt><dd data-fb="repaid">{{ money(b.repaid) }}</dd></div>
+      }
+    </dl>
+    @if (statusLabels[b.status]; as status) {
+      <app-badge [tone]="b.status === 'RateMissing' ? 'warning' : 'neutral'" data-fb-status>{{ status }}</app-badge>
+    }
+    @if (b.allocations.length > 0) {
+      <ol class="fbb__list" aria-label="Распределение" data-fb-allocations>
+        @for (a of b.allocations; track a.fundId) {
+          <li [attr.data-allocation]="a.fundId" [attr.data-status]="a.status">
+            <span class="fbb__name">{{ a.name }}</span>
+            <span class="fbb__amount">{{ money(a.amount, b.currencyId) }}</span>
+            <span class="fbb__sub muted">{{ allocationLabel(a.status) }}@if (a.leftToProvide !== null) { · осталось {{ money(a.leftToProvide, a.fundCurrencyId) }}}</span>
+          </li>
+        }
+      </ol>
+    }
+    @for (warning of b.warnings; track $index) {
+      <p class="fbb__warning" role="status" data-fb-warning>{{ warning }}</p>
+    }
+  </div>
+}
+@if (queue().length > 0) {
+  <ol class="fbb__list fbb__queue" aria-label="Очередь долгов" data-debt-queue>
+    @for (debt of queue(); track debt.fundId) {
+      <li [attr.data-debt]="debt.fundId" [attr.data-status]="debt.status">
+        <span class="fbb__name">{{ debt.name }}</span>
+        <span class="fbb__amount">{{ money(debt.leftToProvide, debt.currencyId) }}</span>
+        <span class="fbb__sub muted">
+          {{ debtLabel(debt) }}
+          @if (debt.overdue) { · <span class="tone-danger" data-debt-overdue>просрочен</span> }
+          @else if (debt.overdueRisk) { · <span class="tone-warning" data-debt-risk>не успевает к {{ debt.targetDate ? formatDate(debt.targetDate) : '' }}</span> }
+        </span>
+      </li>
+    }
+  </ol>
+}

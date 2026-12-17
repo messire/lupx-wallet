@@ -86,6 +86,19 @@
     display: block;
   }
 
+  /* Issue #130: the description — a second line under the category, at most two lines (full text in title). */
+  .row-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    margin-top: 2px;
+    max-width: 42ch;
+    font: 400 12.5px/1.3 var(--nr-font-head);
+    color: var(--nr-ink-2);
+  }
+
   .row-note {
     display: block;
     font: italic 400 12.5px/1.3 var(--nr-font-head);
@@ -236,6 +249,14 @@
 
     grid-row: 2 / span 2;
     align-self: center;
+  }
+
+  /* A transfer with a rate or a fee (issue #120): the amount, the rate and the fee take a line of their own under the
+     names instead of a half-width column that cut them (review #120 C-120-2). */
+  .log tr.has-meta td.amt {
+    grid-column: 2 / -1;
+    grid-row: 4;
+    margin-top: 2px;
   }
 
   .log td.actions {

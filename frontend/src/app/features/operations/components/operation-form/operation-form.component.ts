@@ -1,4 +1,5 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, debounceTime, map, merge, of, switchMap } from 'rxjs';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -11,14 +12,20 @@ import {
   UpdateOperationRequest,
 } from '../../../../data-access/operations/operations-api.models';
 import {
+  OPERATION_DESCRIPTION_MAX_LENGTH,
   OPERATION_KINDS,
   OperationAccountOption,
   OperationCurrencyOption,
   OperationFormKind,
   OperationTypeOption,
   defaultOperationCurrencyId,
+  descriptionLengthValidator,
+  kindHasDescription,
+  normalizeDescription,
   operationCurrencyNote,
 } from '../../operations.models';
+import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
+import { SuggestInputComponent } from '@shared/ui/suggest-input/suggest-input.component';
 import { ExpenseSplitPreviewComponent } from '@shared/transfers/expense-split-preview/expense-split-preview.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
@@ -47,6 +54,8 @@ export interface OperationFormDraft {
   currencyId: string;
   amount: string;
   operationDate: string;
+  /** Issue #130 (absent in a draft saved before it). */
+  description?: string;
 }
 
 export interface WalletOption {
@@ -109,6 +118,7 @@ interface SplitKey {
     OperationTypeCreateDialogComponent,
     OperationTypePickerComponent,
     ExpenseSplitPreviewComponent,
+    SuggestInputComponent,
   ],
   templateUrl: './operation-form.component.html',
   styleUrl: './operation-form.component.scss',
@@ -120,6 +130,7 @@ export class OperationFormComponent {
   private readonly typesStore = inject(OperationTypesStore);
   private readonly editorReturn = inject(OperationTypesEditorReturn);
   private readonly lastOperationDate = inject(LastOperationDate);
+  private readonly operationsApi = inject(OperationsApiService);
 
   readonly wallets = input.required<WalletOption[]>();
   /** Only active types allowed for direct creation via /operations (behavior Income, Expense or DeltaAdjustment). */
@@ -236,7 +247,24 @@ export class OperationFormComponent {
     currencyId: ['', Validators.required],
     amount: ['', [Validators.required, amountValidator]],
     operationDate: [this.lastOperationDate.recent() ?? this.today(), Validators.required],
+    /** Issue #130: free text, ≤ 255 characters after trimming; income and expense only. */
+    description: ['', descriptionLengthValidator],
   });
+
+  // ---- Description (issue #130) ----
+
+  /**
+   * The «Описание» field is shown for an income or an expense — the behavior of the chosen type, or the create-form
+   * segment while no type is chosen yet; never for a delta adjustment.
+   */
+  readonly showDescription = computed(() =>
+    kindHasDescription(this.selectedBehaviorKindCode() ?? (this.isEditMode() ? null : this.kind())),
+  );
+  /** Descriptions already used in the chosen category (GET /operations/description-suggestions). */
+  readonly descriptionSuggestions = signal<string[]>([]);
+  /** Suggestions are asked for only once the user reaches the field (no request for a form that never uses it). */
+  private descriptionEngaged = false;
+  private readonly suggestionRequests = new Subject<{ typeId: string; text: string }>();
 
   // ---- Expense split preview (ADR-0012 §2, М7; UC-12) ----
 
@@ -258,7 +286,29 @@ export class OperationFormComponent {
   constructor() {
     this.form.controls.operationTypeId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((typeId) => this.updateSelectedBehaviorKind(typeId));
+      .subscribe((typeId) => {
+        this.updateSelectedBehaviorKind(typeId);
+        this.onDescriptionCategoryChanged(typeId);
+      });
+
+    // The suggestions follow the category and the typed text; a newer request cancels an older one (switchMap), so a
+    // late answer for another category never shows up. Typing is debounced, a category change is asked at once.
+    merge(
+      this.suggestionRequests.pipe(map((request) => ({ ...request, immediate: true }))),
+      this.form.controls.description.valueChanges.pipe(
+        debounceTime(200),
+        map((text) => ({ typeId: this.form.controls.operationTypeId.value, text: text ?? '', immediate: false })),
+      ),
+    )
+      .pipe(
+        switchMap(({ typeId, text }) =>
+          this.descriptionEngaged && typeId && this.showDescription()
+            ? this.operationsApi.descriptionSuggestions(typeId, text).pipe(catchError(() => of<string[]>([])))
+            : of<string[]>([]),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((suggestions) => this.descriptionSuggestions.set(suggestions));
 
     this.form.controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((walletId) => {
       this.selectedWalletId.set(walletId || null);
@@ -346,6 +396,7 @@ export class OperationFormComponent {
           currencyId: operation.amount.currencyId,
           amount: operation.amount.amount,
           operationDate: operation.operationDate,
+          description: operation.description ?? '',
         });
         this.amountValue.set(operation.amount.amount);
         this.operationDateValue.set(operation.operationDate);
@@ -381,6 +432,9 @@ export class OperationFormComponent {
     const parts = this.partsForSubmit(value);
     const partsField = parts !== undefined ? { parts } : {};
 
+    // Issue #130: trimmed, empty → null; only an income or an expense carries one.
+    const description = this.showDescription() ? normalizeDescription(value.description) : null;
+
     const editing = this.editingOperation();
     if (editing) {
       // Omitted currency keeps the operation's currency (openapi OperationUpdateRequest); on a move to another wallet
@@ -398,6 +452,8 @@ export class OperationFormComponent {
         ...currency,
         ...partsField,
         ...adjustment,
+        // Always sent on an edit: null clears the description (an absent field would keep it, openapi).
+        description,
       };
       this.save.emit(request);
       return;
@@ -411,6 +467,7 @@ export class OperationFormComponent {
       currencyId: value.currencyId,
       ...partsField,
       ...adjustment,
+      ...(description ? { description } : {}),
     };
     this.save.emit(request);
   }
@@ -440,6 +497,9 @@ export class OperationFormComponent {
     if (typeId && !this.visibleOperationTypes().some((type) => type.id === typeId)) {
       this.form.controls.operationTypeId.setValue('');
       this.form.controls.operationTypeId.markAsUntouched();
+    }
+    if (!this.showDescription() && this.form.controls.description.value) {
+      this.form.controls.description.setValue('');
     }
   }
 
@@ -491,6 +551,40 @@ export class OperationFormComponent {
 
   operationTypeError(): string | null {
     return fieldError(this.form.controls.operationTypeId, 'Выберите тип операции');
+  }
+
+  /** Too long is shown at once (no silent cut, issue #130), not only after the field is left. */
+  descriptionError(): string | null {
+    const error = this.form.controls.description.errors?.['descriptionLength'] as { actual: number } | undefined;
+    return error ? `Не длиннее ${OPERATION_DESCRIPTION_MAX_LENGTH} символов — сейчас ${error.actual}` : null;
+  }
+
+  /** The description field got focus: from now on the suggestions of the category are kept up to date. */
+  onDescriptionFocused(): void {
+    if (!this.descriptionEngaged) {
+      this.descriptionEngaged = true;
+    }
+    this.requestSuggestions(this.form.controls.operationTypeId.value);
+  }
+
+  /** A new category: the old suggestions go at once and the new category's ones are asked for. */
+  private onDescriptionCategoryChanged(typeId: string | null): void {
+    this.descriptionSuggestions.set([]);
+    if (!this.showDescription()) {
+      // A delta adjustment has no description: a text left in the hidden field would block or be sent.
+      if (this.form.controls.description.value) {
+        this.form.controls.description.setValue('', { emitEvent: false });
+        this.form.controls.description.updateValueAndValidity({ emitEvent: false });
+      }
+      return;
+    }
+    if (this.descriptionEngaged) {
+      this.requestSuggestions(typeId);
+    }
+  }
+
+  private requestSuggestions(typeId: string | null): void {
+    this.suggestionRequests.next({ typeId: typeId ?? '', text: this.form.controls.description.value ?? '' });
   }
 
   operationDateError(): string | null {
@@ -583,6 +677,7 @@ export class OperationFormComponent {
       operationTypeId: value.operationTypeId ?? '',
       amount: value.amount ?? '',
       operationDate: value.operationDate || this.today(),
+      description: value.description ?? '',
     });
     if (value.currencyId) {
       this.form.controls.currencyId.setValue(value.currencyId);

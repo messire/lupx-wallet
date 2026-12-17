@@ -2,7 +2,8 @@
   @for (wallet of vm().wallets; track wallet.id; let i = $index) {
     <li
       class="wallet-card ncard"
-      [attr.data-wallet-id]="wallet.id"
+      [lwWalletCard]="wallet.id"
+      (lwWalletCardIntent)="action.emit($event)"
       [class.is-archived]="wallet.isArchived"
       [class.is-sel]="wallet.selected"
       [class.is-draggable]="wallet.drag.draggable"
@@ -11,13 +12,6 @@
       [class.is-drop-blocked]="wallet.drag.dropBlocked"
       [class.is-hot]="hot().has(wallet.id)"
       [class.is-flow-src]="flowSource().has(wallet.id)"
-      (pointerdown)="pointer('down', wallet.id, $event)"
-      (pointermove)="pointer('move', wallet.id, $event)"
-      (pointerup)="pointer('up', wallet.id, $event)"
-      (pointercancel)="pointer('cancel', wallet.id, $event)"
-      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-      (dragstart)="$event.preventDefault()"
     >
       <header class="nc-head">
         <cs-swatch [color]="wallet.color" [size]="22" />

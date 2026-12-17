@@ -349,7 +349,7 @@ describe('WalletsComponent — UI v2', () => {
             operationDate: '2026-09-02',
             adjustmentMode: null,
             statedBalance: null,
-            transfer: { targetWalletId: second.id, targetAccountId: second.id, targetAmount: usd('5.00'), rate: '1', isManualRate: false },
+            transfer: { targetWalletId: second.id, targetAccountId: second.id, targetAmount: usd('5.00'), rate: '1', isManualRate: false, fee: null, transferAmount: usd('5.00'), conversionRate: '1' },
             isDeleted: false,
             deletedAt: null,
             createdAt: '',
@@ -364,6 +364,46 @@ describe('WalletsComponent — UI v2', () => {
       const detail = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail') as HTMLElement;
       expect(words(detail)).toContain('Перевод: Старый');
       expect(detail.textContent).not.toContain('другой кошелёк');
+    });
+
+    it('shows the transfer fee in the history of the target wallet too, in the row of the transfer (issue #120)', () => {
+      const fixture = create({ wallets: [base, second] });
+      params.next(convertToParamMap({ wallet: second.id }));
+      fixture.detectChanges();
+      httpMock.expectOne((r) => r.url === `${api}/operation-types/tree`).flush(page([]));
+      httpMock.expectOne(`${api}/wallets/${second.id}`).flush(second);
+      httpMock.expectOne((r) => r.url === `${api}/wallets/${second.id}/display-balance-history`).flush(page([]));
+      httpMock.expectOne((r) => r.url === `${api}/operations`).flush(
+        page([
+          {
+            id: 'tr-1',
+            kind: 'Transfer',
+            walletId: archived.id,
+            accountId: archived.id,
+            postings: [
+              { role: 'TransferSource', walletId: archived.id, accountId: archived.id, amount: usd('-5.10'), coveredAmount: null, rate: null, isManualRate: false },
+              { role: 'TransferTarget', walletId: second.id, accountId: second.id, amount: usd('5.00'), coveredAmount: null, rate: '0.980392', isManualRate: false },
+            ],
+            operationTypeId: null,
+            amount: usd('5.10'),
+            operationDate: '2026-09-02',
+            adjustmentMode: null,
+            statedBalance: null,
+            transfer: { targetWalletId: second.id, targetAccountId: second.id, targetAmount: usd('5.00'), rate: '0.980392', isManualRate: false, fee: { mode: 'Fixed', value: '0.10', amount: usd('0.10') }, transferAmount: usd('5.00'), conversionRate: '1' },
+            isDeleted: false,
+            deletedAt: null,
+            createdAt: '',
+            updatedAt: '',
+          },
+        ]),
+      );
+      const all = httpMock.expectOne((r) => r.url === `${api}/wallets` && r.params.get('includeArchived') === 'true');
+      all.flush(page([base, second, archived]));
+      fixture.detectChanges();
+
+      const detail = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail') as HTMLElement;
+      expect(words(detail)).toContain('комиссия 0.10 USD');
+      expect(words(detail).match(/Перевод: Старый/g)?.length).toBe(1);
     });
 
     it('an archived wallet gets no quick operation actions', () => {

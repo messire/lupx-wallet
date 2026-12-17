@@ -33,13 +33,28 @@ export interface Payment {
 
 export type LoanScheduleItemStatus = 'Paid' | 'Partial' | 'Overdue' | 'Expected';
 
+/** Why «change the payment amount» is unavailable for an item (ADR-0026 §3); null — available. */
+export type LoanScheduleAmountUnavailableReason = 'ItemPaid' | 'ItemExecuted' | 'LoanCancelled' | 'LoanRepaid';
+
 export interface LoanScheduleItem {
+  /** The item key with the loan (ADR-0026 §4): stable across amount changes and reloads; never an array index. */
+  position: number;
   dueDate: string;
   amount: Money;
   paidAmount: Money;
   outstandingAmount: Money;
   status: LoanScheduleItemStatus;
+  canChangeAmount: boolean;
+  changeAmountUnavailableReason: LoanScheduleAmountUnavailableReason | null;
+  /**
+   * ADR-0026 §10: executed — due before the business date when the loan was created; status Paid, settled without any
+   * payment or operation (paidAmount 0, nothing outstanding).
+   */
+  isExecuted: boolean;
 }
+
+/** ADR-0026 §7: a record stored before the schedule became the source of truth. */
+export type LoanLegacyKind = 'EmptySchedule' | 'Mismatch';
 
 export interface Loan {
   id: string;
@@ -49,7 +64,7 @@ export interface Loan {
   amountToRepay: Money;
   paidAmount: Money;
   remainingAmount: Money;
-  /** Sum of the schedule items — may differ from amountToRepay. */
+  /** Sum of the schedule items — equals amountToRepay unless the loan is legacy (ADR-0026). */
   scheduledAmount: Money;
   startDate: string;
   status: ObligationStatus;
@@ -64,37 +79,133 @@ export interface Loan {
   cancelledAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** ADR-0026 §6: version of the schedule, total, status and payment facts — required by every schedule write. */
+  scheduleRevision: string;
+  isLegacy: boolean;
+  legacyKind: LoanLegacyKind | null;
+  /** ADR-0026 §10: Σ executed items; remaining = amountToRepay − paidAmount − executedAmount. */
+  executedAmount: Money;
 }
 
 export type LoanPage = CursorPage<Loan>;
 
-export interface LoanCreateRequest {
+/** ADR-0026 §2: the monthly payment, the first date and exactly one of numberOfPayments / lastPaymentDate. */
+export interface LoanScheduleTerms {
+  monthlyPaymentAmount: string;
+  firstPaymentDate: string;
+  numberOfPayments?: number | null;
+  lastPaymentDate?: string | null;
+}
+
+/** The loan is created with its schedule in one request; the total is the sum of the schedule. */
+export interface LoanCreateRequest extends LoanScheduleTerms {
   creditorId: string;
   name: string;
   currencyId: string;
-  amountToRepay: string;
-  startDate: string;
   /** R1b: omitted/null — not set (PATCH is a full replacement: omitted clears it). */
   defaultWalletId?: string | null;
   expenseOperationTypeId?: string | null;
 }
 
-export type LoanUpdateRequest = Omit<LoanCreateRequest, 'currencyId'>;
+/** Details only: the schedule and the total are never changed here. startDate omitted — unchanged. */
+export interface LoanUpdateRequest {
+  creditorId: string;
+  name: string;
+  startDate?: string | null;
+  defaultWalletId?: string | null;
+  expenseOperationTypeId?: string | null;
+}
 
+export interface LoanSchedulePreviewItem {
+  position: number;
+  dueDate: string;
+  amount: string;
+  /** ADR-0026 §10: due before the business date — stored executed. */
+  isExecuted: boolean;
+}
+
+/** Server preview of the schedule of new terms (POST /loans/schedule-preview). */
+export interface LoanSchedulePreview {
+  items: LoanSchedulePreviewItem[];
+  numberOfPayments: number;
+  firstPaymentDate: string;
+  lastPaymentDate: string;
+  totalAmount: string;
+  /** ADR-0026 §10: items stored executed at creation, their sum and the remaining amount after creation. */
+  executedCount: number;
+  executedAmount: string;
+  remainingAmount: string;
+}
+
+/** An item of an explicit structure edit; position omitted — a new item. */
 export interface LoanScheduleItemInput {
+  position?: number | null;
   dueDate: string;
   amount: string;
 }
 
 export interface LoanScheduleReplaceRequest {
   items: LoanScheduleItemInput[];
+  expectedRevision?: string;
+  acceptLegacyReconciliation?: boolean;
 }
 
-export interface LoanScheduleGenerateRequest {
-  firstPaymentDate: string;
-  /** 1…600. */
-  numberOfPayments: number;
+/** «Fill the schedule» of a legacy loan with an empty schedule. */
+export interface LoanScheduleGenerateRequest extends LoanScheduleTerms {
+  expectedRevision: string;
+  acceptLegacyReconciliation: boolean;
 }
+
+export type LoanScheduleAmountScope = 'Single' | 'ThisAndFollowing';
+
+export interface LoanScheduleAmountChangeRequest {
+  amount: string;
+  scope: LoanScheduleAmountScope;
+  expectedRevision?: string;
+  acceptLegacyReconciliation?: boolean;
+}
+
+export interface LoanScheduleTotals {
+  amountToRepay: Money;
+  scheduledAmount: Money;
+  paidAmount: Money;
+  remainingAmount: Money;
+  /** ADR-0026 §10: Σ executed items. */
+  executedAmount: Money;
+}
+
+export interface LoanScheduleChangeRow {
+  position: number;
+  oldDueDate: string | null;
+  oldAmount: Money | null;
+  newDueDate: string | null;
+  newAmount: Money | null;
+  /** Paid part after the change (FIFO of the same counted payments). */
+  paidAmount: Money;
+  status: LoanScheduleItemStatus | null;
+  affected: boolean;
+  /** ADR-0026 §10: executed item (kept as is). */
+  isExecuted: boolean;
+}
+
+/** Server preview of a schedule write: the same rules as the write (ADR-0026 §3). */
+export interface LoanScheduleChangePreview {
+  loanId: string;
+  kind: 'Amount' | 'Structure' | 'Fill';
+  scheduleRevision: string;
+  isLegacy: boolean;
+  legacyKind: LoanLegacyKind | null;
+  requiresLegacyReconciliation: boolean;
+  affectedCount: number;
+  excludedPaidCount: number;
+  before: LoanScheduleTotals;
+  after: LoanScheduleTotals;
+  rows: LoanScheduleChangeRow[];
+}
+
+/** ProblemDetails types the UI tells apart (ADR-0026 §6–§7). */
+export const SCHEDULE_REVISION_CONFLICT_TYPE = 'https://lupexwallet/errors/debts-schedule-revision-conflict';
+export const LEGACY_RECONCILIATION_REQUIRED_TYPE = 'https://lupexwallet/errors/debts-legacy-reconciliation-required';
 
 /** Payment of a loan: a regular expense operation is created in the same transaction. */
 export interface PaymentCreateRequest {

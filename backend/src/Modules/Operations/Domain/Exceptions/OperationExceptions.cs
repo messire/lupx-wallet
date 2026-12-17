@@ -39,9 +39,47 @@ public sealed class TransferSameAccountException()
 public sealed class TransferTargetAmountMustBePositiveException()
     : OperationsDomainException("Сумма зачисления перевода должна быть больше нуля.");
 
-/// <summary>Q10: within one currency the credited amount equals the debited one (no fee); answered with 400.</summary>
+/// <summary>
+/// Within one currency the credited amount equals the transfer amount N (ADR-0012 §3, Q10; a fee of issue #120 is
+/// charged on top of N, not out of it); answered with 400.
+/// </summary>
 public sealed class TransferTargetAmountMismatchException()
-    : OperationsDomainException("Перевод в той же валюте: сумма зачисления должна совпадать с суммой списания.");
+    : OperationsDomainException("Перевод в той же валюте: сумма зачисления должна совпадать с суммой перевода.");
+
+/// <summary>
+/// type transfer-fee-invalid (issue #120): the fee of a transfer is malformed (mode without value, unknown mode, not a
+/// decimal), negative, a percent of 100 or more, or not representable exactly. Answered with 400; checked before
+/// anything is written.
+/// </summary>
+public sealed class TransferFeeInvalidException(string message)
+    : OperationsDomainException(message);
+
+/// <summary>
+/// type operation-description-invalid (issue #130): the description of an operation is longer than
+/// <see cref="OperationDescription.MaxLength"/> characters, is not a string or has a lone surrogate. Answered with 400.
+/// </summary>
+public sealed class OperationDescriptionInvalidException(string message)
+    : OperationsDomainException(message);
+
+/// <summary>
+/// type operation-description-invalid (issue #130): a description is given for a transaction that has none — a delta
+/// adjustment, a transfer or a stated-balance correction (only an income and an expense carry one). Answered with 400.
+/// </summary>
+public sealed class OperationDescriptionNotAllowedException()
+    : OperationsDomainException("Описание бывает только у дохода и расхода — у переводов, корректировок и системных записей его нет.");
+
+/// <summary>
+/// An amount of a transfer computed by the server (G = N + F, N × rate) does not fit a decimal exactly; answered with 400.
+/// </summary>
+public sealed class TransferAmountOutOfRangeException()
+    : OperationsDomainException("Сумма перевода вне допустимого диапазона.");
+
+/// <summary>
+/// An amount of a transfer request (amount, targetAmount) is missing, not a decimal, or cannot be held by a decimal
+/// without rounding (review #120 R2, ADR-0005); answered with 400 operation-validation-error.
+/// </summary>
+public sealed class TransferAmountInvalidException(string message)
+    : OperationsDomainException(message);
 
 // Stage 2 (ADR-0012, ADR-0013; docs/api/api-design.md, «Счета и мультивалютность»): errors with their own problem
 // type (https://lupexwallet/errors/<code>), all answered with 400.

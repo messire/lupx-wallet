@@ -66,6 +66,14 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("currency_id");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Unclassified")
+                        .HasColumnName("kind");
+
                     b.Property<Guid?>("LinkedLoanId")
                         .HasColumnType("uuid")
                         .HasColumnName("linked_loan_id");
@@ -81,6 +89,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(0)
                         .HasColumnName("priority");
+
+                    b.Property<DateOnly?>("ReserveJournalFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("reserve_journal_from");
 
                     b.Property<DateOnly?>("ScheduleEffectiveFrom")
                         .HasColumnType("date")
@@ -145,6 +157,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_funds_contribution_schedule", "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL AND schedule_effective_from IS NULL) OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_funds_kind", "kind IN ('Unclassified', 'Goal', 'Debt')");
+
+                            t.HasCheckConstraint("ck_funds_kind_debt_no_loan", "kind <> 'Debt' OR linked_loan_id IS NULL");
 
                             t.HasCheckConstraint("ck_funds_priority", "priority BETWEEN 0 AND 100");
 
@@ -342,6 +358,75 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Funds.Domain.FundReserveEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date")
+                        .HasColumnName("business_date");
+
+                    b.Property<Guid>("CurrencyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("currency_id");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
+                    b.Property<Guid?>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("FundKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Unclassified")
+                        .HasColumnName("fund_kind");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wallet_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_fund_reserve_entries");
+
+                    b.HasIndex("BusinessDate")
+                        .HasDatabaseName("ix_fund_reserve_entries_date");
+
+                    b.HasIndex("FundId")
+                        .HasDatabaseName("ix_fund_reserve_entries_fund");
+
+                    b.ToTable("fund_reserve_entries", "funds", t =>
+                        {
+                            t.HasCheckConstraint("ck_fund_reserve_entries_amount", "amount <> 0");
+
+                            t.HasCheckConstraint("ck_fund_reserve_entries_fund_kind", "fund_kind IN ('Unclassified', 'Goal', 'Debt')");
+                        });
+                });
+
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundReservePlan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -436,6 +521,14 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("fund_id");
 
+                    b.Property<string>("FundKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Unclassified")
+                        .HasColumnName("fund_kind");
+
                     b.Property<decimal?>("ManualRate")
                         .HasColumnType("numeric")
                         .HasColumnName("manual_rate");
@@ -453,6 +546,8 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.ToTable("fund_spendings", "funds", t =>
                         {
                             t.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
+
+                            t.HasCheckConstraint("ck_fund_spendings_fund_kind", "fund_kind IN ('Unclassified', 'Goal', 'Debt')");
                         });
                 });
 

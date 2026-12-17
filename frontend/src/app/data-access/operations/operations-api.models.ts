@@ -5,6 +5,7 @@
 
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
+import { TransferFee } from '../transfers/transfers-api.models';
 
 /** The only adjustment mode: a signed change of the balance (ADR-0003 §6). */
 export type AdjustmentMode = 'Delta';
@@ -44,12 +45,18 @@ export interface Posting {
 export interface OperationTransferInfo {
   targetWalletId: string;
   targetAccountId: string;
-  /** Put on the target account, in its currency; equals `amount` for one currency. */
+  /** Put on the target account, in its currency; equals `transferAmount` for one currency. */
   targetAmount: Money;
-  /** targetAmount / amount; 1 for one currency. */
+  /** targetAmount / amount of the operation (the debit, the fee included) — the effective rate; 1 for one currency without a fee. */
   rate: string;
   /** The target amount was set by the user (М2); false for transfers created before issue #46. */
   isManualRate: boolean;
+  /** Transfer fee in the source currency, charged on top of `transferAmount` (issue #120); `null` — none. */
+  fee: TransferFee | null;
+  /** The transfer amount as entered: operation amount − fee (the operation amount is the debit); equals it without a fee. */
+  transferAmount: Money;
+  /** targetAmount / transferAmount — the conversion rate; equals `rate` without a fee. */
+  conversionRate: string;
 }
 
 export interface Operation {
@@ -75,6 +82,11 @@ export interface Operation {
   statedBalance: Money | null;
   /** The target of a transfer; set only for kind = Transfer. */
   transfer: OperationTransferInfo | null;
+  /**
+   * Issue #130: what exactly was bought/received (an income or an expense only), trimmed, ≤ 255 characters; null when
+   * none and for any other kind. Optional for responses of an older server.
+   */
+  description?: string | null;
   /** ADR-0002 §3: a soft-deleted transaction stays in the list (excluded from balance
    *  calculations), cannot be edited (409) and can be restored. */
   isDeleted: boolean;
@@ -109,6 +121,8 @@ export interface CreateOperationRequest {
   /** Expense only: explicit parts from other accounts (М7); null/omitted — the server splits; [] — no spill. */
   parts?: OperationPartRequest[] | null;
   adjustmentMode?: AdjustmentMode;
+  /** Issue #130: income/expense only; omitted, null or blank — none. */
+  description?: string | null;
 }
 
 /** StatedBalanceRequest (openapi.yaml): the balance at the end of the day from the path, in the account currency. */
@@ -138,6 +152,13 @@ export interface UpdateOperationRequest {
   /** As in {@link CreateOperationRequest}; omitted after a change of amount/date/wallet/currency — the server re-splits. */
   parts?: OperationPartRequest[] | null;
   adjustmentMode?: AdjustmentMode;
+  /** Issue #130: omitted — unchanged; null or "" — cleared; text — replaced. */
+  description?: string | null;
+}
+
+/** GET /operations/description-suggestions (issue #130). */
+export interface DescriptionSuggestions {
+  data: string[];
 }
 
 /** POST /operations/expense-split — a proposal of spill parts, nothing is stored. */

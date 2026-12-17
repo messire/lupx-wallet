@@ -33,6 +33,16 @@
         <app-operation-type-picker formControlName="operationTypeId" [directions]="[kind()]" [ariaLabel]="kind() === 'Income' ? 'Тип дохода' : 'Тип расхода'" />
       </app-field>
 
+      <!-- Critic N8 (issue #130): the optional description, right after the type. -->
+      <app-field label="Описание" [error]="descriptionError()">
+        <app-suggest-input
+          formControlName="description"
+          listLabel="Ранее использованные описания"
+          [suggestions]="descriptionSuggestions()"
+          (focused)="onDescriptionFocused()"
+        />
+      </app-field>
+
       <app-field label="Кошелёк" [error]="walletError()" [required]="true">
         <app-select formControlName="walletId" placeholder="— выберите кошелёк —">
           @for (wallet of wallets(); track wallet.id) {

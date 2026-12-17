@@ -23,7 +23,7 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         var creditor = await Client.CreateCreditorAsync();
         var loanId = (await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m)).Id;
 
-        var first = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Первый", linkedLoanId: null);
+        var first = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Первый");
         await Client.ReserveFundAsync(first.Id, wallet.Id, 300m);
         (await Client.SpendAsync(first.Id, wallet.Id, expenseTypeId, 200m)).EnsureSuccessStatusCode();
 
@@ -31,7 +31,7 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         await Client.ReserveFundAsync(closed.Id, wallet.Id, 50m);
         (await Client.PostAsync($"/api/v1/funds/{closed.Id}/close", null)).EnsureSuccessStatusCode();
 
-        var second = await Client.CreateFundAsync(wallet.CurrencyId, 400m, name: "Второй", linkedLoanId: loanId);
+        var second = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 400m, loanId, name: "Второй");
         await Client.ReserveFundAsync(second.Id, wallet.Id, 150m);
 
         using var scope = Fixture.Factory.Services.CreateScope();
@@ -57,6 +57,24 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         secondView.CurrencyId.Should().Be(new CurrencyId(wallet.CurrencyId));
         secondView.Allocations.Should().ContainSingle().Which.Amount.Should().Be(150m);
         secondView.CreatedAt.Should().BeAfter(firstView.CreatedAt);
+    }
+
+    /// <summary>Codex review of #133: the journal start is read for any fund status (a closed goal too); an unknown id is absent.</summary>
+    [Fact]
+    public async Task ListReserveJournalStarts_ReturnsAClosedFundToo_UnknownIdIsAbsent()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var closed = await Client.CreateFundAsync(wallet.CurrencyId, 100m, name: "Закрытая цель");
+        (await Client.PostAsync($"/api/v1/funds/{closed.Id}/close", null)).EnsureSuccessStatusCode();
+        var unknown = FundId.New();
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var starts = await scope.ServiceProvider.GetRequiredService<IFundReservesSource>()
+            .ListReserveJournalStartsAsync([new FundId(closed.Id), unknown], CancellationToken.None);
+
+        starts.Should().ContainKey(new FundId(closed.Id)).WhoseValue.Should().BeNull("a fund created after the migration has a complete journal");
+        starts.Should().NotContainKey(unknown);
     }
 
     [Fact]

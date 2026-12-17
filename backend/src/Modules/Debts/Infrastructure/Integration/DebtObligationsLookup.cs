@@ -72,8 +72,9 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
                 continue;
             }
 
-            // The schedule may add up to more than the amount to repay (open question 2, variant A): the remaining
+            // A legacy schedule may add up to more than the amount to repay (open question 2, variant A): the remaining
             // amount is spread over the unpaid items in schedule order and the rest is not owed (review v0.4.0, R5).
+            // ADR-0026: for a loan that is not legacy the amount to repay is Σ schedule, so this limit changes nothing.
             var unallocated = loan.RemainingAmount(paid).Amount;
             foreach (var item in loan.EvaluateSchedule(paid, today))
             {
@@ -92,7 +93,7 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
                 result.Add(new UnpaidLoanScheduleItem(
                     loan.Id.Value, loan.Name, loan.CreditorId.Value, creditorNames.GetValueOrDefault(loan.CreditorId, string.Empty),
                     loan.CurrencyId, item.DueDate, item.Amount, item.PaidAmount, outstanding,
-                    item.Status.ToString(), item.Status == LoanScheduleItemStatus.Overdue));
+                    item.Status.ToString(), item.Status == LoanScheduleItemStatus.Overdue, item.Position));
             }
         }
 

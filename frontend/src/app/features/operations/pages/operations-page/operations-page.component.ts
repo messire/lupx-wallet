@@ -18,13 +18,14 @@ import { CreateOperationRequest, Operation, OperationKind, StatedBalanceResult, 
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { OPERATION_FORM_DRAFT_KEY, OperationFormComponent, OperationFormDraft, WalletOption } from '../../components/operation-form/operation-form.component';
 import { StatedBalanceFormComponent, StatedBalanceFormValue } from '../../components/stated-balance-form/stated-balance-form.component';
-import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, parseOperationKind } from '../../operations.models';
-import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferRouteText } from '@shared/transfers/transfer-rows';
+import { OperationCurrencyOption, OperationFormKind, OperationTypeOption, kindHasDescription, normalizeDescription, parseOperationKind } from '../../operations.models';
+import { OperationRow, TransferSide, toOperationRows, transferAmountText, transferFeeText, transferRouteText } from '@shared/transfers/transfer-rows';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CardComponent } from '@shared/ui/card/card.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
+import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { MotionEventsService, operationChangeKind } from '../../../../core/motion/motion-events.service';
 import { SelectComponent } from '@shared/ui/select/select.component';
@@ -81,6 +82,7 @@ import { LastOperationDate } from '../../last-operation-date';
     CardComponent,
     DialogComponent,
     FieldComponent,
+    FieldControlDirective,
     ToastComponent,
     ThemeSlotComponent,
     OperationTypePickerComponent,
@@ -152,6 +154,8 @@ export class OperationsComponent implements OnInit {
       includeTypeDescendants: [false],
       dateFrom: [''],
       dateTo: [''],
+      /** Issue #130: a substring of the description (case-insensitive, the server searches before pagination). */
+      search: [''],
     },
     { validators: reverseDateRangeValidator },
   );
@@ -165,7 +169,14 @@ export class OperationsComponent implements OnInit {
   /** Number of filters of the last applied load — the mobile «Фильтры · N» toggle. */
   readonly activeFilterCount = signal(0);
   /** Filters of the last applied load (the list shows them; the form may hold an unapplied draft). */
-  private readonly appliedFilters = signal({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '' });
+  private readonly appliedFilters = signal({
+    walletId: '',
+    operationTypeId: '',
+    includeTypeDescendants: false,
+    dateFrom: '',
+    dateTo: '',
+    search: '',
+  });
   /** The first URL emission always loads, even with no filters in it. */
   private filtersInitialized = false;
   /** The in-flight list request (first page or «Загрузить ещё»): a newer filter load cancels it, so a late response can't overwrite the list. */
@@ -272,6 +283,7 @@ export class OperationsComponent implements OnInit {
         includeTypeDescendants: params.get('includeTypeDescendants') === 'true',
         dateFrom: params.get('dateFrom') ?? '',
         dateTo: params.get('dateTo') ?? '',
+        search: params.get('search') ?? '',
       };
       const applied = this.appliedFilters();
       const changed =
@@ -280,7 +292,8 @@ export class OperationsComponent implements OnInit {
         urlFilters.operationTypeId !== applied.operationTypeId ||
         urlFilters.includeTypeDescendants !== applied.includeTypeDescendants ||
         urlFilters.dateFrom !== applied.dateFrom ||
-        urlFilters.dateTo !== applied.dateTo;
+        urlFilters.dateTo !== applied.dateTo ||
+        urlFilters.search !== applied.search;
       if (changed) {
         this.filtersInitialized = true;
         this.filterForm.reset(urlFilters);
@@ -348,8 +361,9 @@ export class OperationsComponent implements OnInit {
     this.loadError.set(null);
 
     const filters = this.filterForm.getRawValue();
+    filters.search = filters.search.trim();
     this.appliedFilters.set(filters);
-    const count = [filters.walletId, filters.operationTypeId, filters.dateFrom, filters.dateTo].filter(Boolean).length;
+    const count = [filters.walletId, filters.operationTypeId, filters.dateFrom, filters.dateTo, filters.search].filter(Boolean).length;
     this.hasActiveFilters.set(count > 0);
     this.activeFilterCount.set(count);
     this.operationsRequest?.unsubscribe();
@@ -360,6 +374,7 @@ export class OperationsComponent implements OnInit {
         includeTypeDescendants: (filters.operationTypeId && filters.includeTypeDescendants) || undefined,
         dateFrom: filters.dateFrom || undefined,
         dateTo: filters.dateTo || undefined,
+        search: filters.search || undefined,
       })
       .subscribe({
         next: (page) => {
@@ -381,7 +396,7 @@ export class OperationsComponent implements OnInit {
   }
 
   resetFilters(): void {
-    this.filterForm.reset({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '' });
+    this.filterForm.reset({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '', search: '' });
     this.loadOperations();
     this.syncFiltersToUrl();
   }
@@ -404,6 +419,7 @@ export class OperationsComponent implements OnInit {
         includeTypeDescendants: filters.operationTypeId && filters.includeTypeDescendants ? 'true' : null,
         dateFrom: filters.dateFrom || null,
         dateTo: filters.dateTo || null,
+        search: filters.search.trim() || null,
       },
       queryParamsHandling: 'merge',
       replaceUrl: true,
@@ -432,6 +448,7 @@ export class OperationsComponent implements OnInit {
         includeTypeDescendants: (filters.operationTypeId && filters.includeTypeDescendants) || undefined,
         dateFrom: filters.dateFrom || undefined,
         dateTo: filters.dateTo || undefined,
+        search: filters.search || undefined,
         cursor,
       })
       .subscribe({
@@ -807,6 +824,8 @@ export class OperationsComponent implements OnInit {
       date: operation.operationDate,
       groupStart,
       note: this.adjustmentText(operation) || null,
+      // Issue #130: an income/expense only; a blank value never makes an empty line.
+      description: kindHasDescription(operation.kind) ? normalizeDescription(operation.description) : null,
       deleted,
     };
     if (operation.kind === 'StatedBalanceCorrection') {
@@ -837,6 +856,8 @@ export class OperationsComponent implements OnInit {
     if (operation.kind === 'Transfer') {
       return {
         ...base,
+        // Issue #120: the fee is a note of the transfer row (every theme renders `note`), never a row of its own.
+        note: transferFeeText(operation, this.transferLookups),
         kind: 'transfer',
         typeLabel: 'Перевод',
         typeTone: 'neutral',

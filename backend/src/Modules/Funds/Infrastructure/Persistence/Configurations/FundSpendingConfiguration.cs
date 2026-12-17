@@ -17,7 +17,10 @@ public sealed class FundSpendingConfiguration : IEntityTypeConfiguration<FundSpe
     public void Configure(EntityTypeBuilder<FundSpending> builder)
     {
         builder.ToTable("fund_spendings", table =>
-            table.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0"));
+        {
+            table.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
+            table.HasCheckConstraint("ck_fund_spendings_fund_kind", "fund_kind IN ('Unclassified', 'Goal', 'Debt')");
+        });
 
         builder.HasKey(s => s.OperationId).HasName("pk_fund_spendings");
 
@@ -38,6 +41,11 @@ public sealed class FundSpendingConfiguration : IEntityTypeConfiguration<FundSpe
             .HasColumnName("manual_rate_currency_id");
 
         builder.Property(s => s.CreatedAt).HasColumnName("created_at").IsRequired();
+
+        // Critic C2 (#125/#126): the fund type when the spending was recorded — a debt return stays a debt return; the existing rows
+        // (recorded before the types existed) are Unclassified.
+        builder.Property(s => s.FundKind).HasColumnName("fund_kind").HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(FundKind.Unclassified).HasSentinel(FundKind.Unclassified).IsRequired();
 
         builder.HasIndex(s => s.FundId).HasDatabaseName("ix_fund_spendings_fund");
     }

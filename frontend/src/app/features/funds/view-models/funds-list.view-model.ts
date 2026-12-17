@@ -14,9 +14,18 @@ export interface FundRouteLink {
   readonly query: Readonly<Record<string, string>>;
 }
 
+/** #125: the fund type — Goal, Debt, or Unclassified (created before #125, the user chooses). */
+export type FundCardKind = 'Goal' | 'Debt' | 'Unclassified';
+
 export interface FundCardViewModel {
   readonly id: string;
   readonly name: string;
+  /** #125: the explicit type; themes must not guess a debt from the creditor any more. */
+  readonly kind: FundCardKind;
+  /** «Накопление» / «Долг» / «Тип не выбран». */
+  readonly kindLabel: string;
+  /** #125: a debt whose return date passed with something left to return (server `isOverdue`). */
+  readonly overdue: boolean;
   readonly active: boolean;
   /** Goal reached by expenses (server `isReached`). */
   readonly reached: boolean;

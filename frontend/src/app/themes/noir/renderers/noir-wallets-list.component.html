@@ -2,7 +2,8 @@
   @for (wallet of vm().wallets; track wallet.id) {
     <li
       class="folder wallet-card"
-      [attr.data-wallet-id]="wallet.id"
+      [lwWalletCard]="wallet.id"
+      (lwWalletCardIntent)="action.emit($event)"
       [class.is-archived]="wallet.isArchived"
       [class.is-selected]="wallet.selected"
       [class.is-draggable]="wallet.drag.draggable"
@@ -10,13 +11,6 @@
       [class.is-drop-target]="wallet.drag.dropTarget"
       [class.is-drop-blocked]="wallet.drag.dropBlocked"
       [class.is-entered]="marked().has(wallet.id)"
-      (pointerdown)="pointer('down', wallet.id, $event)"
-      (pointermove)="pointer('move', wallet.id, $event)"
-      (pointerup)="pointer('up', wallet.id, $event)"
-      (pointercancel)="pointer('cancel', wallet.id, $event)"
-      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-      (dragstart)="$event.preventDefault()"
     >
       <div class="folder__tab">
         <span class="nr-sw" [class.nr-sw--none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>

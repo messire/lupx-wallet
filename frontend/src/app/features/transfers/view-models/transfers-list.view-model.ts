@@ -22,10 +22,18 @@ export interface TransferListRowViewModel {
   readonly groupStart: boolean;
   readonly sourceWalletName: string;
   readonly targetWalletName: string;
-  /** «100.00 EUR» or, for a conversion, «100.00 EUR → 108.32 USD». */
+  /** «100.00 EUR» or, for a conversion or with a fee, «100.00 EUR → 108.32 USD» / «100.00 EUR → 98.00 EUR». */
   readonly amountText: string;
-  /** Rate of a conversion («1 EUR = 1.0832 USD»), otherwise null. */
+  /**
+   * Rate of a conversion («1 EUR = 1.0832 USD»; with a fee the conversion rate and the effective one:
+   * «1 EUR = 1.1 USD · с комиссией 1.078»), otherwise null.
+   */
   readonly rateText: string | null;
+  /**
+   * The fee of the transfer («Комиссия 2.00 EUR (2.5 %)», issue #120), otherwise null. Part of the transfer, not an
+   * expense: a theme shows it next to the amount/rate of the same row, never as a row of its own.
+   */
+  readonly feeText: string | null;
   readonly deleted: boolean;
   /** Accessible name of the «···» button: route, amount and date. */
   readonly actionsLabel: string;

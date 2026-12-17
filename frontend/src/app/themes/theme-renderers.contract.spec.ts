@@ -61,6 +61,56 @@ describe('theme renderer contract', () => {
     expect(done, 'remove these themes from PLANNING_PENDING').toEqual([]);
   });
 
+  // Issue #120: every theme's transfer list shows the fee of a transfer in its own row (not a row of its own).
+  for (const { theme, loader } of overridden.filter((entry) => entry.slot === 'transfers.list')) {
+    it(`${theme} · transfers.list shows the transfer fee`, async () => {
+      const fixture = (SLOT_FIXTURES['transfers.list'] ?? []).find((candidate) => candidate.state === 'list');
+      expect(fixture).toBeDefined();
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture!.vm);
+      view.detectChanges();
+      const el = view.nativeElement as HTMLElement;
+      const fees = Array.from(el.querySelectorAll('.transfer-fee')).map((node) => node.textContent?.trim());
+      expect(fees).toEqual(['Комиссия 2.50 USD']);
+    });
+  }
+
+  // Issue #130: every theme's operation journal shows the description as a second line under the category; a row
+  // without one gets no (empty) line.
+  const journalRenderers: { theme: string; loader: RendererLoader }[] = [
+    { theme: 'default', loader: () => import('../features/operations/components/operations-journal/operations-journal.component').then((m) => m.OperationsJournalComponent) },
+    ...overridden.filter((entry) => entry.slot === 'operations.journal'),
+  ];
+  for (const { theme, loader } of journalRenderers) {
+    it(`${theme} · operations.journal shows the description under the category`, async () => {
+      const fixture = (SLOT_FIXTURES['operations.journal'] ?? []).find((candidate) => candidate.state === 'list');
+      expect(fixture).toBeDefined();
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture!.vm);
+      view.detectChanges();
+      const el = view.nativeElement as HTMLElement;
+      const lines = Array.from(el.querySelectorAll('.row-description'));
+      expect(lines.map((node) => node.textContent?.trim())).toEqual(['Guinness Draught']);
+      expect(lines[0].closest('.type-col')).not.toBeNull();
+      expect(lines[0].closest('.type-col')?.textContent).toContain('Продукты');
+      expect(lines[0].getAttribute('title')).toBe('Guinness Draught');
+    });
+  }
+
+  // Issue #125: every theme's fund list shows the overdue of a debt and an unclassified fund (the type is never guessed).
+  for (const { theme, loader } of overridden.filter((entry) => entry.slot === 'funds.list')) {
+    it(`${theme} · funds.list shows the overdue debt and the unclassified type`, async () => {
+      const fixture = (SLOT_FIXTURES['funds.list'] ?? []).find((candidate) => (candidate.vm as { funds?: unknown[] }).funds?.length === 4);
+      expect(fixture).toBeDefined();
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture!.vm);
+      view.detectChanges();
+      const text = ((view.nativeElement as HTMLElement).textContent ?? '').toLowerCase();
+      expect(text).toContain('срок возврата прошёл');
+      expect(text).toMatch(/тип не выбран|без типа/);
+    });
+  }
+
   for (const { theme, slot, loader } of overridden) {
     for (const fixture of SLOT_FIXTURES[slot] ?? []) {
       it(`${theme} · ${slot} · ${fixture.state}`, async () => {

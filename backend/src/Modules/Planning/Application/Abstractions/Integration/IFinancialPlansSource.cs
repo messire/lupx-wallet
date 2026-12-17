@@ -10,6 +10,12 @@ public enum FinancialPlanEntryKind
     Fund,
     BudgetCategory,
     Everyday,
+
+    /// <summary>#126: the common monthly debt repayment budget (own id, currency and amount; Reporting distributes it).</summary>
+    DebtRepayment,
+
+    /// <summary>#127: the monthly saving towards one Goal fund (source id — the fund).</summary>
+    GoalSaving,
 }
 
 /// <summary>Scope of a saved plan (port mirror): the operational scopes of Reporting.</summary>
@@ -41,6 +47,9 @@ public sealed record FinancialPlanEntryView(
 
     /// <summary>#116 (ADR-0025 §1): the entry of this month comes from a month override, not from the template.</summary>
     public bool HasOverride { get; init; }
+
+    /// <summary>#126/#127: the currency of the amount of a debt repayment / goal saving item (null for the other kinds).</summary>
+    public Guid? CurrencyId { get; init; }
 }
 
 /// <summary>A month of the plan (first day) with its entries in force (template version, then the override).</summary>

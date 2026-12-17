@@ -39,6 +39,8 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
         builder.Property(x => x.CurrencyId).HasConversion(id => id.Value, v => new CurrencyId(v)).HasColumnName("currency_id").IsRequired();
         builder.Property<decimal>("_amountToRepay").HasColumnName("amount_to_repay").HasColumnType("numeric").IsRequired();
+        // ADR-0026 §4 (review #121 N4): the next free schedule position — positions are never reused.
+        builder.Property<int>("_nextSchedulePosition").HasColumnName("next_schedule_position").IsRequired();
         builder.Property(x => x.StartDate).HasColumnName("start_date").IsRequired();
         builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at");
         // R1b (ADR-0020 §2): nullable, ids of other modules without FK (ADR-0001).
@@ -68,6 +70,9 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
             schedule.HasKey("LoanId", nameof(LoanScheduleEntry.Position)).HasName("pk_loan_schedule_items");
             schedule.Property(x => x.DueDate).HasColumnName("due_date").IsRequired();
             schedule.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric").IsRequired();
+
+            // ADR-0026 §10: executed at creation (due before the business date), settled without payments. Existing rows — false.
+            schedule.Property(x => x.IsExecuted).HasColumnName("is_executed").IsRequired();
             schedule.HasIndex("LoanId", nameof(LoanScheduleEntry.DueDate)).HasDatabaseName("ix_loan_schedule_items_loan_date");
         });
         builder.Navigation(x => x.Schedule).HasField("_schedule").UsePropertyAccessMode(PropertyAccessMode.Field);

@@ -41,8 +41,16 @@ export interface OperationJournalRowViewModel {
   /** Type badge: the operation type name, «Перевод», or the correction title («Неизвестные траты/доходы»). */
   readonly typeLabel: string;
   readonly typeTone: BadgeTone;
-  /** Under the type: the stated balance of a correction or «Изменение на сумму» of a delta adjustment. */
+  /**
+   * Under the type: the stated balance of a correction, «Изменение на сумму» of a delta adjustment, or the fee of a
+   * transfer («Комиссия 2.00 EUR», issue #120).
+   */
   readonly note: string | null;
+  /**
+   * Issue #130: the description of an income/expense — a second line under the category (`.row-description` inside
+   * `td.type-col`), shown in every theme; null (no line at all, not an empty one) when there is none and for any other kind.
+   */
+  readonly description: string | null;
   /** Wallet name, or «A (EUR) → B (USD)» of a transfer. */
   readonly walletText: string;
   /** Signed amount text with its currency (e.g. «+100.00 EUR», «−50.00 USD», both amounts of a transfer). */

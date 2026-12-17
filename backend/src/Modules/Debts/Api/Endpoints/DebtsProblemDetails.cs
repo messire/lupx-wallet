@@ -13,6 +13,12 @@ public static class DebtsProblemDetails
     public const string ValidationType = "https://lupexwallet/errors/debts-validation-error";
     public const string ConflictType = "https://lupexwallet/errors/debts-conflict";
 
+    /// <summary>ADR-0026 §6: the confirmed state changed since the preview — reload and confirm again.</summary>
+    public const string ScheduleRevisionConflictType = "https://lupexwallet/errors/debts-schedule-revision-conflict";
+
+    /// <summary>ADR-0026 §7: a legacy loan needs acceptLegacyReconciliation = true.</summary>
+    public const string LegacyReconciliationRequiredType = "https://lupexwallet/errors/debts-legacy-reconciliation-required";
+
     public static ProblemDetails? TryCreate(Exception exception, string? instance = null) => exception switch
     {
         DebtsValidationException ex => Validation(ex.Message),
@@ -22,7 +28,12 @@ public static class DebtsProblemDetails
             Title = "Debts conflict",
             Detail = ex.Message,
             Instance = instance,
-            Type = ConflictType,
+            Type = ex switch
+            {
+                LoanScheduleRevisionMismatchException => ScheduleRevisionConflictType,
+                LoanLegacyReconciliationRequiredException => LegacyReconciliationRequiredType,
+                _ => ConflictType,
+            },
         },
         _ => null,
     };

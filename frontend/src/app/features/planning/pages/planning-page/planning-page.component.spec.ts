@@ -46,11 +46,16 @@ const loan = (id: string, status = 'Active') => ({
   startDate: '2026-01-01',
   status,
   nextPayment: null,
-  schedule: [{ dueDate: day('10'), amount: money('500'), paidAmount: money('0'), outstandingAmount: money('500'), status: 'Expected' }],
+  schedule: [
+    { position: 3, dueDate: day('10'), amount: money('500'), paidAmount: money('0'), outstandingAmount: money('500'), status: 'Expected', canChangeAmount: true, changeAmountUnavailableReason: null },
+  ],
   payments: [],
   cancelledAt: null,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
+  scheduleRevision: 'rev-1',
+  isLegacy: false,
+  legacyKind: null,
 });
 
 describe('PlanningComponent calendar', () => {
@@ -101,6 +106,33 @@ describe('PlanningComponent calendar', () => {
 
     const loanEvent = component.events()[1];
     expect(component.loanEventQuery(loanEvent)).toEqual({ loanId: 'l-1', action: 'pay' });
+    // #121: «Изменить сумму платежа» of this exact item — by its position, separate from «Внести платёж».
+    expect(loanEvent.key).toBe('loan:l-1:3');
+    expect(component.loanAmountLink(loanEvent)).toEqual({
+      label: 'Изменить сумму платежа',
+      path: '/obligations/loans',
+      query: { loanId: 'l-1', action: 'change-amount', position: '3' },
+    });
+  });
+
+  it('shows an executed loan item as «Исполнен», done, without payment or amount change actions (ADR-0026 §10)', () => {
+    const fixture = TestBed.createComponent(PlanningComponent);
+    fixture.detectChanges();
+    flushLookups();
+    occurrencesRequest().flush({ from: day('01'), to: day('28'), data: [] });
+    const base = loan('l-1');
+    const executedLoan = {
+      ...base,
+      schedule: base.schedule.map((item) => ({ ...item, status: 'Paid', canChangeAmount: false, changeAmountUnavailableReason: 'ItemExecuted', isExecuted: true })),
+    };
+    httpMock.expectOne((req) => req.url === `${api}/loans`).flush(page([executedLoan]));
+    fixture.detectChanges();
+
+    const event = fixture.componentInstance.events()[0];
+    expect(fixture.componentInstance.eventStatusLabel(event)).toBe('Исполнен');
+    expect(fixture.componentInstance.eventIsAttention(event)).toBe(false);
+    expect(fixture.componentInstance.loanAmountLink(event)).toBeNull();
+    expect(fixture.componentInstance.loanEventQuery(event)).toEqual({ loanId: 'l-1' });
   });
 
   it('hides loan payments while one plan is selected in the filter', () => {

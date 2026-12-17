@@ -15,9 +15,22 @@ public sealed class FundReservesSource(IFundRepository repository, FundReserveVi
     {
         // Always one query, also for an empty input: the number of queries of the plan does not depend on the data.
         var ids = operationIds.Distinct().ToList();
-        return await dbContext.FundSpendings.AsNoTracking()
+        // Critic C2: a return of a debt by the fund type when the spending was recorded, never by the current type.
+        var rows = await dbContext.FundSpendings.AsNoTracking()
             .Where(s => ids.Contains(s.OperationId))
-            .Select(s => new FundSpendingLink(s.OperationId, s.FundId))
+            .Select(s => new { s.OperationId, s.FundId, IsDebt = s.FundKind == Domain.FundKind.Debt })
             .ToListAsync(cancellationToken);
+        return rows.Select(r => new FundSpendingLink(r.OperationId, r.FundId) { IsDebt = r.IsDebt }).ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<FundId, DateOnly?>> ListReserveJournalStartsAsync(
+        IReadOnlyCollection<FundId> fundIds, CancellationToken cancellationToken)
+    {
+        var ids = fundIds.Distinct().ToList();
+        var rows = await dbContext.Funds.AsNoTracking()
+            .Where(f => ids.Contains(f.Id))
+            .Select(f => new { f.Id, f.ReserveJournalFrom })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.Id, r => r.ReserveJournalFrom);
     }
 }

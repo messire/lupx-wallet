@@ -44,6 +44,9 @@
                   <app-badge [tone]="row.typeTone">
                     {{ row.typeLabel }}
                   </app-badge>
+                  @if (row.description; as description) {
+                    <span class="row-description" [attr.title]="description">{{ description }}</span>
+                  }
                   @if (row.note; as note) {
                     <span class="row-note">{{ note }}</span>
                   }

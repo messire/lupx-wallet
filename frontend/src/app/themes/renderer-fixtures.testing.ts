@@ -198,6 +198,9 @@ const walletsList: WalletsListViewModel = {
 const fund: FundCardViewModel = {
   id: 'f-1',
   name: 'Отпуск',
+  kind: 'Goal',
+  kindLabel: 'Накопление',
+  overdue: false,
   active: true,
   reached: false,
   creditorName: null,
@@ -219,7 +222,8 @@ const fundsList: FundsListViewModel = {
   funds: [
     fund,
     { ...fund, id: 'f-2', name: 'Ремонт', reached: true, progress: 100, percentText: '100', canReserve: false, deficitText: null, ratesNote: { text: 'Нет курса EUR', missing: true } },
-    { ...fund, id: 'f-3', name: 'Кредит', active: false, creditorName: 'Банк', canSpend: false, canReserve: false, loanPayment: { path: '/obligations/loans', query: { loanId: 'l-1' } } },
+    { ...fund, id: 'f-3', name: 'Кредит', kind: 'Unclassified', kindLabel: 'Тип не выбран', active: false, creditorName: 'Банк', canSpend: false, canReserve: false, loanPayment: { path: '/obligations/loans', query: { loanId: 'l-1' } } },
+    { ...fund, id: 'f-4', name: 'Долг Ивану', kind: 'Debt', kindLabel: 'Долг', overdue: true, creditorName: 'Иван' },
   ],
 };
 
@@ -232,6 +236,7 @@ const operationRow: OperationJournalRowViewModel = {
   typeLabel: 'Продукты',
   typeTone: 'neutral',
   note: 'Изменение на сумму',
+  description: 'Guinness Draught',
   walletText: 'Основная карта',
   amountText: '−64.20 USD',
   amountDirection: 'expense',
@@ -252,9 +257,9 @@ const journal: OperationsJournalViewModel = {
   errorMessage: null,
   rows: [
     operationRow,
-    { ...operationRow, key: 'o-2', operationId: 'o-2', deleted: { title: 'Удалена 30.11' }, canEdit: false, canDelete: false, canRestore: true, actionsLabel: 'Действия с операцией: удалена' },
-    { ...operationRow, key: 'c-1', operationId: 'c-1', kind: 'correction', system: { title: 'Системная корректировка' }, actionsLabel: null, canEdit: false, canDelete: false },
-    { ...operationRow, key: 't-1', operationId: 't-1', kind: 'transfer', actionsLabel: null, canEdit: false, canDelete: false, amountDirection: 'neutral', transferLink: { path: '/operations/transfers', query: { transferId: 't-1' } } },
+    { ...operationRow, key: 'o-2', operationId: 'o-2', description: null, deleted: { title: 'Удалена 30.11' }, canEdit: false, canDelete: false, canRestore: true, actionsLabel: 'Действия с операцией: удалена' },
+    { ...operationRow, key: 'c-1', operationId: 'c-1', description: null, kind: 'correction', system: { title: 'Системная корректировка' }, actionsLabel: null, canEdit: false, canDelete: false },
+    { ...operationRow, key: 't-1', operationId: 't-1', description: null, kind: 'transfer', actionsLabel: null, canEdit: false, canDelete: false, amountDirection: 'neutral', transferLink: { path: '/operations/transfers', query: { transferId: 't-1' } } },
   ],
   hasMore: true,
   loadingMore: false,
@@ -266,8 +271,8 @@ const transfers: TransfersListViewModel = {
   hasMore: true,
   loadingMore: false,
   rows: [
-    { id: 't-1', date: '2026-11-24', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Наличные', amountText: '300.00 USD', rateText: '1 USD = 0.92 EUR', deleted: false, actionsLabel: 'Действия с переводом Карта → Наличные' },
-    { id: 't-2', date: '2026-11-20', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Вклад', amountText: '50.00 USD', rateText: null, deleted: true, actionsLabel: 'Действия с переводом Карта → Вклад' },
+    { id: 't-1', date: '2026-11-24', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Наличные', amountText: '302.50 USD → 276.00 EUR', rateText: '1 USD = 0.92 EUR · с комиссией 0.912397', feeText: 'Комиссия 2.50 USD', deleted: false, actionsLabel: 'Действия с переводом Карта → Наличные' },
+    { id: 't-2', date: '2026-11-20', groupStart: true, sourceWalletName: 'Карта', targetWalletName: 'Вклад', amountText: '50.00 USD', rateText: null, feeText: null, deleted: true, actionsLabel: 'Действия с переводом Карта → Вклад' },
   ],
 };
 
@@ -377,7 +382,7 @@ export const calendarReadModel: PlanningCalendarViewModel = {
   ],
 };
 
-const calendarList: PlanningCalendarViewModel = {
+export const calendarList: PlanningCalendarViewModel = {
   ...calendarReadModel,
   view: 'list',
   dayGroups: [
@@ -386,8 +391,8 @@ const calendarList: PlanningCalendarViewModel = {
       title: '2 ноября, понедельник',
       isToday: true,
       events: [
-        { key: 'e-1', kind: 'plan', title: 'Закупка продуктов', subtitle: 'Расход · Продукты · Карта', notes: ['Перенесено с 1 ноября'], amountText: '−200.00 USD', positive: false, statusLabel: 'Просрочено', statusTone: 'danger', actionsLabel: 'Действия: Закупка продуктов', loanLink: null },
-        { key: 'l-1', kind: 'loan', title: 'Ипотека', subtitle: 'Платёж по кредиту', notes: [], amountText: '−25.00 USD', positive: false, statusLabel: 'К оплате', statusTone: 'warning', actionsLabel: null, loanLink: { label: 'К кредиту', path: '/obligations/loans', query: { loanId: 'loan-1' } } },
+        { key: 'e-1', kind: 'plan', title: 'Закупка продуктов', subtitle: 'Расход · Продукты · Карта', notes: ['Перенесено с 1 ноября'], amountText: '−200.00 USD', positive: false, statusLabel: 'Просрочено', statusTone: 'danger', actionsLabel: 'Действия: Закупка продуктов', loanLink: null, loanAmountLink: null },
+        { key: 'l-1', kind: 'loan', title: 'Ипотека', subtitle: 'Платёж по кредиту', notes: [], amountText: '−25.00 USD', positive: false, statusLabel: 'К оплате', statusTone: 'warning', actionsLabel: null, loanLink: { label: 'К кредиту', path: '/obligations/loans', query: { loanId: 'loan-1' } }, loanAmountLink: { label: 'Изменить сумму платежа', path: '/obligations/loans', query: { loanId: 'loan-1', action: 'change-amount', position: '0' } } },
       ],
     },
   ],

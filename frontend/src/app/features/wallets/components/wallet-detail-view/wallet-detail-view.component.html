@@ -183,6 +183,9 @@
                 <li class="tx" [class.tx--deleted]="row.deleted">
                   <div class="tx__text">
                     <span class="tx__title">{{ row.title }}</span>
+                    @if (row.description; as description) {
+                      <span class="tx__description" [attr.title]="description">{{ description }}</span>
+                    }
                     <span class="tx__meta">{{ row.meta }}</span>
                   </div>
                   <span class="tx__amount" [class.amount--positive]="row.tone === 'positive'" [class.amount--negative]="row.tone === 'negative'">

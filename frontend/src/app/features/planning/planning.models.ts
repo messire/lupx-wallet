@@ -194,6 +194,11 @@ export const LOAN_ITEM_STATUS_TONES: Record<LoanItemStatus, BadgeTone> = {
   Expected: 'neutral',
 };
 
+/** ADR-0026 §10: an executed loan item (settled at creation without payments) is «Исполнен», otherwise by its status. */
+export function loanItemStatusLabel(item: Pick<LoanScheduleItem, 'status' | 'isExecuted'>): string {
+  return item.isExecuted ? 'Исполнен' : LOAN_ITEM_STATUS_LABELS[item.status];
+}
+
 /** One entry of the calendar: a plan occurrence (on its effectiveDate) or a loan schedule item (on its dueDate). */
 export type CalendarEvent =
   | { kind: 'plan'; key: string; date: string; occurrence: PlannedOccurrence }
@@ -220,11 +225,12 @@ export function buildCalendarEvents(
     if (loan.status === 'Cancelled') {
       continue;
     }
-    loan.schedule.forEach((item, index) => {
+    for (const item of loan.schedule) {
       if (item.dueDate >= from && item.dueDate <= to) {
-        events.push({ kind: 'loan', key: `loan:${loan.id}:${index}`, date: item.dueDate, loan, item });
+        // The item's stable position (ADR-0026 §4), not its index in the array.
+        events.push({ kind: 'loan', key: `loan:${loan.id}:${item.position}`, date: item.dueDate, loan, item });
       }
-    });
+    }
   }
   return events
     .map((event, index) => ({ event, index }))

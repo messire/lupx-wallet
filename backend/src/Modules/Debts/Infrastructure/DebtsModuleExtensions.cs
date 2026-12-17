@@ -29,6 +29,7 @@ public static class DebtsModuleExtensions
         services.AddScoped<ILoanRepository, LoanRepository>();
         services.AddScoped<IDebtsUnitOfWork, DebtsUnitOfWork>();
         services.AddScoped<PaymentFactsReader>();
+        services.AddScoped<LockedPaymentFactsReader>();
         services.AddScoped<ExpensePaymentRecorder>();
         services.AddScoped<DebtsReferenceValidator>();
 

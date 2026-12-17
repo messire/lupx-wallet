@@ -16,3 +16,16 @@
   padding: var(--lw-space-3) var(--lw-panel-padding);
   border-top: 1px solid var(--lw-divider);
 }
+
+.debt-queue {
+  display: grid;
+  gap: var(--lw-space-1);
+  max-width: 640px;
+  padding: var(--lw-space-3);
+}
+
+.debt-queue__title {
+  margin: 0;
+  font-size: var(--lw-type-small);
+  color: var(--lw-text-secondary);
+}

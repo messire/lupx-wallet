@@ -23,7 +23,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
           class="quest rpg-flash"
           [class.quest--reached]="fund.reached"
           [class.quest--closed]="!fund.active"
-          [class.quest--debt]="!!fund.creditorName"
+          [class.quest--debt]="fund.kind === 'Debt'"
           [class.quest--stamp]="fx.milestones().has(fund.id)"
           [class.is-flashing]="!!flash"
         >
@@ -41,7 +41,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
             </span>
           }
           <div class="quest__hd">
-            <span class="quest__ico" aria-hidden="true"><rpg-icon [name]="fund.creditorName ? 'oath' : fund.reached ? 'seal' : 'banner'" [size]="20" /></span>
+            <span class="quest__ico" aria-hidden="true"><rpg-icon [name]="fund.kind === 'Debt' ? 'oath' : fund.reached ? 'seal' : 'banner'" [size]="20" /></span>
             <div class="quest__title">
               <span class="rpg-lore" aria-hidden="true">{{ lore(fund) }}</span>
               <h2>
@@ -87,7 +87,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
 
           <div class="quest__prog">
             <p class="quest__cap">
-              <span>{{ fund.creditorName ? 'Путь обета' : 'Путь квеста' }} · покрытие цели расходами и резервом</span>
+              <span>{{ fund.kind === 'Debt' ? 'Путь обета' : 'Путь квеста' }} · покрытие цели расходами и резервом</span>
               <b class="rpg-num">покрыто {{ fund.percentText }}%</b>
             </p>
             <div class="rpg-trail" [class.rpg-trail--reached]="fund.reached">
@@ -104,6 +104,9 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
           <div class="quest__ft">
             @if (fund.creditorName) {
               <span class="quest__meta"><rpg-icon name="oath" [size]="14" />Кредитор: {{ fund.creditorName }}</span>
+            }
+            @if (fund.overdue || fund.kind === 'Unclassified') {
+              <span class="quest__meta">{{ fund.overdue ? 'Срок возврата прошёл' : fund.kindLabel }}</span>
             }
             @if (fund.link; as link) {
               <a class="rpg-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
@@ -362,7 +365,7 @@ export class RpgFundsListComponent {
   }
 
   lore(fund: FundCardViewModel): string {
-    if (fund.creditorName) {
+    if (fund.kind === 'Debt') {
       return 'Обет · долг (фонд)';
     }
     return fund.active ? 'Квест · фонд-цель' : 'Архив свитков';

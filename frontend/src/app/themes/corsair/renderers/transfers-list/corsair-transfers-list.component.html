@@ -49,6 +49,9 @@
               @if (transfer.rateText; as rate) {
                 <span class="fx">обмен · {{ rate }}</span>
               }
+              @if (transfer.feeText; as fee) {
+                <span class="fx transfer-fee">{{ fee }}</span>
+              }
               <span class="coins" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
             </span>
             <span class="rt-end to">

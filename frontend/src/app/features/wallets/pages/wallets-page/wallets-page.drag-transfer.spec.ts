@@ -1,4 +1,5 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
@@ -8,6 +9,34 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { TransferFormComponent } from '@shared/transfers/transfer-form/transfer-form.component';
 import { WalletsComponent } from './wallets-page.component';
+import { ThemeService } from '../../../../core/theme/theme.service';
+import { TEST_DUSK, TEST_DUSK_ID, provideTestThemes } from '../../../../core/theme/theme.testing';
+import { WalletCardGestureDirective } from '../../view-models/wallet-card-gesture.directive';
+import { WalletsListIntent, WalletsListViewModel } from '../../view-models/wallets-list.view-model';
+
+/**
+ * A theme renderer of slot `wallets.list` with nothing of the default one: its own list and card classes, the card
+ * gestures only through the shared directive. The page must find its cards by the contract alone (issue #128).
+ */
+@Component({
+  selector: 'test-themed-wallets-list',
+  standalone: true,
+  imports: [WalletCardGestureDirective],
+  template: `
+    <ol class="themed-list">
+      @for (wallet of vm().wallets; track wallet.id) {
+        <li class="themed-card" [class.themed-card--target]="wallet.drag.dropTarget" [lwWalletCard]="wallet.id" (lwWalletCardIntent)="action.emit($event)">
+          <a class="themed-card__name" href="#">{{ wallet.name }}</a>
+        </li>
+      }
+    </ol>
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class ThemedWalletsListComponent {
+  readonly vm = input.required<WalletsListViewModel>();
+  readonly action = output<WalletsListIntent>();
+}
 
 const api = environment.apiBaseUrl;
 const usd = (amount: string) => ({ amount, currencyId: 'c-usd' });
@@ -87,6 +116,7 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
       imports: [WalletsComponent, HttpClientTestingModule],
       providers: [
         provideRouter([]),
+        provideTestThemes({ ...TEST_DUSK, renderers: { 'wallets.list': () => Promise.resolve(ThemedWalletsListComponent) } }),
         {
           provide: ActivatedRoute,
           useValue: {
@@ -100,6 +130,7 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     });
     httpMock = TestBed.inject(HttpTestingController);
     originalElementFromPoint = document.elementFromPoint;
+    localStorage.clear();
   });
 
   afterEach(() => {
@@ -317,5 +348,133 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
     source.dispatchEvent(pointer('pointerdown', 10));
     source.dispatchEvent(pointer('pointermove', 60));
     expect(fixture.componentInstance.cardDrag()).toBeNull();
+  });
+
+  describe('in a theme renderer (issue #128: the drop target was looked up by the default renderer\'s class)', () => {
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) {
+        await Promise.resolve();
+      }
+    };
+
+    async function createThemed(): Promise<ComponentFixture<WalletsComponent>> {
+      const fixture = create();
+      TestBed.inject(ThemeService).setTheme(TEST_DUSK_ID);
+      fixture.detectChanges();
+      await flush();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).querySelector('.wallets-grid')).toBeNull();
+      expect((fixture.nativeElement as HTMLElement).querySelector('.themed-list')).not.toBeNull();
+      return fixture;
+    }
+
+    const themedCard = (fixture: ComponentFixture<unknown>, walletId: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`.themed-card[data-wallet-id="${walletId}"]`)!;
+
+    afterEach(() => TestBed.inject(ThemeService).setTheme('indigo-glass'));
+
+    it('a drop onto another card opens the transfer form with both wallets, the target highlighted on the way', async () => {
+      const fixture = await createThemed();
+      const source = themedCard(fixture, 'w-2');
+      const target = themedCard(fixture, 'w-1');
+      // As in a browser: the point is over the card's link, a child of the card.
+      document.elementFromPoint = () => target.querySelector('.themed-card__name');
+      source.dispatchEvent(pointer('pointerdown', 10));
+      source.dispatchEvent(pointer('pointermove', 60));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.cardDrag()?.targetId).toBe('w-1');
+      expect(target.classList).toContain('themed-card--target');
+      expect(fixture.nativeElement.querySelector('.wallet-drag-ghost').textContent).toContain('→ Карта');
+
+      source.dispatchEvent(pointer('pointerup', 60));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.cardDrag()).toBeNull();
+      expect(fixture.componentInstance.transferTarget()).toEqual({ sourceId: 'w-2', targetId: 'w-1' });
+      const form = fixture.debugElement.query((el) => el.componentInstance instanceof TransferFormComponent).componentInstance as TransferFormComponent;
+      expect(form.form.getRawValue().sourceWalletId).toBe('w-2');
+      expect(form.form.getRawValue().targetWalletId).toBe('w-1');
+      // The click that ends the drag does not open the wallet.
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      target.querySelector('.themed-card__name')!.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+    });
+
+    it('a point outside the cards, or over a card inside a dialog, is no drop target', async () => {
+      const fixture = await createThemed();
+      const source = themedCard(fixture, 'w-2');
+      const outside = document.createElement('div');
+      document.body.appendChild(outside);
+      const dialog = document.createElement('dialog');
+      dialog.innerHTML = '<div data-wallet-card data-wallet-id="w-1"></div>';
+      (fixture.nativeElement as HTMLElement).appendChild(dialog);
+      try {
+        document.elementFromPoint = () => outside;
+        source.dispatchEvent(pointer('pointerdown', 10));
+        source.dispatchEvent(pointer('pointermove', 60));
+        expect(fixture.componentInstance.cardDrag()?.targetId).toBeNull();
+        document.elementFromPoint = () => dialog.firstElementChild;
+        source.dispatchEvent(pointer('pointermove', 70));
+        expect(fixture.componentInstance.cardDrag()?.targetId).toBeNull();
+        source.dispatchEvent(pointer('pointerup', 70));
+        expect(fixture.componentInstance.transferTarget()).toBeNull();
+      } finally {
+        outside.remove();
+        dialog.remove();
+      }
+    });
+
+    it('a lost capture of the card cancels the drag; the lost implicit capture of its link does not', async () => {
+      const fixture = await createThemed();
+      const source = themedCard(fixture, 'w-2');
+      document.elementFromPoint = () => themedCard(fixture, 'w-1');
+      source.dispatchEvent(pointer('pointerdown', 10, 'mouse'));
+      source.dispatchEvent(pointer('pointermove', 60, 'mouse'));
+      expect(fixture.componentInstance.cardDrag()).not.toBeNull();
+
+      source.querySelector('.themed-card__name')!.dispatchEvent(pointer('lostpointercapture', 60));
+      expect(fixture.componentInstance.cardDrag()).not.toBeNull();
+
+      source.dispatchEvent(pointer('lostpointercapture', 60));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.cardDrag()).toBeNull();
+      expect(fixture.nativeElement.querySelector('.wallet-drag-ghost')).toBeNull();
+    });
+
+    it('a pointerup that reaches only the document (the card lost the pointer) still ends the drag', async () => {
+      const fixture = await createThemed();
+      const source = themedCard(fixture, 'w-2');
+      document.elementFromPoint = () => themedCard(fixture, 'w-1');
+      source.dispatchEvent(pointer('pointerdown', 10));
+      source.dispatchEvent(pointer('pointermove', 60));
+      document.body.dispatchEvent(pointer('pointerup', 60));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.cardDrag()).toBeNull();
+      expect(fixture.componentInstance.transferTarget()).toEqual({ sourceId: 'w-2', targetId: 'w-1' });
+    });
+
+    it('a theme switch or a lost window focus during a drag drops it with its ghost', async () => {
+      const fixture = await createThemed();
+      document.elementFromPoint = () => themedCard(fixture, 'w-1');
+      const start = () => {
+        const source = themedCard(fixture, 'w-2');
+        source.dispatchEvent(pointer('pointerdown', 10));
+        source.dispatchEvent(pointer('pointermove', 60));
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.wallet-drag-ghost')).not.toBeNull();
+      };
+
+      start();
+      window.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.cardDrag()).toBeNull();
+      expect(fixture.nativeElement.querySelector('.wallet-drag-ghost')).toBeNull();
+
+      start();
+      TestBed.inject(ThemeService).setTheme('indigo-glass');
+      fixture.detectChanges();
+      expect(fixture.componentInstance.cardDrag()).toBeNull();
+      expect(fixture.nativeElement.querySelector('.wallet-drag-ghost')).toBeNull();
+      expect(fixture.componentInstance.transferTarget()).toBeNull();
+    });
   });
 });

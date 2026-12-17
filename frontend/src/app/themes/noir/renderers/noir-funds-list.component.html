@@ -25,6 +25,7 @@
           <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
         </h2>
         <div class="cfile__facts">
+          <span>{{ fund.kindLabel }}@if (fund.overdue) { · срок возврата прошёл}</span>
           @if (fund.creditorName) {
             <span>Кредитор: {{ fund.creditorName }}</span>
           }

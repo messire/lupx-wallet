@@ -14,7 +14,11 @@ public sealed record CreditorDeactivated(CreditorId CreditorId) : DomainEvent;
 
 public sealed record CreditorDeleted(CreditorId CreditorId) : DomainEvent;
 
-public sealed record LoanCreated(LoanId LoanId) : DomainEvent;
+/// <summary>ADR-0026 §2: the loan is created with its schedule (carried for the audit).</summary>
+public sealed record LoanCreated(LoanId LoanId) : DomainEvent
+{
+    public IReadOnlyList<LoanScheduleEntry> Schedule { get; init; } = [];
+}
 
 public sealed record LoanUpdated(LoanId LoanId) : DomainEvent;
 

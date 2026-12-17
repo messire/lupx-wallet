@@ -33,7 +33,15 @@ public sealed class Stage2DownGuardsTests(ApiTestFixture fixture) : IntegrationT
     private async Task MigrateFundsAsync(string? target = null)
     {
         using var scope = Fixture.Factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<FundsDbContext>().Database.GetService<IMigrator>().MigrateAsync(target);
+        var db = scope.ServiceProvider.GetRequiredService<FundsDbContext>().Database;
+        if (target is not null)
+        {
+            // These tests are about the guards of the earlier migrations: the dated reserve journal of #126 (whose Down refuses while it
+            // has a line, critic N7) is emptied first — the database as it was before FundKindAndReserveJournal.
+            await db.ExecuteSqlRawAsync("DO $$ BEGIN IF to_regclass('funds.fund_reserve_entries') IS NOT NULL THEN DELETE FROM funds.fund_reserve_entries; END IF; END $$;");
+        }
+
+        await db.GetService<IMigrator>().MigrateAsync(target);
     }
 
     private static async Task<Exception> DownFailsAsync(Func<Task> down, Func<Task> up)

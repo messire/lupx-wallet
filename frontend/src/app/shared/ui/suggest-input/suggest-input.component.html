@@ -1,0 +1,42 @@
+<input
+  #textInput
+  type="text"
+  class="app-field__input"
+  role="combobox"
+  autocomplete="off"
+  aria-autocomplete="list"
+  [attr.id]="field?.controlId() ?? null"
+  [attr.aria-expanded]="isOpen()"
+  [attr.aria-controls]="isOpen() ? listboxId : null"
+  [attr.aria-activedescendant]="activeOptionId()"
+  [attr.aria-label]="ariaLabel()"
+  [attr.aria-describedby]="field?.describedBy() ?? null"
+  [attr.aria-invalid]="field?.invalid() ? 'true' : null"
+  [attr.placeholder]="placeholder() || null"
+  [value]="value()"
+  [disabled]="disabled()"
+  (input)="onInput($event)"
+  (focus)="onFocus()"
+  (blur)="onBlur()"
+  (keydown)="onKeydown($event)"
+/>
+
+@if (isOpen()) {
+  <div class="app-select__panel" [appAnchoredPanel]="inputElement()" (mousedown)="$event.preventDefault()">
+    <ul class="app-listbox" role="listbox" [id]="listboxId" [attr.aria-label]="listLabel()">
+      @for (item of visibleSuggestions(); track item; let i = $index) {
+        <li
+          [id]="optionId(i)"
+          role="option"
+          class="app-listbox__option"
+          [class.is-highlighted]="i === highlightedIndex()"
+          [attr.aria-selected]="i === highlightedIndex() ? 'true' : 'false'"
+          (click)="choose(i)"
+          (mousemove)="highlightedIndex.set(i)"
+        >
+          {{ item }}
+        </li>
+      }
+    </ul>
+  </div>
+}

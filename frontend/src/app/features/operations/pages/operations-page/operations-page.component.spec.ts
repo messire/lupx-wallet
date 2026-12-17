@@ -89,6 +89,9 @@ const transferOperation: Operation = {
     targetAmount: { amount: '110.00', currencyId: 'c-usd' },
     rate: '1.1',
     isManualRate: false,
+    fee: null,
+    transferAmount: { amount: '100.00', currencyId: 'c-eur' },
+    conversionRate: '1.1',
   },
 };
 
@@ -232,6 +235,23 @@ describe('OperationsComponent', () => {
     expect(row.querySelector('td.type-col')?.textContent).toContain('Перевод');
     expect(row.querySelector('td.wallet-col')?.textContent?.trim()).toBe('Наличные USD (EUR) → Карта USD (USD)');
     expect(row.querySelector('td.amount-col')?.textContent?.trim()).toBe('100.00 EUR → 110.00 USD');
+  });
+
+  it('shows the fee of a transfer as the note of its one row (issue #120)', () => {
+    const withFee: Operation = {
+      ...transferOperation,
+      transfer: { ...transferOperation.transfer!, fee: { mode: 'Percent', value: '2', amount: { amount: '2.00', currencyId: 'c-eur' } } },
+    };
+    const fixture = createComponent([withFee]);
+    fixture.componentInstance.currencies.set([
+      { id: 'c-usd', code: 'USD', name: 'US Dollar' },
+      { id: 'c-eur', code: 'EUR', name: 'Euro' },
+    ]);
+    fixture.detectChanges();
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr');
+
+    expect(rows.length).toBe(1);
+    expect(rows[0].querySelector('td.type-col')?.textContent).toContain('Комиссия 2.00 EUR (2\u00a0%)');
   });
 
   it('keeps the "···" trigger available in the actions cell of a deleted row (the cell is not struck through)', () => {

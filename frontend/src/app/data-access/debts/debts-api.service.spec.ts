@@ -51,12 +51,40 @@ describe('DebtsApiService', () => {
     expect(put.request.method).toBe('PUT');
     put.flush({});
 
-    const generate = { firstPaymentDate: '2026-12-01', count: 12 };
+    const generate = { monthlyPaymentAmount: '300', firstPaymentDate: '2026-12-01', numberOfPayments: 3, expectedRevision: 'r', acceptLegacyReconciliation: true };
     service.generateSchedule('l-1', generate as never).subscribe();
     const post = httpMock.expectOne(`${base}/loans/l-1/schedule/generate`);
     expect(post.request.method).toBe('POST');
     expect(post.request.body).toEqual(generate);
     post.flush({});
+  });
+
+  it('changeScheduleAmount targets the item by position with PATCH; its preview is a POST with the same body', () => {
+    const body = { amount: '300', scope: 'ThisAndFollowing' as const, expectedRevision: 'rev-1' };
+    service.changeScheduleAmount('l-1', 4, body).subscribe();
+    const patch = httpMock.expectOne(`${base}/loans/l-1/schedule/4/amount`);
+    expect(patch.request.method).toBe('PATCH');
+    expect(patch.request.body).toEqual(body);
+    patch.flush({});
+
+    service.previewScheduleAmountChange('l-1', 4, { amount: '300', scope: 'ThisAndFollowing' }).subscribe();
+    const preview = httpMock.expectOne(`${base}/loans/l-1/schedule/4/amount/preview`);
+    expect(preview.request.method).toBe('POST');
+    preview.flush({});
+  });
+
+  it('previewSchedule posts the terms; previews of a structure edit and of a fill go to their own routes', () => {
+    const terms = { monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-15', numberOfPayments: 12 };
+    service.previewSchedule(terms).subscribe();
+    const req = httpMock.expectOne(`${base}/loans/schedule-preview`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(terms);
+    req.flush({});
+
+    service.previewReplaceSchedule('l-1', { items: [] }).subscribe();
+    httpMock.expectOne(`${base}/loans/l-1/schedule/preview`).flush({});
+    service.previewFillSchedule('l-1', terms).subscribe();
+    httpMock.expectOne(`${base}/loans/l-1/schedule/generate/preview`).flush({});
   });
 
   it('recordLoanPayment posts to /loans/{id}/payments', () => {

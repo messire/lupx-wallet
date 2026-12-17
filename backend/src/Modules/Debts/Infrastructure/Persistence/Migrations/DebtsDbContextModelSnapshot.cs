@@ -104,6 +104,10 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("amount_to_repay");
 
+                    b.Property<int>("_nextSchedulePosition")
+                        .HasColumnType("integer")
+                        .HasColumnName("next_schedule_position");
+
                     b.HasKey("Id")
                         .HasName("pk_loans");
 
@@ -171,6 +175,10 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                             b1.Property<DateOnly>("DueDate")
                                 .HasColumnType("date")
                                 .HasColumnName("due_date");
+
+                            b1.Property<bool>("IsExecuted")
+                                .HasColumnType("boolean")
+                                .HasColumnName("is_executed");
 
                             b1.HasKey("LoanId", "Position")
                                 .HasName("pk_loan_schedule_items");

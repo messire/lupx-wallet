@@ -36,6 +36,28 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
                 "ck_transactions_correction_not_deleted", "kind <> 'StatedBalanceCorrection' OR deleted_at IS NULL");
             table.HasCheckConstraint(
                 "ck_transactions_amount_positive", "kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0");
+
+            // Transfer fee (issue #120, ADR-0014 §3): all three columns or none, only on a transfer; amount is the debit
+            // G = N + F, so 0 < F < G; a fixed fee is its value, a percent fee is exactly N × value / 100 with
+            // N = amount − fee_amount (numeric is exact). The postings (another table) are −G / +T and T = N within one
+            // currency — kept by the aggregate, like Q10 before.
+            table.HasCheckConstraint(
+                "ck_transactions_fee_shape",
+                "(fee_mode IS NULL) = (fee_value IS NULL) AND (fee_mode IS NULL) = (fee_amount IS NULL)");
+            table.HasCheckConstraint("ck_transactions_fee_transfer_only", "fee_mode IS NULL OR kind = 'Transfer'");
+            table.HasCheckConstraint("ck_transactions_fee_mode", "fee_mode IS NULL OR fee_mode IN ('Fixed', 'Percent')");
+            table.HasCheckConstraint(
+                "ck_transactions_fee_amount", "fee_mode IS NULL OR (fee_value > 0 AND fee_amount > 0 AND fee_amount < amount)");
+            table.HasCheckConstraint("ck_transactions_fee_fixed", "fee_mode IS DISTINCT FROM 'Fixed' OR fee_amount = fee_value");
+            table.HasCheckConstraint(
+                "ck_transactions_fee_percent",
+                "fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)");
+
+            // Issue #130: the description of an income or an expense only; stored trimmed and never empty (blank → NULL).
+            // The length (≤ 255 characters = code points) is the varchar limit, checked by the domain before.
+            table.HasCheckConstraint(
+                "ck_transactions_description_kind", "description IS NULL OR kind IN ('Income', 'Expense')");
+            table.HasCheckConstraint("ck_transactions_description_not_blank", "description IS NULL OR btrim(description) <> ''");
         });
 
         builder.HasKey(x => x.Id);
@@ -62,6 +84,12 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
             .HasColumnName("currency_id")
             .IsRequired();
 
+        builder.Property(x => x.FeeMode).HasConversion<string>().HasColumnName("fee_mode").HasMaxLength(16);
+        builder.Property(x => x.FeeValue).HasColumnName("fee_value").HasColumnType("numeric");
+        builder.Property(x => x.FeeAmount).HasColumnName("fee_amount").HasColumnType("numeric");
+
+        builder.Property(x => x.Description).HasColumnName("description").HasMaxLength(OperationDescription.MaxLength);
+
         builder.Property(x => x.OperationDate).HasColumnName("operation_date").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
@@ -82,6 +110,8 @@ public sealed class OperationConfiguration : IEntityTypeConfiguration<Operation>
         builder.Ignore(x => x.AffectedAccountIds);
         builder.Ignore(x => x.WalletIds);
         builder.Ignore(x => x.AdjustmentMode);
+        builder.Ignore(x => x.Fee);
+        builder.Ignore(x => x.TransferAmount);
 
         builder.HasIndex(x => x.OperationDate).HasDatabaseName("ix_transactions_date");
         builder.HasIndex(x => x.OperationTypeId).HasDatabaseName("ix_transactions_operation_type");

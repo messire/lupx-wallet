@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { SavedPlanMatrixEditAction } from '../../../../data-access/financial-plans/financial-plans-api.models';
-import { matrixRowFixture } from '../../saved/saved-plans.testing';
+import { amounts, matrixRowFixture } from '../../saved/saved-plans.testing';
 import { ItemCommand, ItemDialogContext, SavedPlanItemDialogComponent } from './saved-plan-item-dialog.component';
 
 const CURRENCIES = [
@@ -107,5 +107,48 @@ describe('SavedPlanItemDialogComponent', () => {
 
     open(context({ action: 'CreateBudgetLimit', reason: null }, { row: matrixRowFixture({ kind: 'BudgetCategory', sourceId: 'cat' }), budget: { status: 'none' } }));
     expect(el().querySelector('[data-action-reason]')?.textContent).toContain('Нет бюджета месяца');
+  });
+
+  it('#126/#127: a goal saving / debt budget amount — 0 skips the month, a negative one is refused; the breakdown is shown', () => {
+    const item = {
+      kind: 'DebtRepayment',
+      sourceId: 'd-key',
+      amounts: amounts({ planned: '200' }),
+      excluded: false,
+      hasOverride: false,
+      fundBudget: {
+        currencyId: 'c-usd',
+        planned: '200',
+        actual: null,
+        distributed: '200',
+        unallocated: '0',
+        status: 'Ok',
+        allocations: [
+          { fundId: 'f-1', name: 'Долг 300', priority: 10, fundCurrencyId: 'c-usd', amount: '200', amountInFundCurrency: '200', leftToProvide: '100', status: 'Allocated' },
+          { fundId: 'f-2', name: 'Долг 200', priority: 5, fundCurrencyId: 'c-eur', amount: '0', amountInFundCurrency: '0', leftToProvide: '200', status: 'NotReached' },
+        ],
+        repaid: null,
+        warnings: ['Нет курса для «Долг 200» — распределение дальше неизвестно'],
+      },
+    } as never;
+    open(context({ action: 'EditItemAmount', reason: null, sourceCurrencyId: 'c-usd' }, { row: matrixRowFixture({ kind: 'DebtRepayment', sourceId: 'd-key', group: 'Goals' }), item, amount: '200' }));
+    expect(el().querySelector('[data-amount-code]')?.textContent).toContain('USD');
+    const allocations = [...el().querySelectorAll('[data-allocation]')].map((li) => li.getAttribute('data-allocation'));
+    expect(allocations).toEqual(['f-1', 'f-2']);
+    expect(el().querySelector('[data-allocation="f-2"]')?.textContent).toContain('не дошла очередь');
+    expect(el().querySelector('[data-fb-warning]')?.textContent).toContain('Нет курса');
+
+    const input = el().querySelector<HTMLInputElement>('[data-amount-input]')!;
+    input.value = '-1';
+    input.dispatchEvent(new Event('input'));
+    el().querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(commands).toEqual([]);
+    expect(el().textContent).toContain('0 — пропуск месяца');
+
+    input.value = '0';
+    input.dispatchEvent(new Event('input'));
+    el().querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
+    expect(commands).toEqual([{ type: 'amount', amount: '0', budgetId: null }]);
   });
 });

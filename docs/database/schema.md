@@ -190,10 +190,14 @@ CREATE TABLE operations.transactions (
     id                     uuid PRIMARY KEY,
     kind                   varchar(32)  NOT NULL,  -- 'Income' | 'Expense' | 'Transfer' | 'DeltaAdjustment' | 'StatedBalanceCorrection'
     operation_type_id      uuid,        -- reference_data.operation_types.id, без FK; NULL у перевода и корректирующей суммы
-    amount                 numeric      NOT NULL,  -- сумма действия пользователя: доход/расход/перевод > 0 (перевод — списание в валюте источника),
+    amount                 numeric      NOT NULL,  -- сумма действия пользователя: доход/расход/перевод > 0 (перевод — списание G в валюте источника = сумма перевода + комиссия),
                                                    -- корректировка дельтой — со знаком, корректирующая сумма — рассчитана системой, со знаком
     currency_id            uuid         NOT NULL,  -- валюта amount (для перевода — валюта источника), без FK
     stated_balance_amount  numeric,     -- заявленный баланс X (факт от пользователя); NOT NULL только у корректирующей суммы
+    fee_mode               varchar(16), -- комиссия перевода (#120): 'Fixed' | 'Percent'; NULL — без комиссии
+    fee_value              numeric,     -- введённое значение: сумма (Fixed) или процент (Percent)
+    fee_amount             numeric,     -- комиссия F в валюте источника, точно (не округляется); amount − fee_amount = сумма перевода N
+    description            varchar(255), -- описание дохода/расхода (#130, UC-14a): без пробелов по краям, ≤ 255 символов; NULL — нет описания
     operation_date         date         NOT NULL,
     created_at             timestamptz  NOT NULL,
     updated_at             timestamptz  NOT NULL,
@@ -203,10 +207,23 @@ CREATE TABLE operations.transactions (
     CONSTRAINT ck_transactions_stated_balance CHECK ((kind = 'StatedBalanceCorrection') = (stated_balance_amount IS NOT NULL)),
     CONSTRAINT ck_transactions_operation_type CHECK ((kind IN ('Transfer', 'StatedBalanceCorrection')) = (operation_type_id IS NULL)),
     CONSTRAINT ck_transactions_correction_not_deleted CHECK (kind <> 'StatedBalanceCorrection' OR deleted_at IS NULL),
-    CONSTRAINT ck_transactions_amount_positive CHECK (kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0)
+    CONSTRAINT ck_transactions_amount_positive CHECK (kind NOT IN ('Income', 'Expense', 'Transfer') OR amount > 0),
+    -- комиссия перевода (#120, ADR-0014 §3): три колонки вместе, только у перевода, сверх суммы перевода: amount = G = N + F, 0 < F < amount, процент — от N
+    CONSTRAINT ck_transactions_fee_shape CHECK ((fee_mode IS NULL) = (fee_value IS NULL) AND (fee_mode IS NULL) = (fee_amount IS NULL)),
+    CONSTRAINT ck_transactions_fee_transfer_only CHECK (fee_mode IS NULL OR kind = 'Transfer'),
+    CONSTRAINT ck_transactions_fee_mode CHECK (fee_mode IS NULL OR fee_mode IN ('Fixed', 'Percent')),
+    CONSTRAINT ck_transactions_fee_amount CHECK (fee_mode IS NULL OR (fee_value > 0 AND fee_amount > 0 AND fee_amount < amount)),
+    CONSTRAINT ck_transactions_fee_fixed CHECK (fee_mode IS DISTINCT FROM 'Fixed' OR fee_amount = fee_value),
+    CONSTRAINT ck_transactions_fee_percent CHECK (fee_mode IS DISTINCT FROM 'Percent' OR (fee_value < 100 AND fee_amount * 100 = (amount - fee_amount) * fee_value)),
+    -- описание (#130, миграция 20261216214829_AddOperationDescription): только у дохода и расхода, пустое хранится как NULL
+    CONSTRAINT ck_transactions_description_kind CHECK (description IS NULL OR kind IN ('Income', 'Expense')),
+    CONSTRAINT ck_transactions_description_not_blank CHECK (description IS NULL OR btrim(description) <> '')
 );
 CREATE INDEX ix_transactions_date ON operations.transactions (operation_date);
 CREATE INDEX ix_transactions_operation_type ON operations.transactions (operation_type_id);
+-- #130: поиск по описанию (GET /operations?search=, ILIKE '%…%') и подсказки (по operation_type_id) отдельного индекса не имеют:
+-- подсказки сужает ix_transactions_operation_type, поиск — прочие фильтры; pg_trgm не используется.
+-- Миграция аддитивная; Down отказывается (RAISE EXCEPTION), если хоть у одной транзакции есть описание, — данные не теряются молча.
 
 -- Проводка: изменение баланса одного счёта внутри транзакции (дочерняя owned-сущность Posting).
 CREATE TABLE operations.postings (
@@ -250,13 +267,15 @@ CREATE UNIQUE INDEX ux_postings_correction_account_date ON operations.postings (
 - `Expense` — одна проводка `Main` (≤ 0; 0, если всё покрыто другими счетами) и 0..n `Spill` на других счетах кошелька; −`Main` + Σ `covered_amount` = `amount`;
 - `DeltaAdjustment` — одна проводка `Main` = `amount` (знак любой); режим `Delta` не хранится — он следует из вида;
 - `StatedBalanceCorrection` — одна проводка `Main` = `amount` (рассчитана системой), `stated_balance_amount` обязателен; без типа операции; мягко не удаляется (`ck_transactions_correction_not_deleted`), физически удаляется только вместе со счётом или кошельком (каскадно с проводкой);
-- `Transfer` — ровно две проводки: `TransferSource` (−`amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `rate`, `is_manual_rate`) на разных счетах; без типа операции.
+- `Transfer` — ровно две проводки: `TransferSource` (−`amount`, валюта источника) и `TransferTarget` (> 0, валюта получателя, `rate`, `is_manual_rate`) на разных счетах; без типа операции. С комиссией (#120) проводки те же: −`amount` (полное списание G = сумма перевода N + комиссия) и +зачисление; при одной валюте зачисление = N = `amount − fee_amount` (проверяет агрегат). Комиссия — колонки `fee_*` транзакции, не проводка.
 
 **Корректирующие суммы.** Нулевая корректирующая сумма существует, но из `GET /operations` исключается; порядок списка — по дате по убыванию, внутри дня корректирующая сумма первой. При гонке двух вводов на одну дату нарушение `ux_postings_correction_account_date` (`23505`) превращается в 409, обычный путь сериализуется advisory lock кошелька. Корректирующие суммы не считаются историей кошелька и использованием справочников.
 
 **Про `amount` без CHECK на знак у корректировок.** У `DeltaAdjustment` и `StatedBalanceCorrection` сумма знаковая по смыслу; у остальных видов `ck_transactions_amount_positive` требует `amount > 0`. Знак проводок задаёт агрегат по виду, а не тип операции из другой схемы.
 
 **Миграция `20261204192349_UnifiedTransactions`** (expand + backfill, одна транзакция миграции; SQL — `OperationsUnifiedTransactionsBackfill`) создаёт `transactions` и `postings` и переносит данные с сохранением всех id (ADR-0014 §5): обычная операция и корректирующая сумма → транзакция и проводка `Main` с тем же id (вид — по `is_correction` и по поведению типа через `operation_behavior_kinds`); часть списания → проводка `Spill` с id части; перевод → транзакция с id перевода, ноги → проводки `TransferSource`/`TransferTarget` с id ног, `is_manual_rate = false` (признак раньше не хранился). Старые таблицы не меняются. `Down` удаляет новые таблицы и падает с понятной ошибкой, если новая версия уже записала транзакцию, которой нет в старых таблицах или которая новее их (откат корректен только до первой записи новой версией).
+
+**Миграция `20261216165019_AddTransferFee`** (#120, аддитивная): добавляет в `operations.transactions` три колонки `fee_mode`, `fee_value`, `fee_amount` (все `NULL` у существующих строк) и CHECK-и `ck_transactions_fee_*`. Данные не переносятся и не меняются: существующие переводы — без комиссии. `Down` удаляет колонки и CHECK-и, но сначала падает с ошибкой «AddTransferFee cannot be reverted: transfers with a fee exist», если есть перевод с комиссией (откат потерял бы данные). Проверка до и после миграции на копии прода (ADR-0016) — `backend/scripts/issue120-transfer-fee-verify.sql` (только чтение; первый результат — нарушения C1–C5, должен быть пустым; второй — сводка: переводы, суммы, число переводов с комиссией).
 
 **Окно деплоя и сверка** (чек-лист релиза 0.9.0): после остановки старого контейнера — `backend/scripts/issue46-catchup.sql` (идемпотентный догоняющий перенос правок старой версии, сделанных после миграции), затем `backend/scripts/issue46-verify.sql` (проверки V1–V10, первый результат — нарушения, ожидается 0 строк) и `backend/scripts/issue46-reconcile-account-balances.sql` (преемник `stage2-reconcile-account-balances.sql`, который читает старые таблицы и для данных после 0.9.0 не годится).
 
@@ -777,6 +796,9 @@ CREATE TABLE funds.funds (
     contribution_start_date   date,                         -- начало, как задано пользователем
     schedule_revision         integer     NOT NULL DEFAULT 1,
     schedule_effective_from   date,                         -- первая дата текущей ревизии автоматического расписания
+    -- #125/#126 (ADR-0027 §1, §4; миграция 20261216215106_FundKindAndReserveJournal): тип фонда и начало журнала резервов.
+    kind                      varchar(16) NOT NULL DEFAULT 'Unclassified',  -- 'Unclassified' | 'Goal' | 'Debt'
+    reserve_journal_from      date,                         -- журнал резервов полон с этой даты; NULL — с начала фонда (новые фонды)
     CONSTRAINT ck_funds_target_positive CHECK (target_amount > 0),
     CONSTRAINT ck_funds_status          CHECK (status IN ('Active', 'Closed')),
     CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL)),
@@ -789,7 +811,9 @@ CREATE TABLE funds.funds (
         OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL
             AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)),
     CONSTRAINT ck_funds_contribution_amount CHECK (
-        (strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL))
+        (strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL)),
+    CONSTRAINT ck_funds_kind CHECK (kind IN ('Unclassified', 'Goal', 'Debt')),                -- #125
+    CONSTRAINT ck_funds_kind_debt_no_loan CHECK (kind <> 'Debt' OR linked_loan_id IS NULL)   -- #125: долг не связан с кредитом
 );
 CREATE INDEX ix_funds_created_at  ON funds.funds (created_at);
 CREATE INDEX ix_funds_currency    ON funds.funds (currency_id);
@@ -826,10 +850,31 @@ CREATE TABLE funds.fund_spendings (
     amount                   numeric     NULL,       -- CHECK ck_fund_spendings_amount_positive снят
     currency_id              uuid        NULL,
     spending_date            date        NULL,
+    fund_kind                varchar(16) NOT NULL DEFAULT 'Unclassified',  -- #125/#126 (критик C2): тип фонда на момент записи расхода
     CONSTRAINT pk_fund_spendings PRIMARY KEY (operation_id),  -- заменил PK по id и ux_fund_spendings_operation
-    CONSTRAINT ck_fund_spendings_manual_rate_positive CHECK (manual_rate IS NULL OR manual_rate > 0)
+    CONSTRAINT ck_fund_spendings_manual_rate_positive CHECK (manual_rate IS NULL OR manual_rate > 0),
+    CONSTRAINT ck_fund_spendings_fund_kind CHECK (fund_kind IN ('Unclassified', 'Goal', 'Debt'))
 );
 CREATE INDEX ix_fund_spendings_fund ON funds.fund_spendings (fund_id);
+
+-- #126 (ADR-0027 §4; миграция 20261216215106_FundKindAndReserveJournal): датированный журнал изменений резерва — только добавление.
+CREATE TABLE funds.fund_reserve_entries (
+    id            uuid        PRIMARY KEY,
+    fund_id       uuid        NOT NULL,              -- funds.funds.id (без FK: журнал — история, строки не удаляются вместе с аллокациями)
+    wallet_id     uuid        NOT NULL,              -- кошелёк аллокации (без FK)
+    account_id    uuid        NOT NULL,              -- счёт аллокации (без FK)
+    currency_id   uuid        NOT NULL,              -- валюта счёта = валюта amount
+    amount        numeric     NOT NULL,              -- со знаком: > 0 — резерв, < 0 — снятие; в валюте счёта
+    business_date date        NOT NULL,              -- бизнес-дата сохранения изменения (пояс пользователя), не дата наступления
+    reason        varchar(48) NOT NULL,              -- 'Reserve:<FundReserveReason>' | 'Release:<FundReleaseReason>'
+    operation_id  uuid,                              -- операция, снявшая/вернувшая резерв (расход фонда, платёж кредита), иначе NULL
+    recorded_at   timestamptz NOT NULL,
+    fund_kind     varchar(16) NOT NULL DEFAULT 'Unclassified',  -- критик C2: тип фонда на момент строки, не текущий
+    CONSTRAINT ck_fund_reserve_entries_amount    CHECK (amount <> 0),
+    CONSTRAINT ck_fund_reserve_entries_fund_kind CHECK (fund_kind IN ('Unclassified', 'Goal', 'Debt'))
+);
+CREATE INDEX ix_fund_reserve_entries_fund ON funds.fund_reserve_entries (fund_id);
+CREATE INDEX ix_fund_reserve_entries_date ON funds.fund_reserve_entries (business_date);
 
 -- В9: сколько резерва фонда сейчас «снято» одной операцией — расходом фонда или платежом связанного кредита.
 CREATE TABLE funds.fund_linked_releases (
@@ -906,6 +951,7 @@ CREATE UNIQUE INDEX ux_fund_contribution_executions_key
 - **Планы резервирования (ADR-0017 §14), `fund_reserve_plans`.** Дочерняя сущность агрегата `Fund` (тот же токен `updated_at` фонда). План резерв не создаёт и аллокации не меняет — он учитывается только в прогнозе `GET /reporting/financial-plan`. Наступления не хранятся: `Once` — в `start_date`, `Monthly` — каждый месяц в число `start_date` (в коротком месяце — последний день) до `end_date` включительно. `currency_id` — валюта счёта на момент сохранения (валюта счёта неизменна, ADR-0014 §7): сумма плана остаётся показуемой и после удаления счёта (тогда `walletId` в API — `null`). Закрытие фонда планы не удаляет, удаление фонда удаляет их каскадом. Миграция только добавляет таблицу (backward-compatible).
 - **Стратегии и взносы (R3, ADR-0023).** Миграция `20261212234258_FundStrategiesAndContributions` — только добавление: колонки фонда и плана с умолчаниями (существующие фонды — `Manual`, приоритет 0), таблица `fund_contribution_executions`, CHECK и уникальный индекс ключа наступления. Существующим планам резервирования миграция ставит `tracking_start = effective_from` = бизнес-дата миграции (пояс из `reference_data.user_settings`, если таблица есть, иначе UTC) и `reconcile_on_tracking_start = true`: старые связи «резерв ↔ наступление» не угадываются, наступление в `tracking_start` ждёт сверки пользователем. Исполнение меняет аллокацию на разницу итоговой суммы в той же транзакции фонда (токен `updated_at` фонда); одновременная вставка того же ключа ловится индексом `ux_fund_contribution_executions_key` (`409`). Записи исполнений не удаляются при расходах, снятии резерва и смене расписания; удаляются только каскадом с фондом.
 - **Атрибуция сверки (release blocker #97, ADR-0023 §6).** Миграция `20261213133132_ReconciliationAttribution` — только добавление: `fund_allocations.initial_amount` (резерв на счёте на дату перехода; для фондов с legacy-планами — `amount` минус `executed_amount − reconciled_amount` исполнений этого счёта, иначе 0) и `fund_contribution_executions.reconciled_amount` (у существующих сверок = `executed_amount`), CHECK-ограничения. Сверка не может поднять свою часть выше `initial_amount` минус части других сверок фонда на этом счёте. Строки и ID не удаляются и не переименовываются. Миграция `20261213140350_ReconciliationObligation` — только добавление: `fund_contribution_executions.awaits_reconciliation` (существующие строки — `false`) и CHECK. Строка с `awaits_reconciliation = true` создаётся, когда план с несверенным взносом дня перехода получает новую ревизию, дату окончания раньше перехода или фонд переходит на автоматическую стратегию: взнос сохраняется под прежним ключом и ждёт сверки (ADR-0023 §6, решение владельца 2026-12-13); первая сверка снимает пометку.
+- **Тип фонда и журнал резервов (#125/#126, [ADR-0027](../architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) §1, §4, §8).** Миграция `20261216215106_FundKindAndReserveJournal` — только добавление: `funds.kind` (у всех существующих фондов `'Unclassified'`, тип не угадывается — в том числе по `linked_debt_id`; инвентаризация legacy-связей — `backend/scripts/issue125-legacy-fund-links-inventory.sql`, только чтение), `funds.reserve_journal_from` (у существующих — бизнес-дата миграции в поясе `reference_data.user_settings.time_zone_id`, без таблицы/пояса — UTC; критик N3), `fund_spendings.fund_kind` (существующие — `'Unclassified'`), таблица `fund_reserve_entries`, CHECK и индексы. Журнал пишется `FundsUnitOfWork` в той же транзакции из событий `FundReserved`/`FundReleased`; строка получает бизнес-дату сохранения и тип фонда в этот момент (`fund_kind`), расход фонда — тип при записи (`fund_spendings.fund_kind`): смена типа позже не переписывает факт и возвраты закрытых месяцев статьи плана (критик C2). Факт взносов статьи — причины `Reserve:Manual`, `Reserve:Contribution`, `Release:ContributionUndone`; ручное снятие (`Release:Manual`), закрытие фонда (`Release:FundClosed`) и снятие расходом или платежом (`Release:LinkedPayment`) взносами не считаются (критик C1). Месяц, начавшийся раньше `reserve_journal_from`, по факту — `Partial`. **`Down`** отказывает (`RAISE EXCEPTION`, ничего не меняя), если у фонда выбран тип, в журнале есть хотя бы одна строка или у расхода записан тип ≠ `Unclassified` (критик N7 — как `AddOperationDescription.Down`); иначе удаляет таблицу, колонки и CHECK.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`
@@ -958,13 +1004,14 @@ CREATE TABLE debts.loans (
     creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
-    amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),
+    amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),  -- #121: копия Σ графика, пишется только агрегатом; ≠ Σ — legacy (ADR-0026 §7)
     start_date       date         NOT NULL,
     cancelled_at     timestamptz  NULL,
     created_at       timestamptz  NOT NULL,
     updated_at       timestamptz  NOT NULL,
     default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
-    expense_operation_type_id  uuid NULL   -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
+    expense_operation_type_id  uuid NULL,  -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
+    next_schedule_position     integer NOT NULL DEFAULT 0  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
 );
 CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
@@ -973,13 +1020,27 @@ CREATE INDEX ix_loans_created_at  ON debts.loans (created_at);
 -- Issue #46: график — owned-коллекция значений LoanScheduleEntry без собственного id.
 CREATE TABLE debts.loan_schedule_items (
     loan_id   uuid    NOT NULL REFERENCES debts.loans (id) ON DELETE CASCADE,
-    position  integer NOT NULL,  -- порядок ввода, при равных датах
+    position  integer NOT NULL,  -- ключ пункта (ADR-0026 §4): не перенумеровывается при правке суммы и структуры; порядок при равных датах
     due_date  date    NOT NULL,
     amount    numeric NOT NULL CHECK (amount > 0),
+    is_executed boolean NOT NULL DEFAULT false,  -- ADR-0026 §10: пункт исполнен при создании кредита (дата раньше бизнес-даты создания), без платежей/операций
     id        uuid    NULL,      -- issue #46: устарела, не маппится
     CONSTRAINT pk_loan_schedule_items PRIMARY KEY (loan_id, position)  -- заменил PK по id; дубли position перенумерованы миграцией (V9)
 );
 CREATE INDEX ix_loan_schedule_items_loan_date ON debts.loan_schedule_items (loan_id, due_date);
+
+-- #121 (ADR-0026 §10, решение владельца 2026-12-16): миграция Debts 20261216174939_LoanScheduleItemExecuted — аддитивная
+-- ADD COLUMN is_executed boolean NOT NULL DEFAULT false; существующие строки получают false (данные и показатели не меняются),
+-- Down удаляет колонку. true ставится только при создании кредита; любая запись графика сохраняет пункт с флагом как есть.
+-- Остаток = max(0, amount_to_repay − учтённые платежи − Σ amount исполненных пунктов). Проверка — dry-run, результат (в).
+-- #121 (ревью N4, ADR-0026 §4): миграция Debts 20261216190536_LoanNextSchedulePosition — аддитивная
+-- ADD COLUMN debts.loans.next_schedule_position integer NOT NULL DEFAULT 0 и заполнение max(position)+1 (0 для пустого графика);
+-- данные не теряются, Down удаляет колонку. Новые пункты PUT/«Заполнить график» получают позиции с неё — позиция удалённого пункта
+-- не достаётся другому. Аудит графика: «#позиция дата:сумма[:executed]».
+-- #121 (ADR-0026 §1–§9): прочая схема не меняется. Новая модель: amount_to_repay = Σ loan_schedule_items.amount, оба пишутся
+-- в одной записи агрегата. Legacy (пустой график или Σ ≠ amount_to_repay) вычисляется при чтении, не хранится; до явного
+-- согласования пользователем читается по прежним правилам. Классификация данных — read-only backend/scripts/issue121-loans-dry-run.sql.
+-- Запись графика: SELECT … FROM debts.loans … FOR UPDATE, затем SELECT 1 FROM operations.transactions WHERE id = ANY(…) ORDER BY id FOR SHARE.
 
 CREATE TABLE debts.loan_payments (
     operation_id  uuid        NOT NULL,  -- operations.transactions.id, без FK; PK с issue #46

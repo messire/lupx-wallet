@@ -2,7 +2,8 @@
   @for (wallet of vm().wallets; track wallet.id) {
     <li
       class="wallet-card"
-      [attr.data-wallet-id]="wallet.id"
+      [lwWalletCard]="wallet.id"
+      (lwWalletCardIntent)="action.emit($event)"
       [lwMotionChange]="wallet.id"
       [class.wallet-card--archived]="wallet.isArchived"
       [class.wallet-card--selected]="wallet.selected"
@@ -11,13 +12,6 @@
       [class.wallet-card--drop-target]="wallet.drag.dropTarget"
       [class.wallet-card--drop-blocked]="wallet.drag.dropBlocked"
       [style.--wallet-accent]="wallet.color"
-      (pointerdown)="pointer('down', wallet.id, $event)"
-      (pointermove)="pointer('move', wallet.id, $event)"
-      (pointerup)="pointer('up', wallet.id, $event)"
-      (pointercancel)="pointer('cancel', wallet.id, $event)"
-      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-      (dragstart)="$event.preventDefault()"
     >
       <div class="wallet-card__header">
         <span class="wallet-card__icon" [class.wallet-card__icon--custom]="wallet.color">

@@ -6,6 +6,10 @@
           <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
         </h2>
         <span class="fund-card__badges">
+          <app-badge [tone]="fund.kind === 'Unclassified' ? 'warning' : 'neutral'" data-testid="fund-kind-badge">{{ fund.kindLabel }}</app-badge>
+          @if (fund.overdue) {
+            <app-badge tone="danger">Просрочен</app-badge>
+          }
           @if (fund.reached) {
             <app-badge tone="success">Достигнут</app-badge>
           }

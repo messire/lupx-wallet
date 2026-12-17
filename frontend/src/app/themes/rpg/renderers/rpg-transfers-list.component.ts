@@ -74,6 +74,7 @@ import { RPG_JOURNAL_STYLES, journalDate } from './rpg-journal.styles';
                     [class.is-deleted]="transfer.deleted"
                     [class.is-group-start]="transfer.groupStart"
                     [class.is-flashing]="fx.flashes().has(transfer.id)"
+                    [class.has-meta]="!!transfer.rateText || !!transfer.feeText"
                     [attr.data-day]="date.full"
                   >
                     <td class="date-col"><time [attr.datetime]="transfer.date">{{ date.day }}<small>{{ date.year }}</small></time></td>
@@ -89,6 +90,9 @@ import { RPG_JOURNAL_STYLES, journalDate } from './rpg-journal.styles';
                       <span class="amount amount--transfer">{{ transfer.amountText }}</span>
                       @if (transfer.rateText; as rate) {
                         <small class="transfer-rate">{{ rate }}</small>
+                      }
+                      @if (transfer.feeText; as fee) {
+                        <small class="transfer-rate transfer-fee">{{ fee }}</small>
                       }
                     </td>
                     <td class="status-col">
@@ -132,7 +136,19 @@ import { RPG_JOURNAL_STYLES, journalDate } from './rpg-journal.styles';
       }
       @media (max-width: 899px) {
         tbody tr {
-          grid-template-areas: 'ico main amount' 'ico status actions';
+          grid-template-areas: 'day day day' 'ico main amount' 'ico status actions';
+        }
+        /* A conversion or a fee (issue #120): the amount with its rate and fee gets a line of its own under the route,
+           so the wallet names keep their width (review #120 C-120-2); the rate wraps at « · ». */
+        tbody tr.has-meta {
+          grid-template-areas: 'day day day' 'ico main main' 'ico amount amount' 'ico status actions';
+        }
+        tbody tr.has-meta .amount-col {
+          margin-top: 2px;
+          white-space: normal;
+        }
+        tbody tr.has-meta .amount {
+          white-space: nowrap;
         }
       }
     `,

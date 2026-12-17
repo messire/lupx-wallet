@@ -10,7 +10,13 @@ import {
   FundContributionRequest,
 } from '../../../../data-access/funds/funds-api.models';
 import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
-import { FundContribution, FundContributions } from '../../../../data-access/reporting/fund-contributions.models';
+import {
+  FundContribution,
+  FundContributions,
+  FundPlanBudgetMonth,
+  planBudgetMonthLabel,
+  planBudgetMonthOf,
+} from '../../../../data-access/reporting/fund-contributions.models';
 import { FinancialPlanPlannedReserveStatus, FundOccurrenceStatus } from '../../../../data-access/reporting/financial-plan.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
@@ -153,11 +159,21 @@ export class FundContributionsComponent {
     });
   }
 
-  /** Executing is possible from the occurrence's date on (no future executions, no auto-debits). */
+  /**
+   * Executing is possible from the occurrence's date on (no future executions, no auto-debits) and never in a month where a plan
+   * item («Погашение долгов» / «Накопление на цель») is authoritative for the fund — one execution path (critic M7).
+   */
   canExecute(item: FundContribution): boolean {
     const asOf = this.model()?.asOf;
-    return !!asOf && item.date <= asOf && item.accountId !== null && !item.needsReconciliation;
+    return !!asOf && item.date <= asOf && item.accountId !== null && !item.needsReconciliation && this.budgetMonth(item) === null;
   }
+
+  /** The plan item month that supersedes this occurrence (critic M7), or null. */
+  budgetMonth(item: FundContribution): FundPlanBudgetMonth | null {
+    return planBudgetMonthOf(this.model()?.planBudgetMonths, item.fundId, item.originalDate);
+  }
+
+  protected readonly budgetMonthLabel = planBudgetMonthLabel;
 
   canReconcile(item: FundContribution): boolean {
     return item.needsReconciliation;

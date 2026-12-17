@@ -1,3 +1,5 @@
+using LupexWallet.Funds.Application;
+using LupexWallet.Planning.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
 
@@ -45,9 +47,24 @@ public sealed record FundContributionsResult(
     DateOnly AsOf,
     DateOnly To,
     IReadOnlyList<FundContributionItem> Items,
-    PlanMetricCoverage Coverage);
+    PlanMetricCoverage Coverage)
+{
+    /// <summary>
+    /// #126/#127 (critic M7): the (fund, month) pairs of [asOf month, To] where an open saved plan has a «Погашение долгов» /
+    /// «Накопление на цель» item for the fund — its amount is authoritative there, the fund's own occurrences of that month are
+    /// superseded (not offered for execution); a 0 item skips the month and supersedes them too.
+    /// </summary>
+    public IReadOnlyList<FundPlanBudgetMonth> PlanBudgetMonths { get; init; } = [];
+}
 
-public sealed class GetFundContributionsQueryHandler(IBusinessDateProvider businessDateProvider, ISender sender)
+/// <summary>A month of a fund governed by a budget item of a saved plan (critic M7).</summary>
+public sealed record FundPlanBudgetMonth(FundId FundId, DateOnly Month, Guid PlanId, string PlanName, PlanFundBudgetKind Kind);
+
+public sealed class GetFundContributionsQueryHandler(
+    IBusinessDateProvider businessDateProvider,
+    ISender sender,
+    IFinancialPlansSource? financialPlansSource = null,
+    IFundReservesSource? fundReservesSource = null)
     : IRequestHandler<GetFundContributionsQuery, FundContributionsQueryResult>
 {
     public async Task<FundContributionsQueryResult> Handle(GetFundContributionsQuery request, CancellationToken cancellationToken)
@@ -91,6 +108,46 @@ public sealed class GetFundContributionsQueryHandler(IBusinessDateProvider busin
         // Coverage of the trajectory itself (no "reserve at the start of the period" limit of the totals): partial when a
         // contribution waits for a reconciliation, its account is unavailable or an amount has no rate.
         var coverage = view.Plan.TrajectoryCoverage.Single(c => c.Metric == PlanMetric.FreeBalance);
-        return new FundContributionsQueryResult(new FundContributionsResult(asOf, to, items, coverage), null, false);
+        var budgetMonths = await PlanBudgetMonthsAsync(asOf, to, request.FundId, cancellationToken);
+        return new FundContributionsQueryResult(
+            new FundContributionsResult(asOf, to, items, coverage) { PlanBudgetMonths = budgetMonths }, null, false);
+    }
+
+    /// <summary>
+    /// Critic M7: the months where a budget item of an open saved plan (any scope — one item per goal / one debt queue per month over all
+    /// open plans, ADR-0027 §5) is authoritative for a fund, by the same rule as the projection: the debt queue (active Debt without a
+    /// loan link) or the Goal of a saving; the months from the month of asOf.
+    /// </summary>
+    private async Task<IReadOnlyList<FundPlanBudgetMonth>> PlanBudgetMonthsAsync(
+        DateOnly asOf, DateOnly to, Guid? fundId, CancellationToken cancellationToken)
+    {
+        if (financialPlansSource is null || fundReservesSource is null)
+        {
+            return [];
+        }
+
+        var monthFrom = new DateOnly(asOf.Year, asOf.Month, 1);
+        var plans = await financialPlansSource.ListOpenAsync(monthFrom, to, cancellationToken);
+        var budgets = plans
+            .SelectMany(p => GetFinancialPlanQueryHandler.FundBudgetsOf(p).Select(b => (Plan: p, Budget: b)))
+            .Where(x => x.Budget.Month >= monthFrom && x.Budget.Month <= to)
+            .ToList();
+        if (budgets.Count == 0)
+        {
+            return [];
+        }
+
+        var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
+        var queue = funds.Where(f => f.InDebtQueue).Select(f => f.FundId).ToList();
+        var goals = funds.Where(f => f.Kind == "Goal").Select(f => f.FundId).ToHashSet();
+        return budgets
+            .SelectMany(x => (x.Budget.Kind == PlanFundBudgetKind.DebtRepayment
+                    ? queue
+                    : x.Budget.GoalFundId is { } goal && goals.Contains(goal) ? [goal] : [])
+                .Select(f => new FundPlanBudgetMonth(f, x.Budget.Month, x.Plan.Id, x.Plan.Name, x.Budget.Kind)))
+            .Where(m => fundId is not { } only || m.FundId.Value == only)
+            .DistinctBy(m => (m.FundId, m.Month))
+            .OrderBy(m => m.Month).ThenBy(m => m.FundId.Value)
+            .ToList();
     }
 }

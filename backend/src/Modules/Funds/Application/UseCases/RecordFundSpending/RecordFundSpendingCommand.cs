@@ -26,6 +26,9 @@ public sealed record RecordFundSpendingCommand(Guid FundId, Guid WalletId, Guid 
 
     /// <summary>Explicit spill parts from other accounts (ADR-0012 М7); null — the server computes them.</summary>
     public IReadOnlyList<OperationPartInput>? Parts { get; init; }
+
+    /// <summary>Issue #130 (critic N8): the optional description of the expense (≤ 255 characters after trimming; blank — none).</summary>
+    public string? Description { get; init; }
 }
 
 public sealed class RecordFundSpendingCommandHandler(FundSpendingWorkflow workflow, FundViewBuilder viewBuilder)
@@ -42,7 +45,8 @@ public sealed class RecordFundSpendingCommandHandler(FundSpendingWorkflow workfl
                 request.SpendingDate,
                 request.CurrencyId is { } currencyId ? new CurrencyId(currencyId) : null,
                 request.ManualRate,
-                request.Parts),
+                request.Parts,
+                request.Description),
             cancellationToken);
 
         return await viewBuilder.BuildAsync(fund, cancellationToken);

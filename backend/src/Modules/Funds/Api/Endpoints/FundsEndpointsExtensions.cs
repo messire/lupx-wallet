@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
 using LupexWallet.Operations.Application;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 
 namespace LupexWallet.Funds.Api;
 
@@ -26,9 +28,21 @@ public static class FundsEndpointsExtensions
                 CancellationToken ct,
                 [FromQuery] bool includeClosed = false,
                 [FromQuery] string? cursor = null,
-                [FromQuery] int limit = 20) =>
+                [FromQuery] int limit = 20,
+                [FromQuery] string? kind = null) =>
             {
-                var page = await sender.Send(new ListFundsQuery(includeClosed, cursor, limit), ct);
+                FundKind? only = null;
+                if (kind is not null)
+                {
+                    if (!Enum.TryParse<FundKind>(kind, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed) || int.TryParse(kind, out _))
+                    {
+                        return Validation("Параметр kind — Goal, Debt или Unclassified.");
+                    }
+
+                    only = parsed;
+                }
+
+                var page = await sender.Send(new ListFundsQuery(includeClosed, cursor, limit) { Kind = only }, ct);
                 return Results.Ok(new FundPageResponse(
                     page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore)));
             })
@@ -47,11 +61,17 @@ public static class FundsEndpointsExtensions
                         return StrategyInvalid(request.Strategy);
                     }
 
+                    if (!TryParseKind(request.Kind, out var kind))
+                    {
+                        return KindInvalid(request.Kind);
+                    }
+
                     var dto = await sender.Send(
                         new CreateFundCommand(
                             request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate, request.LinkedLoanId)
                         {
                             Planning = planning,
+                            Kind = kind,
                         },
                         ct);
                     var response = ToResponse(dto);
@@ -80,9 +100,37 @@ public static class FundsEndpointsExtensions
             })
             .WithName("getFund");
 
-        group.MapPatch("/{fundId:guid}", (Guid fundId, [FromBody] FundUpdateRequest request, ISender sender, CancellationToken ct) =>
+        // Critic M8: PATCH keeps what is absent — the body is read as JSON so that an absent field (unchanged) differs from an
+        // explicit null (cleared) for targetDate, priority, strategy, contribution and creditorName (#125 DoD «без случайного обнуления»).
+        group.MapPatch("/{fundId:guid}", (
+                Guid fundId,
+                [FromBody] JsonElement body,
+                IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
+                ISender sender,
+                CancellationToken ct) =>
                 ExecuteAsync(async () =>
                 {
+                    if (body.ValueKind != JsonValueKind.Object)
+                    {
+                        return Validation("Тело запроса — JSON-объект.");
+                    }
+
+                    FundUpdateRequest? request;
+                    try
+                    {
+                        request = body.Deserialize<FundUpdateRequest>(json.Value.SerializerOptions);
+                    }
+                    catch (JsonException)
+                    {
+                        return Validation("Некорректное значение поля в теле запроса.");
+                    }
+
+                    if (request is null)
+                    {
+                        return Validation("Тело запроса — JSON-объект.");
+                    }
+
+                    var present = body.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     if (request.TargetAmount is not { } target)
                     {
                         return Validation("Укажите целевую сумму фонда.");
@@ -93,12 +141,24 @@ public static class FundsEndpointsExtensions
                         return StrategyInvalid(request.Strategy);
                     }
 
+                    if (!TryParseKind(request.Kind, out var kind))
+                    {
+                        return KindInvalid(request.Kind);
+                    }
+
                     var dto = await sender.Send(
                         new UpdateFundCommand(
                             fundId, request.Name ?? string.Empty, target, request.CurrencyId, request.CreditorName, request.StartDate,
                             request.LinkedLoanId)
                         {
                             Planning = planning,
+                            Kind = kind,
+                            Omitted = new FundUpdateOmissions(
+                                TargetDate: !present.Contains("targetDate"),
+                                Priority: !present.Contains("priority"),
+                                Strategy: !present.Contains("strategy"),
+                                Contribution: !present.Contains("contribution"),
+                                CreditorName: !present.Contains("creditorName")),
                         },
                         ct);
                     return Results.Ok(ToResponse(dto));
@@ -156,6 +216,7 @@ public static class FundsEndpointsExtensions
                             Parts = request.Parts?
                                 .Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value))
                                 .ToList(),
+                            Description = request.Description,
                         },
                         ct);
                     return Results.Created($"/api/v1/funds/{fundId}", ToResponse(dto));
@@ -228,6 +289,34 @@ public static class FundsEndpointsExtensions
             contribution?.Amount,
             contribution?.StartDate);
     }
+
+    /// <summary>#125: Goal or Debt (case-insensitive); omitted — null. Unclassified is a state, never a requested value.</summary>
+    private static bool TryParseKind(string? value, out FundKind? kind)
+    {
+        kind = null;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        var trimmed = value.Trim();
+        if (string.Equals(trimmed, nameof(FundKind.Goal), StringComparison.OrdinalIgnoreCase))
+        {
+            kind = FundKind.Goal;
+            return true;
+        }
+
+        if (string.Equals(trimmed, nameof(FundKind.Debt), StringComparison.OrdinalIgnoreCase))
+        {
+            kind = FundKind.Debt;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IResult KindInvalid(string? value) =>
+        Validation($"Недопустимое значение kind: '{value}' (ожидается Goal или Debt).");
 
     private static IResult StrategyInvalid(string? value) =>
         Validation($"Недопустимое значение strategy: '{value}' (ожидается Manual, Fixed, Deadline или Surplus).");
@@ -418,6 +507,9 @@ public static class FundsEndpointsExtensions
                 n.Amount is { } next ? Money(next, n.CurrencyId) : null, n.Status.ToString())
             : null,
         ScheduleDeficit = dto.ScheduleDeficit is { } deficit && dto.Contribution is { } settings ? Money(deficit, settings.CurrencyId) : null,
+        Kind = dto.Kind.ToString(),
+        IsOverdue = dto.IsOverdue,
+        InDebtQueue = dto.InDebtQueue,
     };
 
     private static WalletReservationResponse ToResponse(WalletReservationDto dto) => new(

@@ -103,6 +103,13 @@ export interface FundDetailViewModel {
   readonly percentText: string;
   readonly progress: number;
   readonly creditorName: string | null;
+  /** #125: «Накопление» / «Долг» / «Тип не выбран». */
+  readonly kindLabel: string;
+  /** #125: Debt — the target date is the return date. */
+  readonly isDebt: boolean;
+  /** #125: a debt past its return date with something left to return. */
+  readonly overdue: boolean;
+  /** Read-only (#125): the business date of the creation, or the stored date of an old fund. */
   readonly startDateText: string | null;
   readonly targetText: string;
   readonly spentText: string;

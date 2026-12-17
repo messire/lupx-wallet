@@ -107,7 +107,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = Guid.NewGuid() }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the currency must be active");
         (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = currency.Id, LinkedLoanId = Guid.NewGuid() }))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the linked loan must exist");
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "#125: a new Fund→Loan link is forbidden");
         (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "Фонд", TargetAmount = "10", CurrencyId = currency.Id, CreditorName = new string('x', 201) }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "the creditor name is at most 200 characters");
     }
@@ -386,7 +386,7 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: currency.Id);
         var creditor = await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateCreditorAsync(Client);
         var loanId = (await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateLoanAsync(Client, creditor.Id, currency.Id, 500m)).Id;
-        var linked = await CreateFundAsync(currency.Id, name: "На кредит", linkedLoanId: loanId);
+        var linked = await Fixture.CreateLegacyLoanFundAsync(Client, currency.Id, 1000m, loanId);
         var unrelated = await CreateFundAsync(currency.Id, name: "Другое");
         await ReserveOkAsync(linked.Id, wallet.Id, "200");
         await ReserveOkAsync(unrelated.Id, wallet.Id, "100");

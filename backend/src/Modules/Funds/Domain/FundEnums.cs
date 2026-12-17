@@ -38,3 +38,15 @@ public enum FundReserveReason
     /// <summary>A schedule occurrence was executed (R3, ADR-0020 §4).</summary>
     Contribution,
 }
+
+/// <summary>
+/// Explicit type of a fund (#125, the owner's decision of 2026-12-16 — replaces ADR-0010 B13 «у фонда нет видов»): a saving towards a
+/// goal or an interest-free debt. <see cref="Unclassified"/> — a fund created before the type existed (or through the old API without
+/// a type): never guessed from the name or the creditor, outside the debt repayment queue until the user chooses its type.
+/// </summary>
+public enum FundKind
+{
+    Unclassified,
+    Goal,
+    Debt,
+}

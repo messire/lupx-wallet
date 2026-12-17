@@ -18,7 +18,7 @@ npx playwright install --with-deps chromium   # once
 npm run e2e
 ```
 
-Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`.
+Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`. Set `E2E_API_BASE_URL` (default `http://localhost:5086/api/v1`) if the API runs elsewhere — the helpers in `fixtures.ts` call it directly; the dev server's own API address is `src/environments/environment.development.ts`.
 
 **Network access to the real Frankfurter service is required** (`https://api.frankfurter.dev/v2/`). The
 list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled only by a rates
@@ -54,6 +54,7 @@ of about a minute between them.
   dialog removes the wallet, Escape dismisses the dialog without deleting and
   returns focus to the button that opened it.
 - `operations.spec.ts` — create an operation (toast, row), Escape, soft delete/restore of a past-dated operation; an amount typed as an expression or with a comma reaches `POST /operations` as its result (`(100-55)/9` → `5`, `110 + 34` → `144`, `12,5` → `12.5`), a malformed expression and a division by zero are rejected; a new operation opens with the date of the one created within the last hour (also after a reload) and with today once the remembered moment is an hour old. 6 scenarios, each logs in: run it alone, with a pause of about a minute before and after it. `createOperation` without a date forgets the remembered date first, so its operation is dated today.
+- `operation-description.spec.ts` — issue #130 (UC-14a): one serial test, one login. Through the form: an expense «Пиво» with `"  Guinness Draught "` (saved trimmed), one without a description, an income with one and without; the description is the second line under the category after a reload, rows without it have no empty line. 255 characters are accepted, 256 show «Не длиннее 255 символов — сейчас 256» and block «Создать». Suggestions: «Gu» in «Пиво» offers «Guinness Draught», in «Кухня» it does not, back in «Пиво» it does again; free text «Budweiser» is saved; a keyboard pick (ArrowDown + Enter). 22 filler operations through the API, then the «Описание» filter finds «guinness» beyond the first page together with the wallet filter, keeps `search` in the URL across a reload. Wallet detail shows the description. Every theme of `themes.json` × 1440/390: the description line count equals the API's, no horizontal overflow; screenshots go to `E2E_SCREENSHOT_DIR` when set. Edit to «Guinness Draught 0,5», reload, clear → `description: null`. Run it alone (one login), a pause of about a minute before the next spec.
 - `reference-data.spec.ts` — the currencies tab: add a currency from the available ones, then remove it
   from the active ones (with the confirmation dialog).
 - `stated-balance.spec.ts` — "Указать баланс" (ADR-0003 §6): the worked example with the correction amounts, replacing a stated
@@ -68,11 +69,18 @@ of about a minute between them.
   `premium-fintech` migrates to `indigo-glass` (storage rewritten, `link#lw-theme-css` → `theme-indigo-glass.css`), the
   header menu lists only the released themes of the registry, and the theme survives a reload and a logout. One form login of
   its own plus `login()`.
-- `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund with a free-text creditor
+- `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund of the type «Долг» (#125) with a free-text creditor
   (EUR wallet, an expense operation type), reserves 200 of 500, records «Расход в счёт фонда» of 150 and checks that
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `fund-kinds-plan-items.spec.ts` — #125–#127 (ADR-0027): the fund form starts with the type («Накопление»/«Долг»), the creditor
+  only for a debt, no start date or loan link, the cross «Закрыть окно» closes it; a fund created without a type is «Тип не
+  выбран»; the list filter «Долги». A yearly plan 2027 gets «Накопление на цель» USD 100 (an existing goal) and «Погашение
+  долгов» USD 100 through the compact forms (no fund fields), March of the debt budget set to 0 (the template keeps 100); the
+  debt queue (A 300 p100, B 200 p99 due 2027-02-15) is covered in April / June, B «не успевает»; the goal is not in the queue;
+  every theme at 390 px without horizontal overflow. `E2E_SCREENSHOTS_DIR` saves screenshots at 1440 and 390. One `login()`;
+  archives the open plans of 2027, closes its funds at the end.
 - `fund-strategies.spec.ts` — R3 (issue #79, ADR-0020 §4, ADR-0023): an EUR wallet of 5000, a fund 400 with the
   «Фиксированный взнос» strategy of 150 on that account on the business date's day (created through the form); the detail
   shows the strategy, «Покрыто» and the nearest contribution; the «Взносы» tab (`?tab=contributions`) lists 150 / 150 /
@@ -138,11 +146,20 @@ of about a minute between them.
   the day panel («Действия» → «Исполнить…» → «Создать операцию») updates the cell and the Обзор (исполнено 100, осталось
   0); `/forecast` and `/analytics/forecast?months=3` redirect to `/planning`; «Бюджеты» shows «осталось 400 USD · в
   день 400 / days left» (owner's rule). Deletes the operation, plans, limit and category at the end. One `login()`.
+- `transfers.spec.ts` — create a same-currency transfer, Escape with unsaved input, soft delete/restore of a past-dated
+  transfer, one row «A → B» in «Операции»; issue #120 (optional fee, charged on top of the transfer amount — owner's decision of
+  2026-12-16): a fixed fee of 2 EUR on a transfer of 100 (−102 / +100 balances, `fee` in the request, the note in the list,
+  «Сумма перевода / Комиссия / Списано / Зачислено» in the details, one row with the note in «Операции» of the target
+  wallet, delete/restore) and, from the wallet card menu «Перевод», a 2.5 % fee on 99.99 with the exact
+  2.49975 / 102.48975 in the summary, «Сумма / %» clearing the value and the fee turned off leaving no `fee` in the request.
 - `multi-currency.spec.ts` — stage 2, multi-currency wallets (ADR-0012): «Добавить счёт» in the wallet detail; the owner
   example 100 EUR + 100 USD with an expense of −150 EUR — the «Списание по счетам» preview (−100 EUR from the EUR account,
   50 EUR covered from USD), the edited rate of the USD part (1.2 → −60 USD) and the resulting balances 0 EUR / 40 USD; an
   expense in a currency the wallet has no account in creates the account (М9); a transfer EUR → USD with the target amount
-  prefilled by the rate and then edited («Ваш курс»); the display currency changed to USD shows the balance converted at
+  prefilled by the rate and then edited («Ваш курс»; with a local Frankfurter stub the EUR → USD rate must not be exactly
+  1.1, otherwise the edited 11 USD equals the prefill); a conversion with a fixed fee (issue #120: 1 EUR on top of 10 EUR —
+  «Спишется 11 EUR», the prefill unchanged by the fee, «Курс конвертации» and «С учётом комиссии», the rounded prefill
+  stored with `isManualRate = false`, `transferAmount` 10 / `amount` 11); the display currency changed to USD shows the balance converted at
   `GET /exchange-rates/rate`; an account with operations is archived and a new operation in its currency returns it
   (К10 «Б», М18); an account without operations is deleted (М16). The assertions do not depend on the rate value; the
   scenarios wait for the needed pair (`ensureRate`: a new account currency triggers a rates refresh — network required).
@@ -158,6 +175,7 @@ of about a minute between them.
   a category «Обязательная категория» (badge in the list); at 390 px «Бюджеты в прогнозе» of the current month shows the
   overlap of the EUR and USD budgets, an explicit choice is saved and reset back to all budgets (limits removed at the end).
   One `login()` per test.
+- `wallet-drag-transfer.spec.ts` — issue #128 / UC-16: a wallet card dragged onto another opens the shared «Новый перевод» form with both wallets, with real input in every theme of the registry — mouse (`page.mouse` down → steps → up) at 1440 px and touch (CDP `Input.dispatchTouchEvent`, `hasTouch`, 390 px: long press + move); cancel sends no `POST /transfers`, saving USD → RUB sends exactly one; drop on itself / outside the cards / Escape open nothing, click opens the wallet, right click and a long press without a move open the menu, a swipe scrolls, an archived card does not drag, a theme switch during a drag leaves no ghost (the switch goes through the dev-server `ng` debug API, so the spec needs `ng serve`). Seeds three active wallets (EUR, USD, RUB, `displayOrder` below every earlier run) and an archived one through the API and removes (or, with history, archives) them afterwards. One form login per worker (20 scenarios).
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,

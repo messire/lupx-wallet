@@ -17,6 +17,9 @@ public static class PlanningProblemDetails
     public const string ParametersLockedType = "https://lupexwallet/errors/financial-plan-parameters-locked";
     public const string WorkflowRemovedType = "https://lupexwallet/errors/financial-plan-workflow-removed";
 
+    /// <summary>#126/#127: the same debts or goal already budgeted by another open plan in a shared month (not a version conflict).</summary>
+    public const string FundBudgetConflictType = "https://lupexwallet/errors/financial-plan-fund-budget-conflict";
+
     public static ProblemDetails? TryCreate(Exception exception) => exception switch
     {
         PlanningNotFoundException => null,
@@ -28,6 +31,10 @@ public static class PlanningProblemDetails
         FinancialPlanWorkflowRemovedException ex => new ProblemDetails
         {
             Status = StatusCodes.Status410Gone, Title = "Financial plan workflow removed", Detail = ex.Message, Type = WorkflowRemovedType,
+        },
+        FinancialPlanFundBudgetConflictException ex => new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict, Title = "Fund budget conflict", Detail = ex.Message, Type = FundBudgetConflictType,
         },
         PlanningConflictException ex => new ProblemDetails
         {

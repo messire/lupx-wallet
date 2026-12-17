@@ -47,6 +47,8 @@ test('Фиксированный взнос: деталь фонда, части
   await page.goto('/funds');
   await page.getByRole('button', { name: 'Создать фонд' }).click();
   const form = page.getByRole('dialog', { name: 'Новый фонд' });
+  // #125: the type is chosen first.
+  await form.getByRole('radiogroup', { name: 'Тип фонда' }).getByRole('radio', { name: 'Накопление' }).check();
   await form.locator('input[formcontrolname="name"]').fill(fundName);
   await form.locator('app-select[formcontrolname="currencyId"]').getByRole('combobox').click();
   await page.getByRole('option', { name: /^EUR — / }).click();

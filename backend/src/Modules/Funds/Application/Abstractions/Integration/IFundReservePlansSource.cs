@@ -33,6 +33,24 @@ public interface IFundReservePlansSource
     /// past dates included. Deterministic; reads no facts or rates.
     /// </summary>
     Task<IReadOnlyList<FundScheduleView>> ListSchedulesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// #126: the contribution lines of the reserve journal of every fund (closed ones included) dated in [<paramref name="from"/>,
+    /// <paramref name="to"/>] — a reserve by the user or by an executed occurrence (positive) and its undo (negative); releases by a
+    /// spending, a loan payment, the closing of the fund or a manual release (a withdrawal, critic C1) are not contributions and are
+    /// left out. One query.
+    /// </summary>
+    Task<IReadOnlyList<FundContributionLine>> ListContributionLinesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken);
+}
+
+/// <summary>#126: a dated contribution (or its undo, negative) of a fund on one account, in the account currency.</summary>
+public sealed record FundContributionLine(FundId FundId, AccountId AccountId, CurrencyId CurrencyId, DateOnly Date, decimal Amount)
+{
+    /// <summary>
+    /// The fund was a Debt (never loan-linked) when the line was written — the actual of a debt repayment item (critic C2: by the type
+    /// at the time of the fact, not the current one).
+    /// </summary>
+    public bool IsDebt { get; init; }
 }
 
 /// <summary>

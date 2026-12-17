@@ -9,3 +9,13 @@ public enum AdjustmentMode
 {
     Delta,
 }
+
+/// <summary>
+/// How the optional fee of a transfer is given (issue #120, ADR-0012 §3): a fixed amount in the source currency, or a
+/// percent of the transfer amount N (the fee is charged on top of N; owner's decision of 2026-12-16).
+/// </summary>
+public enum TransferFeeMode
+{
+    Fixed,
+    Percent,
+}

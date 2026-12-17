@@ -176,6 +176,32 @@ public sealed class GetFinancialPlanQueryHandler(
             ? await operationLedgerLookup.ListLedgerAsync(ledgerFrom, actualTo, cancellationToken)
             : [];
         var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
+        // #126/#127: the debt repayment / goal saving items of the applied plans and the dated contributions of their months (only
+        // with such an item: one more query).
+        var fundBudgets = assignmentPlans.SelectMany(p => p.FundBudgets).ToList();
+        var goalIds = fundBudgets.Where(b => b.Kind == PlanFundBudgetKind.GoalSaving && b.GoalFundId is not null).Select(b => b.GoalFundId!.Value).Distinct().ToList();
+        if (goalIds.Count > 0)
+        {
+            // Codex review of #133: the journal start of every referenced goal, also a closed one (not in the active fund list).
+            var journalStarts = await fundReservesSource.ListReserveJournalStartsAsync(goalIds, cancellationToken);
+            fundBudgets = fundBudgets
+                .Select(b => b.GoalFundId is { } goal && journalStarts.TryGetValue(goal, out var start) ? b with { GoalJournalFrom = start } : b)
+                .ToList();
+        }
+        var fundContributions = new List<PlanFundContributionInput>();
+        if (fundBudgets.Count > 0)
+        {
+            var scopeWalletOf = wallets.SelectMany(w => w.Accounts.Select(a => (a.AccountId, w.WalletId))).ToDictionary(x => x.AccountId, x => x.WalletId);
+            var firstMonth = fundBudgets.Min(b => b.Month);
+            var lastMonthEnd = fundBudgets.Max(b => b.Month).AddMonths(1).AddDays(-1);
+            foreach (var line in await fundReservePlansSource.ListContributionLinesAsync(firstMonth, lastMonthEnd < asOf ? lastMonthEnd : asOf, cancellationToken))
+            {
+                if (scopeWalletOf.TryGetValue(line.AccountId, out var walletId) && scope.ContainsAccount(walletId, line.AccountId))
+                {
+                    fundContributions.Add(new PlanFundContributionInput(line.FundId, line.CurrencyId, line.Date, line.Amount, line.IsDebt));
+                }
+            }
+        }
         // Reserve plans (ADR-0017 §14): occurrences from asOf — a future period starts from the reserve of the trajectory
         // that includes the occurrences between asOf and From; earlier ones are already in the current allocations.
         var reserveOccurrences = to >= asOf
@@ -217,10 +243,13 @@ public sealed class GetFinancialPlanQueryHandler(
         // ---- Inputs of the calculator ----
         var ledgerById = ledger.Where(o => !o.IsDeleted).GroupBy(o => o.OperationId).ToDictionary(g => g.Key, g => g.First());
         // Fund spendings among the income/expense facts of the period (actual[].fundId); one query, after the other reads.
-        var fundLinks = (await fundReservesSource.ListSpendingLinksAsync(
-                ledgerById.Values.Where(o => o.Kind == OperationKind.Expense).Select(o => o.OperationId).ToList(), cancellationToken))
+        var spendingLinks = await fundReservesSource.ListSpendingLinksAsync(
+            ledgerById.Values.Where(o => o.Kind == OperationKind.Expense).Select(o => o.OperationId).ToList(), cancellationToken);
+        var fundLinks = spendingLinks
             .GroupBy(l => l.OperationId)
             .ToDictionary(g => g.Key, g => g.First().FundId);
+        // Critic C2: a debt return by the fund type when the spending was recorded (per operation, never by the current fund type).
+        var debtReturnOperationIds = spendingLinks.Where(l => l.IsDebt).Select(l => l.OperationId).ToHashSet();
         var occurrences = schedule.Concat(outstanding).Select(o => ToOccurrence(o, ledgerById)).ToList();
         // Связи «факт → план» — из порта Planning по операциям журнала (один запрос), а не только по наступлениям
         // расписания и просрочки: операция периода может исполнять наступление вне периода (ревью #58, R2).
@@ -249,7 +278,14 @@ public sealed class GetFinancialPlanQueryHandler(
             budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList(),
             funds.Select(f => new PlanFundInput(
                 f.FundId, f.Name, f.CurrencyId, f.TargetAmount, f.RemainingToTarget,
-                f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)).ToList(),
+                f.LinkedLoanId is { } linked ? new LoanId(linked) : null, f.CreatedAt)
+            {
+                InDebtQueue = f.InDebtQueue,
+                Kind = f.Kind,
+                Priority = f.Priority,
+                TargetDate = f.TargetDate,
+                ReserveJournalFrom = f.ReserveJournalFrom,
+            }).ToList(),
             reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
                 o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)
             {
@@ -272,6 +308,9 @@ public sealed class GetFinancialPlanQueryHandler(
         {
             AssignmentPlans = assignmentPlans,
             PlanConflicts = planConflicts,
+            FundBudgets = fundBudgets,
+            FundContributions = fundContributions,
+            DebtReturnOperationIds = debtReturnOperationIds,
         };
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
@@ -285,6 +324,8 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.ReserveOccurrenceList.Select(o => o.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
             .Concat(assignmentPlans.Select(p => p.CurrencyId))
+            .Concat(fundBudgets.Select(b => b.CurrencyId))
+            .Concat(fundContributions.Select(c => c.CurrencyId))
             .Distinct()
             .ToList();
         var historicalDates = new List<(CurrencyId, DateOnly)>();
@@ -297,6 +338,19 @@ public sealed class GetFinancialPlanQueryHandler(
             {
                 historicalDates.Add((currency, from.AddDays(-1)));
                 historicalDates.Add((currency, actualTo));
+            }
+        }
+
+        // Critic M3: a closed month of a budget item is valued historically — the planned amount at the month end, each contribution
+        // (into the item currency and the plan currency) at its own date.
+        foreach (var budget in fundBudgets.Where(b => b.Month.AddMonths(1).AddDays(-1) < asOf))
+        {
+            var monthEnd = budget.Month.AddMonths(1).AddDays(-1);
+            historicalDates.Add((budget.CurrencyId, monthEnd));
+            foreach (var line in fundContributions.Where(c => c.Date >= budget.Month && c.Date <= monthEnd))
+            {
+                historicalDates.Add((line.CurrencyId, line.Date));
+                historicalDates.Add((budget.CurrencyId, line.Date));
             }
         }
 
@@ -358,7 +412,11 @@ public sealed class GetFinancialPlanQueryHandler(
             {
                 var months = g.Select(m => m.Month).ToHashSet();
                 var plan = ToAssignmentPlan(open.First(p => p.Id == g.Key));
-                return plan with { Months = plan.Months.Where(m => months.Contains(m.Month)).ToList() };
+                return plan with
+                {
+                    Months = plan.Months.Where(m => months.Contains(m.Month)).ToList(),
+                    FundBudgets = plan.FundBudgets.Where(b => months.Contains(b.Month)).ToList(),
+                };
             })
             .ToList();
         return new PlanApplication(
@@ -386,7 +444,7 @@ public sealed class GetFinancialPlanQueryHandler(
 
     /// <summary>The assignments of a plan (everyday limits and budget category links); the other entries are references only.</summary>
     public static PlanAssignmentPlanInput ToAssignmentPlan(FinancialPlanDefinitionView plan) =>
-        new(plan.Id, plan.Name, plan.CurrencyId, plan.From, plan.To, plan.Months.Select(m => new PlanAssignmentMonthInput(
+        new PlanAssignmentPlanInput(plan.Id, plan.Name, plan.CurrencyId, plan.From, plan.To, plan.Months.Select(m => new PlanAssignmentMonthInput(
             m.Month,
             m.Entries
                 .Where(e => e.Kind is FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory)
@@ -396,7 +454,24 @@ public sealed class GetFinancialPlanQueryHandler(
                     e.Name ?? string.Empty,
                     e.Amount,
                     e.OperationTypeIds.Select(t => new OperationTypeId(t)).ToList()))
-                .ToList())).ToList());
+                .ToList())).ToList())
+        {
+            FundBudgets = FundBudgetsOf(plan),
+        };
+
+    /// <summary>#126/#127: the debt repayment and goal saving items of every month of the plan (amount in the item currency).</summary>
+    public static IReadOnlyList<PlanFundBudgetInput> FundBudgetsOf(FinancialPlanDefinitionView plan) =>
+        plan.Months
+            .SelectMany(m => m.Entries
+                .Where(e => e.Kind is FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving && e.Amount is not null)
+                .Select(e => new PlanFundBudgetInput(
+                    plan.Id, m.Month,
+                    e.Kind == FinancialPlanEntryKind.DebtRepayment ? PlanFundBudgetKind.DebtRepayment : PlanFundBudgetKind.GoalSaving,
+                    e.SourceId,
+                    e.Kind == FinancialPlanEntryKind.GoalSaving ? new FundId(e.SourceId) : null,
+                    e.Amount!.Value,
+                    e.CurrencyId is { } currency ? new CurrencyId(currency) : plan.CurrencyId)))
+            .ToList();
 
     private static PlanOccurrenceInput ToOccurrence(PlanScheduleItem o, IReadOnlyDictionary<OperationId, OperationFact> ledger) =>
         new(
@@ -453,7 +528,9 @@ public sealed class GetFinancialPlanQueryHandler(
             new LoanId(loan.LoanId),
             loan.Name,
             loan.CurrencyId,
-            loan.Items.Select(i => new LoanScheduleItemInput(
+            // ADR-0026 §10: an executed item (settled at creation without payments) is neither a fact nor expected — it takes
+            // no part in the plan, its forecast, the matrix, budgets, fund releases or loan link attribution.
+            loan.Items.Where(i => !i.IsExecuted).Select(i => new LoanScheduleItemInput(
                 i.Position,
                 i.DueDate,
                 i.Amount,

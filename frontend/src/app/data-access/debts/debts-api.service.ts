@@ -9,8 +9,12 @@ import {
   Loan,
   LoanCreateRequest,
   LoanPage,
+  LoanScheduleAmountChangeRequest,
+  LoanScheduleChangePreview,
   LoanScheduleGenerateRequest,
+  LoanSchedulePreview,
   LoanScheduleReplaceRequest,
+  LoanScheduleTerms,
   LoanUpdateRequest,
   PaymentCreateRequest,
 } from './debts-api.models';
@@ -79,14 +83,36 @@ export class DebtsApiService {
     return this.http.post<Loan>(`${this.baseUrl}/loans/${id}/cancel`, {});
   }
 
-  /** Replaces the whole schedule (move a date, change amounts, add/remove items). */
+  /** The schedule of new terms with its total and derived term — the same server rules as creation (ADR-0026 §2). */
+  previewSchedule(terms: LoanScheduleTerms): Observable<LoanSchedulePreview> {
+    return this.http.post<LoanSchedulePreview>(`${this.baseUrl}/loans/schedule-preview`, terms);
+  }
+
+  /** «Change the payment amount» of the item at `position` (Single) or of it and every following open item. */
+  changeScheduleAmount(id: string, position: number, request: LoanScheduleAmountChangeRequest): Observable<Loan> {
+    return this.http.patch<Loan>(`${this.baseUrl}/loans/${id}/schedule/${position}/amount`, request);
+  }
+
+  previewScheduleAmountChange(id: string, position: number, request: LoanScheduleAmountChangeRequest): Observable<LoanScheduleChangePreview> {
+    return this.http.post<LoanScheduleChangePreview>(`${this.baseUrl}/loans/${id}/schedule/${position}/amount/preview`, request);
+  }
+
+  /** Explicit structure edit: items with a position are kept items, without — new ones; paid parts are protected. */
   replaceSchedule(id: string, request: LoanScheduleReplaceRequest): Observable<Loan> {
     return this.http.put<Loan>(`${this.baseUrl}/loans/${id}/schedule`, request);
   }
 
-  /** N equal monthly payments, replacing the current schedule. */
+  previewReplaceSchedule(id: string, request: LoanScheduleReplaceRequest): Observable<LoanScheduleChangePreview> {
+    return this.http.post<LoanScheduleChangePreview>(`${this.baseUrl}/loans/${id}/schedule/preview`, request);
+  }
+
+  /** «Fill the schedule» of a legacy loan with an empty schedule. */
   generateSchedule(id: string, request: LoanScheduleGenerateRequest): Observable<Loan> {
     return this.http.post<Loan>(`${this.baseUrl}/loans/${id}/schedule/generate`, request);
+  }
+
+  previewFillSchedule(id: string, terms: LoanScheduleTerms): Observable<LoanScheduleChangePreview> {
+    return this.http.post<LoanScheduleChangePreview>(`${this.baseUrl}/loans/${id}/schedule/generate/preview`, terms);
   }
 
   recordLoanPayment(id: string, request: PaymentCreateRequest): Observable<Loan> {

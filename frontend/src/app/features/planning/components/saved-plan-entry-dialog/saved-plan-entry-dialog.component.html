@@ -53,7 +53,7 @@
           }
         </div>
 
-        @if (linkable()) {
+        @if (linkable() && creatable()) {
           <div class="entry__modes" role="tablist" aria-label="Способ">
             <button type="button" role="tab" class="entry__mode" [attr.aria-selected]="mode() === 'create'" data-mode="create" (click)="chooseMode('create')">Создать новую</button>
             <button type="button" role="tab" class="entry__mode" [attr.aria-selected]="mode() === 'link'" data-mode="link" (click)="chooseMode('link')">Связать существующую</button>
@@ -122,6 +122,40 @@
               <app-button variant="secondary" (click)="close()">Отмена</app-button>
             </div>
           </div>
+        } @else if (fundBudget()) {
+          <form class="entity-form" [formGroup]="budgetForm" (ngSubmit)="submitFundBudget()" novalidate data-fund-budget-form [attr.data-kind]="kind()">
+            @if (kind() === 'GoalSaving') {
+              <app-field label="Цель" [required]="true">
+                <app-select formControlName="fundId" placeholder="— выберите цель —" emptyText="Нет целей с типом «Накопление»" data-goal-select>
+                  @for (goal of goalOptions(); track goal.id) {
+                    <app-select-option [value]="goal.id" [label]="goal.name + (isGoalLinked(goal.id) ? ' · уже в плане' : '')" />
+                  }
+                </app-select>
+              </app-field>
+              <a class="entry__create-goal small" routerLink="/funds" [queryParams]="createGoalQuery()" data-create-goal>Создать цель</a>
+            } @else if (hasDebtBudget()) {
+              <p class="muted small" data-debt-budget-exists>Статья уже в плане — сумма заменится</p>
+            }
+            <div class="form-row">
+              <app-field label="Сумма в месяц" [required]="true">
+                <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-budget-amount />
+              </app-field>
+              <app-field label="Валюта" [required]="true">
+                <app-select formControlName="currencyId" data-budget-currency>
+                  @for (currency of currencies(); track currency.id) {
+                    <app-select-option [value]="currency.id" [label]="currency.code" />
+                  }
+                </app-select>
+              </app-field>
+            </div>
+            @if (localError() || error()) {
+              <p class="form-error" role="alert">{{ localError() || error() }}</p>
+            }
+            <div class="form-actions">
+              <app-button type="submit" variant="primary" [loading]="busy()" loadingText="Сохранение…" data-budget-submit>Добавить в план</app-button>
+              <app-button type="button" variant="secondary" (click)="close()">Отмена</app-button>
+            </div>
+          </form>
         } @else if (kind() === 'Everyday') {
           <form class="entity-form" [formGroup]="everydayForm" (ngSubmit)="submitEveryday()" novalidate data-everyday-form>
             <app-field label="Название" [required]="true">

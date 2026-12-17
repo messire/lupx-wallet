@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultCabinetTab,
   deviationLabel,
+  isFundBudgetConflict,
   isUnknownOutcome,
   isVersionConflict,
   normalizedCabinetQuery,
@@ -91,6 +92,10 @@ describe('saved plan cabinet logic (#116)', () => {
       const version = new HttpErrorResponse({ status: 409, error: { type: 'https://lupexwallet/errors/concurrency', detail: 'Версия' } });
       expect(overlapConflicts(version)).toBeNull();
       expect(isVersionConflict(version)).toBe(true);
+      // #126/#127: the same debts already in another open plan — its own text, never «the plan changed».
+      const budget = new HttpErrorResponse({ status: 409, error: { type: 'https://lupexwallet/errors/financial-plan-fund-budget-conflict', detail: 'Долги уже в плане «Год» за 2027-01' } });
+      expect(isVersionConflict(budget)).toBe(false);
+      expect(isFundBudgetConflict(budget)).toBe(true);
     });
 
     it('a lost answer (network, gateway timeout) is an unknown outcome — a 400 or 409 is not', () => {

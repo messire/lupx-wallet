@@ -283,15 +283,15 @@ public static class PlanningEndpointsExtensions
         .Select(e =>
         {
             var kind = ParseName<FinancialPlanItemKind>(e.Kind, "kind");
-            var sourceId = e.SourceId ?? (kind == FinancialPlanItemKind.Everyday
+            var sourceId = e.SourceId ?? (kind is FinancialPlanItemKind.Everyday or FinancialPlanItemKind.DebtRepayment
                 ? Guid.NewGuid()
                 : throw new PlanningRequestInvalidException("Укажите источник назначения (sourceId)."));
-            return new FinancialPlanEntry(kind, sourceId, e.Name, e.Amount, e.OperationTypeIds, e.Excluded ?? false);
+            return new FinancialPlanEntry(kind, sourceId, e.Name, e.Amount, e.OperationTypeIds, e.Excluded ?? false, e.CurrencyId);
         })
         .ToList();
 
     private static SavedFinancialPlanEntryResponse ToResponse(FinancialPlanEntry e) => new(
-        e.Kind.ToString(), e.SourceId, e.Name, e.Amount?.ToString(CultureInfo.InvariantCulture), e.Types, e.Excluded);
+        e.Kind.ToString(), e.SourceId, e.Name, e.Amount?.ToString(CultureInfo.InvariantCulture), e.Types, e.Excluded, e.CurrencyId);
 
     private static SavedFinancialPlanMonthResponse ToResponse(SavedFinancialPlanMonthDto m) => new(
         $"{m.Month:yyyy-MM}", m.Closed, m.HasOverride, m.Entries.Select(ToResponse).ToList());
@@ -328,7 +328,7 @@ public static class PlanningEndpointsExtensions
                 $"{m.Month:yyyy-MM}", m.Month.AddMonths(1).AddDays(-1) < dto.AsOf, false,
                 m.Entries.Select(e => new SavedFinancialPlanRevisionEntryResponse(
                     e.Kind.ToString(), e.SourceId, e.Name, Amount(e.Amount), e.OperationTypeIds, false,
-                    e.UnavailableReason, e.Direction)).ToList())).ToList()),
+                    e.UnavailableReason, e.Direction, e.CurrencyId)).ToList())).ToList()),
         dto.Changes,
         dto.Expansion is null ? null : ToResponse(dto.Expansion));
 

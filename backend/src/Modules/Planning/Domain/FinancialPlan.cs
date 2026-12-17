@@ -33,6 +33,19 @@ public enum FinancialPlanItemKind
     Fund,
     BudgetCategory,
     Everyday,
+
+    /// <summary>
+    /// #126: the common monthly debt repayment budget «Погашение долгов» — its own stable id (<see cref="FinancialPlanEntry.SourceId"/>),
+    /// currency and amount per month (0 — skipped in that month); distributed by Reporting over every active Debt fund by priority.
+    /// One per month of a plan. No creditor, date, priority or strategy of its own.
+    /// </summary>
+    DebtRepayment,
+
+    /// <summary>
+    /// #127: «Накопление на цель» — the monthly amount (and its currency) the plan assigns to one Goal fund (<see cref="FinancialPlanEntry.SourceId"/>
+    /// = the fund id); in its month it replaces the fund's own contribution schedule. Never changes the fund.
+    /// </summary>
+    GoalSaving,
 }
 
 /// <summary>
@@ -47,16 +60,20 @@ public sealed record FinancialPlanEntry(
     string? Name = null,
     decimal? Amount = null,
     IReadOnlyList<Guid>? OperationTypeIds = null,
-    bool Excluded = false)
+    bool Excluded = false,
+    Guid? CurrencyId = null)
 {
     public (FinancialPlanItemKind Kind, Guid SourceId) Key => (Kind, SourceId);
 
     public IReadOnlyList<Guid> Types => OperationTypeIds ?? [];
 
+    /// <summary>#126/#127: a budget item of the plan with its own amount and currency (debt repayment, goal saving).</summary>
+    public bool IsFundBudget => Kind is FinancialPlanItemKind.DebtRepayment or FinancialPlanItemKind.GoalSaving;
+
     /// <summary>Same parameters (types compared as sets).</summary>
     public bool SameAs(FinancialPlanEntry other) =>
         Kind == other.Kind && SourceId == other.SourceId && Name == other.Name && Amount == other.Amount
-        && Excluded == other.Excluded && Types.ToHashSet().SetEquals(other.Types);
+        && Excluded == other.Excluded && CurrencyId == other.CurrencyId && Types.ToHashSet().SetEquals(other.Types);
 }
 
 /// <summary>A resolved month of the plan: the entries in force (template version, then the override of the month).</summary>
@@ -335,6 +352,7 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
             return false;
         }
 
+        EnsureFundBudgetsUnique(result, ReadOverrides());
         WriteTemplate(result);
         Touch(now);
         Raise(new FinancialPlanTemplateChanged(Id, editFrom));
@@ -366,6 +384,7 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
             return false;
         }
 
+        EnsureFundBudgetsUnique(ReadTemplate(), result);
         WriteOverrides(result);
         Touch(now);
         Raise(new FinancialPlanMonthChanged(Id, month));
@@ -373,9 +392,10 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
     }
 
     /// <summary>The entries in force in <paramref name="month"/>: the template version of the month, then its override.</summary>
-    public FinancialPlanMonth Resolve(DateOnly month)
+    public FinancialPlanMonth Resolve(DateOnly month) => new(month, ResolveFrom(ReadTemplate(), ReadOverrides(), month));
+
+    private static List<FinancialPlanEntry> ResolveFrom(List<TemplateVersion> versions, List<MonthOverride> overrides, DateOnly month)
     {
-        var versions = ReadTemplate();
         var result = new List<FinancialPlanEntry>();
         foreach (var key in versions.Select(v => v.Entry.Key).Distinct())
         {
@@ -386,7 +406,7 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
             }
         }
 
-        foreach (var o in ReadOverrides().Where(o => o.Month == month))
+        foreach (var o in overrides.Where(o => o.Month == month))
         {
             var index = result.FindIndex(e => e.Key == o.Entry.Key);
             if (o.Entry.Excluded)
@@ -409,7 +429,7 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
             }
         }
 
-        return new FinancialPlanMonth(month, result);
+        return result;
     }
 
     /// <summary>Every month of the period resolved.</summary>
@@ -577,10 +597,53 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
                     throw new FinancialPlanEntryInvalidException($"Не больше {MaxTypes} типов в назначении.");
                 }
             }
-            else if (e.Name is not null || e.Amount is not null || e.Types.Count > 0)
+            else if (e.IsFundBudget)
+            {
+                if (e.Amount is not { } amount || amount < 0m)
+                {
+                    throw new FinancialPlanEntryInvalidException(e.Kind == FinancialPlanItemKind.DebtRepayment
+                        ? "Укажите сумму погашения долгов за месяц (0 — пропуск месяца)."
+                        : "Укажите сумму накопления за месяц (0 — пропуск месяца).");
+                }
+
+                if (e.CurrencyId is not { } currency || currency == Guid.Empty)
+                {
+                    throw new FinancialPlanEntryInvalidException("Укажите валюту статьи.");
+                }
+
+                if (e.Name is not null || e.Types.Count > 0)
+                {
+                    throw new FinancialPlanEntryInvalidException("У статьи накопления или погашения долгов задаются только сумма и валюта.");
+                }
+            }
+            else if (e.Name is not null || e.Amount is not null || e.Types.Count > 0 || e.CurrencyId is not null)
             {
                 throw new FinancialPlanEntryInvalidException(
                     "Сумма, название и типы задаются только у повседневного назначения — у ссылки они берутся из источника.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// #126/#127: in every month of the plan at most one debt repayment item (one queue of the same debts — a second one would sum
+    /// silently) and a goal is assigned once — never by a goal saving item and a legacy fund reference together.
+    /// </summary>
+    private void EnsureFundBudgetsUnique(List<TemplateVersion> template, List<MonthOverride> overrides)
+    {
+        foreach (var month in Months())
+        {
+            var entries = ResolveFrom(template, overrides, month);
+            if (entries.Count(e => e.Kind == FinancialPlanItemKind.DebtRepayment) > 1)
+            {
+                throw new FinancialPlanEntryInvalidException(
+                    $"В {month:yyyy-MM} уже есть статья «Погашение долгов» — в месяце она одна.");
+            }
+
+            var goals = entries.Where(e => e.Kind == FinancialPlanItemKind.GoalSaving).Select(e => e.SourceId).ToHashSet();
+            if (entries.Any(e => e.Kind == FinancialPlanItemKind.Fund && goals.Contains(e.SourceId)))
+            {
+                throw new FinancialPlanEntryInvalidException(
+                    $"В {month:yyyy-MM} цель уже есть в плане ссылкой на фонд — накопление на неё задаётся один раз.");
             }
         }
     }
@@ -634,12 +697,12 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
 
     private sealed record StoredEntry(
         FinancialPlanItemKind Kind, Guid SourceId, string? Name, decimal? Amount, List<Guid>? OperationTypeIds, bool Excluded,
-        DateOnly? EffectiveFrom, DateOnly? Month)
+        DateOnly? EffectiveFrom, DateOnly? Month, Guid? CurrencyId = null)
     {
-        public FinancialPlanEntry ToEntry() => new(Kind, SourceId, Name, Amount, OperationTypeIds, Excluded);
+        public FinancialPlanEntry ToEntry() => new(Kind, SourceId, Name, Amount, OperationTypeIds, Excluded, CurrencyId);
 
         public static StoredEntry From(FinancialPlanEntry e, DateOnly? effectiveFrom, DateOnly? month) =>
-            new(e.Kind, e.SourceId, e.Name, e.Amount, e.OperationTypeIds?.ToList(), e.Excluded, effectiveFrom, month);
+            new(e.Kind, e.SourceId, e.Name, e.Amount, e.OperationTypeIds?.ToList(), e.Excluded, effectiveFrom, month, e.CurrencyId);
     }
 
     private List<TemplateVersion> ReadTemplate() =>

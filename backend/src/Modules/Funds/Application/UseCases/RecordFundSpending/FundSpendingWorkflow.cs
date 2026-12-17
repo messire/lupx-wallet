@@ -14,7 +14,8 @@ public sealed record FundSpendingInput(
     DateOnly SpendingDate,
     CurrencyId? CurrencyId,
     decimal? ManualRate,
-    IReadOnlyList<OperationPartInput>? Parts);
+    IReadOnlyList<OperationPartInput>? Parts,
+    string? Description = null);
 
 /// <summary>
 /// The one spending workflow of a fund (ADR-0010 §4, B9, B13; ADR-0012 М7, М8; ADR-0013 §5), shared by
@@ -59,7 +60,7 @@ public sealed class FundSpendingWorkflow(
         fund.EnsureCanAcceptSpending(converted, counted);
 
         var operation = await spendingRecorder.RecordAsync(
-            input.WalletId, input.OperationTypeId, currencyId, input.Amount, input.SpendingDate, input.Parts, cancellationToken);
+            input.WalletId, input.OperationTypeId, currencyId, input.Amount, input.SpendingDate, input.Parts, cancellationToken, input.Description);
         var shares = AccountShare.Of(operation);
         var accountC = operation.PrimaryPosting.AccountId;
 

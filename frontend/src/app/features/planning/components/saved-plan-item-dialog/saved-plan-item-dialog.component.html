@@ -11,7 +11,7 @@
       </p>
 
       @if (c.mode === 'cell' && c.item?.fundBudget; as fb) {
-        <app-fund-budget-breakdown [budget]="fb" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
+        <app-fund-budget-breakdown [budget]="fb" [kind]="c.row.kind === 'GoalSaving' ? 'GoalSaving' : 'DebtRepayment'" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
       }
 
       @if (c.mode === 'cell' && amountEditable()) {

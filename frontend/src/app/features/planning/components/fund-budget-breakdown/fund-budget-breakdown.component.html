@@ -18,7 +18,7 @@
           <li [attr.data-allocation]="a.fundId" [attr.data-status]="a.status">
             <span class="fbb__name">{{ a.name }}</span>
             <span class="fbb__amount">{{ money(a.amount, b.currencyId) }}</span>
-            <span class="fbb__sub muted">{{ allocationLabels[a.status] }}@if (a.leftToProvide !== null) { · осталось {{ money(a.leftToProvide, a.fundCurrencyId) }}}</span>
+            <span class="fbb__sub muted">{{ allocationLabel(a.status) }}@if (a.leftToProvide !== null) { · осталось {{ money(a.leftToProvide, a.fundCurrencyId) }}}</span>
           </li>
         }
       </ol>
@@ -37,7 +37,7 @@
         <span class="fbb__sub muted">
           {{ debtLabel(debt) }}
           @if (debt.overdue) { · <span class="tone-danger" data-debt-overdue>просрочен</span> }
-          @else if (debt.overdueRisk) { · <span class="tone-warning" data-debt-risk>не успевает к {{ debt.targetDate }}</span> }
+          @else if (debt.overdueRisk) { · <span class="tone-warning" data-debt-risk>не успевает к {{ debt.targetDate ? formatDate(debt.targetDate) : '' }}</span> }
         </span>
       </li>
     }

@@ -228,7 +228,7 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
     expect([...queue.querySelectorAll('[data-debt]')].map((li) => li.getAttribute('data-debt'))).toEqual(['f-1', 'f-2']);
     expect(queue.querySelector('[data-debt="f-1"]')!.textContent).toContain('покрытие: январь 2027');
     expect(queue.querySelector('[data-debt="f-2"]')!.textContent).toContain('за горизонтом плана');
-    expect(queue.querySelector('[data-debt-risk]')!.textContent).toContain('не успевает к 2027-01-15');
+    expect(queue.querySelector('[data-debt-risk]')!.textContent).toContain('не успевает к 15.01.2027');
   });
 
   it('#126: no debt queue panel without a debt repayment item', () => {

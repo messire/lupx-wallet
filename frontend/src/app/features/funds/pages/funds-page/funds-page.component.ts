@@ -22,6 +22,12 @@ import {
   FundWriteRequest,
   WalletReservation,
 } from '../../../../data-access/funds/funds-api.models';
+import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
+import {
+  FundPlanBudgetMonth,
+  planBudgetMonthLabel,
+  planBudgetMonthOf,
+} from '../../../../data-access/reporting/fund-contributions.models';
 import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
@@ -113,6 +119,7 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
 })
 export class FundsComponent implements OnInit {
   private readonly fundsService = inject(FundsApiService);
+  private readonly reportingService = inject(ReportingApiService);
   private readonly debtsService = inject(DebtsApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
@@ -168,6 +175,8 @@ export class FundsComponent implements OnInit {
   /** The spending form reopened from the reference editor restores its draft (issue #65 §6). */
   readonly restoreSpendingDraft = signal(false);
   readonly detailsFund = signal<Fund | null>(null);
+  /** Critic M7: the months of the open fund governed by a plan item (its own next occurrence there is superseded). */
+  readonly detailsBudgetMonths = signal<FundPlanBudgetMonth[]>([]);
   /** View model of slot `funds.detail` (the open fund detail), null when it is closed. */
   readonly fundDetailVm = computed<FundDetailViewModel | null>(() => {
     const fund = this.detailsFund();
@@ -389,7 +398,19 @@ export class FundsComponent implements OnInit {
   /** Opens the fund detail and loads the fund's reserve plans. */
   openDetails(fund: Fund): void {
     this.detailsFund.set(fund);
+    this.detailsBudgetMonths.set([]);
     this.loadReservePlans(fund.id);
+    // Critic M7: a plan item («Погашение долгов» / «Накопление на цель») may govern the month of the next occurrence of a debt or a goal.
+    if (fund.nextContribution && (fund.kind === 'Debt' || fund.kind === 'Goal')) {
+      this.reportingService.getFundContributions({ fundId: fund.id }).subscribe({
+        next: (model) => {
+          if (this.detailsFund()?.id === fund.id) {
+            this.detailsBudgetMonths.set(model.planBudgetMonths ?? []);
+          }
+        },
+        error: () => undefined,
+      });
+    }
   }
 
   /**
@@ -925,10 +946,16 @@ export class FundsComponent implements OnInit {
         : null,
       priorityText: String(fund.priority ?? 0),
       nextContributionText: next
-        ? `${this.formatDate(next.date)}${next.amount ? ` · ${this.money(next.amount)}` : ''}${nextStatus}`
+        ? `${this.formatDate(next.date)}${next.amount ? ` · ${this.money(next.amount)}` : ''}${nextStatus}${this.supersededText(fund.id, next.originalDate)}`
         : null,
       scheduleDeficitText: fund.scheduleDeficit && !isZeroAmount(fund.scheduleDeficit.amount) ? this.money(fund.scheduleDeficit) : null,
     };
+  }
+
+  /** Critic M7: « · по статье «Погашение долгов» плана «X»» when a plan item governs the month of the occurrence. */
+  private supersededText(fundId: string, originalDate: string): string {
+    const month = planBudgetMonthOf(this.detailsBudgetMonths(), fundId, originalDate);
+    return month ? ` · ${planBudgetMonthLabel(month)}` : '';
   }
 
   private reservePlansVm(active: boolean): FundDetailReservePlansViewModel {

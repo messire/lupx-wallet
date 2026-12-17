@@ -216,6 +216,8 @@ export interface FundSpendingRequest {
   currencyId?: string | null;
   /** Units of the fund currency for 1 unit of the expense currency (> 0); null/absent — the current rate. */
   manualRate?: string | null;
+  /** Critic N8 (issue #130): the optional description of the created expense, ≤ 255 characters; absent — none. */
+  description?: string | null;
   /** Explicit parts taken from other accounts, as in OperationCreateRequest; null/absent — the server splits. */
   parts?: OperationPartRequest[] | null;
 }

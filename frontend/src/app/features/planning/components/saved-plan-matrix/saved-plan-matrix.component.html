@@ -270,10 +270,11 @@
                     <button type="button" class="row-name" [attr.aria-expanded]="openDetails().has(it.kind + ':' + it.sourceId)" (click)="toggleDetails(it.kind + ':' + it.sourceId)">{{ it.name || '—' }}</button>
                     <span class="row-sub">
                       @if (it.status !== 'Ok') {<span class="tone-warning" [attr.title]="it.reason">{{ statusLabels[it.status] }}</span>}
+                      @else if (it.reason) {<span class="muted" data-item-reason>{{ it.reason }}</span>}
                       @if (includedInName(month, it); as limit) {<span data-included-in> в лимите «{{ limit }}»</span>}
                     </span>
                     @if (openDetails().has(it.kind + ':' + it.sourceId) && it.fundBudget; as fb) {
-                      <app-fund-budget-breakdown class="details" [budget]="fb" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
+                      <app-fund-budget-breakdown class="details" [budget]="fb" [kind]="it.kind === 'GoalSaving' ? 'GoalSaving' : 'DebtRepayment'" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
                     } @else if (openDetails().has(it.kind + ':' + it.sourceId)) {
                       <ul class="details" data-details>
                         @for (detail of it.details; track $index) {

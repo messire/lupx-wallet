@@ -593,6 +593,38 @@ describe('FundsComponent', () => {
     expect(planning.priorityText).toBe('10');
   });
 
+  it('critic M7: the next contribution of a debt in a month of «Погашение долгов» is shown as superseded by the plan item', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    const component = fixture.componentInstance;
+    component.openDetails(
+      fund({
+        kind: 'Debt',
+        strategy: 'Fixed',
+        nextContribution: {
+          scheduleId: 'f-1',
+          scheduleKind: 'Strategy',
+          revision: 1,
+          originalDate: '2026-12-20',
+          date: '2026-12-20',
+          amount: money('50'),
+          status: 'Planned',
+        },
+      }),
+    );
+    httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);
+    const request = httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
+    expect(request.request.params.get('fundId')).toBe('f-1');
+    request.flush({
+      asOf: '2026-12-12',
+      to: '2027-02-28',
+      items: [],
+      coverage: { metric: 'FreeBalance', status: 'Complete', reasons: [] },
+      planBudgetMonths: [{ fundId: 'f-1', month: '2026-12', planId: 'fp-1', planName: 'Декабрь', kind: 'DebtRepayment' }],
+    });
+    expect(component.fundDetailVm()!.planning.nextContributionText).toContain('по статье «Погашение долгов» плана «Декабрь»');
+  });
+
   it('R3: ?tab=contributions opens the «Взносы» tab', () => {
     const fixture = setup({ tab: 'contributions' });
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));

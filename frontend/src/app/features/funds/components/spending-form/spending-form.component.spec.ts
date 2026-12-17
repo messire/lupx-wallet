@@ -23,6 +23,7 @@ describe('SpendingFormComponent', () => {
   let emitted: FundSpendingRequest | undefined;
   let getRate: ReturnType<typeof vi.fn>;
   let proposeExpenseSplit: ReturnType<typeof vi.fn>;
+  let descriptionSuggestions: ReturnType<typeof vi.fn>;
 
   function create(wallets: SpendingWalletOption[] = [wallet('w-1', 'Карта')]): void {
     fixture = TestBed.createComponent(SpendingFormComponent);
@@ -44,11 +45,12 @@ describe('SpendingFormComponent', () => {
   beforeEach(async () => {
     getRate = vi.fn(() => of({ fromCurrencyId: USD, toCurrencyId: RUB, rate: '90', ratesAsOfDate: '2026-12-01', source: 'Frankfurter', isCross: false }));
     proposeExpenseSplit = vi.fn(() => of(null));
+    descriptionSuggestions = vi.fn(() => of(['Билеты']));
     await TestBed.configureTestingModule({
       imports: [SpendingFormComponent],
       providers: [
         { provide: ExchangeRatesApiService, useValue: { getRate } },
-        { provide: OperationsApiService, useValue: { proposeExpenseSplit } },
+        { provide: OperationsApiService, useValue: { proposeExpenseSplit, descriptionSuggestions } },
       ],
     }).compileComponents();
   });
@@ -102,6 +104,27 @@ describe('SpendingFormComponent', () => {
     component.submit();
 
     expect(emitted).toEqual({ walletId: 'w-1', operationTypeId: 'ot-1', amount: '750.00', spendingDate: '2026-11-01' });
+  });
+
+  it('critic N8: sends the trimmed description of the expense and suggests the ones of its type after focus', () => {
+    create();
+    expect(descriptionSuggestions).not.toHaveBeenCalled();
+    component.onDescriptionFocused();
+    expect(descriptionSuggestions).toHaveBeenCalledWith('ot-1', '');
+    expect(component.descriptionSuggestions()).toEqual(['Билеты']);
+    component.form.patchValue({ amount: '10', spendingDate: '2026-11-01', description: '  Билеты в Рим ' });
+    component.submit();
+
+    expect(emitted).toEqual({ walletId: 'w-1', operationTypeId: 'ot-1', amount: '10', spendingDate: '2026-11-01', description: 'Билеты в Рим' });
+  });
+
+  it('critic N8: blocks a description longer than 255 characters', () => {
+    create();
+    component.form.patchValue({ amount: '10', description: 'я'.repeat(256) });
+    component.submit();
+
+    expect(emitted).toBeUndefined();
+    expect(component.descriptionError()).toBe('Не длиннее 255 символов — сейчас 256');
   });
 
   it('converts an expense in another currency by the current rate and checks the remaining in the fund currency (М8)', () => {

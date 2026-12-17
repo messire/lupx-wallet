@@ -320,7 +320,8 @@ export interface DebtForecast {
   priority: number;
   currencyId: string;
   remaining: string;
-  leftToProvide: string;
+  /** null — a reserve of the debt has an account without a rate: unknown, never 0 (critic M1). */
+  leftToProvide: string | null;
   /** yyyy-MM; null — already covered, beyond the horizon or no rate. */
   coveredMonth: string | null;
   beyondHorizon: boolean;

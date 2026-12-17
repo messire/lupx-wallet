@@ -6,6 +6,7 @@ import {
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { formatAmount } from '@shared/money/money';
+import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { monthLabel } from '../../saved/saved-plans.logic';
 
@@ -63,11 +64,19 @@ export class FundBudgetBreakdownComponent {
   readonly currencies = input<readonly Currency[]>([]);
   /** The plan's currency code (the actual returns are in it). */
   readonly planCurrencyCode = input<string>('');
+  /** The kind of the item of {@link budget}: a goal is «цель достигнута», never «погашен» (critic N2). */
+  readonly kind = input<'DebtRepayment' | 'GoalSaving' | null>(null);
 
   readonly statusLabels = FUND_BUDGET_STATUS_LABELS;
   readonly allocationLabels = FUND_BUDGET_ALLOCATION_LABELS;
   readonly debtLabel = debtForecastLabel;
   readonly monthLabel = monthLabel;
+  /** The return date in the app's date format (critic N2), never the raw ISO string. */
+  readonly formatDate = formatDateText;
+
+  allocationLabel(status: SavedPlanFundBudgetAllocationStatus): string {
+    return status === 'Repaid' && this.kind() === 'GoalSaving' ? 'цель достигнута' : this.allocationLabels[status];
+  }
 
   code(currencyId: string): string {
     return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';

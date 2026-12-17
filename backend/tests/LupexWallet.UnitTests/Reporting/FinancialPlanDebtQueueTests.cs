@@ -378,6 +378,51 @@ public sealed class FinancialPlanDebtQueueTests
     }
 
     /// <summary>
+    /// Codex review of #133: a budget already exhausted by an earlier debt — a later debt whose reserve has no rate gets nothing
+    /// anyway (NotReached), so the completed distribution stays known: budget 100, A (priority 10) takes 100, B has a reserve of 80
+    /// on a GBP account without a rate.
+    /// </summary>
+    [Fact]
+    public void An_exhausted_budget_is_not_made_unknown_by_a_later_debt_without_a_rate()
+    {
+        var gbpAccount = AccountId.New();
+        var a = Debt("A", 100m, priority: 10);
+        var b = Debt("B", 100m, priority: 1);
+
+        var result = Calculate(
+            [a, b], [DebtBudget(M(2026, 12), 100m)],
+            allocations: [new PlanFundAllocationInput(b.FundId, gbpAccount, 80m, null)],
+            extraAccounts: [new PlanAccountInput(gbpAccount, Main, Gbp, 500m, 0m, new DateOnly(2020, 1, 1), false)],
+            to: new DateOnly(2026, 12, 31));
+
+        var december = Budget(result, M(2026, 12));
+        december.Status.Should().NotBe("RateMissing");
+        december.Distributed.Should().Be(100m);
+        december.Unallocated.Should().Be(0m);
+        Part(december, a).Amount.Should().Be(100m);
+        Part(december, b).Status.Should().Be(PlanFundBudgetAllocationStatus.NotReached);
+        Part(december, b).Amount.Should().Be(0m);
+    }
+
+    /// <summary>
+    /// Codex review of #133: closing a goal never changes the completeness of its historical actuals — the goal is no longer in the
+    /// active fund list, its journal start (after the month start) comes with the item.
+    /// </summary>
+    [Fact]
+    public void A_closed_goal_keeps_an_incomplete_actual_before_its_journal_start()
+    {
+        var closedGoal = FundId.New();
+        var goalBudget = new PlanFundBudgetInput(PlanId, M(2026, 12), PlanFundBudgetKind.GoalSaving, closedGoal.Value, closedGoal, 100m, Usd)
+        {
+            GoalJournalFrom = new DateOnly(2026, 12, 10),
+        };
+
+        var result = Calculate([], [goalBudget], to: new DateOnly(2026, 12, 31));
+
+        result.FundBudgets.Single(b => b.Kind == PlanFundBudgetKind.GoalSaving).ActualIncomplete.Should().BeTrue();
+    }
+
+    /// <summary>
     /// Critic M2: covered in the month of the return date but before the date is no risk — debt 200, due 2027-01-15, 100 a month
     /// from December: covered 2027-01-01.
     /// </summary>

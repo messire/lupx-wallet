@@ -233,6 +233,12 @@ public sealed record PlanFundBudgetInput(
     /// <summary>The month starts before the reserve journal of a target fund is complete: its actual cannot be reconstructed in full.</summary>
     public bool ActualIncomplete { get; init; }
 
+    /// <summary>
+    /// GoalSaving: the reserve journal of the goal is complete from this date (any fund status — a closed goal keeps it; Codex review
+    /// of #133); null — complete from its start or not loaded (then the active fund list decides).
+    /// </summary>
+    public DateOnly? GoalJournalFrom { get; init; }
+
     /// <summary>Critic M3: a closed month — the actual in the calculation currency at the historical rates of the lines; null — unknown.</summary>
     public decimal? ClosedActualConverted { get; init; }
 }

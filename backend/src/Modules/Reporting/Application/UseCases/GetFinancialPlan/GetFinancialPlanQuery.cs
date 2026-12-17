@@ -179,6 +179,15 @@ public sealed class GetFinancialPlanQueryHandler(
         // #126/#127: the debt repayment / goal saving items of the applied plans and the dated contributions of their months (only
         // with such an item: one more query).
         var fundBudgets = assignmentPlans.SelectMany(p => p.FundBudgets).ToList();
+        var goalIds = fundBudgets.Where(b => b.Kind == PlanFundBudgetKind.GoalSaving && b.GoalFundId is not null).Select(b => b.GoalFundId!.Value).Distinct().ToList();
+        if (goalIds.Count > 0)
+        {
+            // Codex review of #133: the journal start of every referenced goal, also a closed one (not in the active fund list).
+            var journalStarts = await fundReservesSource.ListReserveJournalStartsAsync(goalIds, cancellationToken);
+            fundBudgets = fundBudgets
+                .Select(b => b.GoalFundId is { } goal && journalStarts.TryGetValue(goal, out var start) ? b with { GoalJournalFrom = start } : b)
+                .ToList();
+        }
         var fundContributions = new List<PlanFundContributionInput>();
         if (fundBudgets.Count > 0)
         {

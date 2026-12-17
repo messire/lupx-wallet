@@ -22,6 +22,13 @@ public interface IFundReservesSource
     /// second one). Exactly one query, whatever the input.
     /// </summary>
     Task<IReadOnlyList<FundSpendingLink>> ListSpendingLinksAsync(IReadOnlyCollection<OperationId> operationIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// #126/#127 (Codex review of #133): the date from which the reserve journal of each of <paramref name="fundIds"/> is complete,
+    /// whatever the fund status (closing a goal never changes the completeness of its historical actuals); null — complete from its
+    /// start; an unknown id is absent. Exactly one query, whatever the input.
+    /// </summary>
+    Task<IReadOnlyDictionary<FundId, DateOnly?>> ListReserveJournalStartsAsync(IReadOnlyCollection<FundId> fundIds, CancellationToken cancellationToken);
 }
 
 /// <summary>An operation linked to a fund as its spending (one operation is a spending of at most one fund).</summary>

@@ -59,6 +59,24 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         secondView.CreatedAt.Should().BeAfter(firstView.CreatedAt);
     }
 
+    /// <summary>Codex review of #133: the journal start is read for any fund status (a closed goal too); an unknown id is absent.</summary>
+    [Fact]
+    public async Task ListReserveJournalStarts_ReturnsAClosedFundToo_UnknownIdIsAbsent()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var closed = await Client.CreateFundAsync(wallet.CurrencyId, 100m, name: "Закрытая цель");
+        (await Client.PostAsync($"/api/v1/funds/{closed.Id}/close", null)).EnsureSuccessStatusCode();
+        var unknown = FundId.New();
+
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var starts = await scope.ServiceProvider.GetRequiredService<IFundReservesSource>()
+            .ListReserveJournalStartsAsync([new FundId(closed.Id), unknown], CancellationToken.None);
+
+        starts.Should().ContainKey(new FundId(closed.Id)).WhoseValue.Should().BeNull("a fund created after the migration has a complete journal");
+        starts.Should().NotContainKey(unknown);
+    }
+
     [Fact]
     public async Task ListSpendingLinks_ReturnsTheFundOfEachSpending_AlsoOfAClosedFund_OtherOperationsAreAbsent()
     {

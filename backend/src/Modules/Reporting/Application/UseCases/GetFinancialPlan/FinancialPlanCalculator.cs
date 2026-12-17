@@ -1129,8 +1129,8 @@ public static class FinancialPlanCalculator
 
             // Critic R2-N1: a line missing before the journal start was recorded before the fund kinds existed (the migration that
             // starts the journal classifies every existing fund as Unclassified), so it never counts for the debt repayment.
-            var incomplete = b.Kind == PlanFundBudgetKind.GoalSaving
-                             && input.FundList.Any(f => f.FundId == b.GoalFundId && f.ReserveJournalFrom is { } journalFrom && journalFrom > monthStart);
+            var journalFrom = b.GoalJournalFrom ?? input.FundList.FirstOrDefault(f => f.FundId == b.GoalFundId)?.ReserveJournalFrom;
+            var incomplete = b.Kind == PlanFundBudgetKind.GoalSaving && journalFrom is { } from && from > monthStart;
             return b with
             {
                 Actual = monthStart > _asOf ? 0m : actual,
@@ -1213,6 +1213,14 @@ public static class FinancialPlanCalculator
             foreach (var fund in targets)
             {
                 var knownLeft = LeftInFundCurrency(fund, leftToSetAside);
+                if (!blocked && available <= 0m && knownLeft is null)
+                {
+                    // Codex review of #133: the budget is already exhausted — the fund gets nothing whatever its capacity, so an unknown
+                    // capacity does not make the completed distribution (or a skipped month) unknown.
+                    allocations.Add(new PlanFundBudgetAllocation(fund.FundId, fund.Name, fund.Priority, fund.CurrencyId, 0m, 0m, null, PlanFundBudgetAllocationStatus.NotReached));
+                    continue;
+                }
+
                 if (blocked)
                 {
                     allocations.Add(new PlanFundBudgetAllocation(fund.FundId, fund.Name, fund.Priority, fund.CurrencyId, null, null, knownLeft, PlanFundBudgetAllocationStatus.RateMissing));

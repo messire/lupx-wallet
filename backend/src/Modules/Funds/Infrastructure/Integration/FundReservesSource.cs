@@ -22,4 +22,15 @@ public sealed class FundReservesSource(IFundRepository repository, FundReserveVi
             .ToListAsync(cancellationToken);
         return rows.Select(r => new FundSpendingLink(r.OperationId, r.FundId) { IsDebt = r.IsDebt }).ToList();
     }
+
+    public async Task<IReadOnlyDictionary<FundId, DateOnly?>> ListReserveJournalStartsAsync(
+        IReadOnlyCollection<FundId> fundIds, CancellationToken cancellationToken)
+    {
+        var ids = fundIds.Distinct().ToList();
+        var rows = await dbContext.Funds.AsNoTracking()
+            .Where(f => ids.Contains(f.Id))
+            .Select(f => new { f.Id, f.ReserveJournalFrom })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.Id, r => r.ReserveJournalFrom);
+    }
 }

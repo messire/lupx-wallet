@@ -26,15 +26,24 @@ public sealed class FundSpending
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>
+    /// #125/#126 (critic C2): the type of the fund when the spending was recorded — a return of a debt is a debt return for good; a
+    /// later change of the fund type never rewrites the facts of closed months. Spendings recorded before the types existed are
+    /// <see cref="FundKind.Unclassified"/>.
+    /// </summary>
+    public FundKind FundKind { get; private set; }
+
     private FundSpending()
     {
         // EF Core only.
     }
 
     internal static FundSpending Create(
-        FundId fundId, OperationId operationId, decimal? manualRate, CurrencyId operationCurrencyId, DateTimeOffset now) => new()
+        FundId fundId, OperationId operationId, decimal? manualRate, CurrencyId operationCurrencyId, DateTimeOffset now,
+        FundKind fundKind = FundKind.Unclassified) => new()
     {
         FundId = fundId,
+        FundKind = fundKind,
         OperationId = operationId,
         ManualRate = manualRate,
         ManualRateCurrencyId = manualRate is null ? null : operationCurrencyId,

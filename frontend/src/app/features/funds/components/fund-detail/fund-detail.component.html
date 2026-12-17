@@ -13,8 +13,13 @@
         <app-badge tone="success">Достигнут</app-badge>
       }
       <app-badge [tone]="fund.active ? 'accent' : 'neutral'">{{ fund.active ? 'Активен' : 'Закрыт' }}</app-badge>
+      @if (fund.overdue) {
+        <app-badge tone="danger">Просрочен</app-badge>
+      }
     </span>
   </dd>
+  <dt>Тип</dt>
+  <dd data-testid="fund-kind">{{ fund.kindLabel }}</dd>
   @if (fund.creditorName) {
     <dt>Кредитор</dt>
     <dd>{{ fund.creditorName }}</dd>
@@ -23,11 +28,11 @@
     <dt>Дата начала</dt>
     <dd>{{ fund.startDateText }}</dd>
   }
-  <dt>Цель</dt>
+  <dt>{{ fund.isDebt ? 'Сумма долга' : 'Цель' }}</dt>
   <dd class="money">{{ fund.targetText }}</dd>
-  <dt>Потрачено (погашено)</dt>
+  <dt>{{ fund.isDebt ? 'Возвращено' : 'Потрачено (погашено)' }}</dt>
   <dd class="money">{{ fund.spentText }}</dd>
-  <dt>Осталось до цели</dt>
+  <dt>{{ fund.isDebt ? 'Осталось вернуть' : 'Осталось до цели' }}</dt>
   <dd class="money">{{ fund.remainingText }}</dd>
   <dt>Отложено (резерв)</dt>
   <dd class="money">{{ fund.reservedText }}</dd>
@@ -36,7 +41,7 @@
   <dt>Ещё отложить</dt>
   <dd class="money">{{ fund.toReserveText }}</dd>
   @if (fund.planning.targetDateText) {
-    <dt>Срок</dt>
+    <dt>{{ fund.isDebt ? 'Срок возврата' : 'Срок' }}</dt>
     <dd>{{ fund.planning.targetDateText }}</dd>
   }
   <dt>Стратегия</dt>
@@ -58,14 +63,11 @@
   }
   <dt>Дефицит обеспечения</dt>
   <dd class="money" [class.tone-negative]="fund.deficitText !== null">{{ fund.deficitText ?? 'нет' }}</dd>
-  <dt>Кредит</dt>
-  <dd>
-    @if (fund.link; as link) {
-      <a class="text-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
-    } @else {
-      <span class="metadata">нет</span>
-    }
-  </dd>
+  @if (fund.link; as link) {
+    <!-- #125: only a legacy fund keeps its loan link; new links are not created, so «Кредит: нет» is not shown. -->
+    <dt>Кредит</dt>
+    <dd><a class="text-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a></dd>
+  }
 </dl>
 @if (fund.ratesNote; as note) {
   <p class="metadata" [class.tone-negative]="note.missing">{{ note.text }}</p>

@@ -270,9 +270,12 @@
                     <button type="button" class="row-name" [attr.aria-expanded]="openDetails().has(it.kind + ':' + it.sourceId)" (click)="toggleDetails(it.kind + ':' + it.sourceId)">{{ it.name || '—' }}</button>
                     <span class="row-sub">
                       @if (it.status !== 'Ok') {<span class="tone-warning" [attr.title]="it.reason">{{ statusLabels[it.status] }}</span>}
+                      @else if (it.reason) {<span class="muted" data-item-reason>{{ it.reason }}</span>}
                       @if (includedInName(month, it); as limit) {<span data-included-in> в лимите «{{ limit }}»</span>}
                     </span>
-                    @if (openDetails().has(it.kind + ':' + it.sourceId)) {
+                    @if (openDetails().has(it.kind + ':' + it.sourceId) && it.fundBudget; as fb) {
+                      <app-fund-budget-breakdown class="details" [budget]="fb" [kind]="it.kind === 'GoalSaving' ? 'GoalSaving' : 'DebtRepayment'" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
+                    } @else if (openDetails().has(it.kind + ':' + it.sourceId)) {
                       <ul class="details" data-details>
                         @for (detail of it.details; track $index) {
                           <li><span>{{ detail.label ?? detailLabels[detail.type] }}@if (detail.date) { · {{ detail.date }}}</span><span class="details__amount">{{ money(detail.amount) }}</span></li>
@@ -339,5 +342,15 @@
         </tbody>
       </table>
     </div>
+  </section>
+}
+
+@if (debtQueue().length > 0) {
+  <section class="grid-panel" aria-labelledby="debt-queue-title" data-debt-queue-panel>
+    <div class="grid-head">
+      <h2 class="grid-head__title" id="debt-queue-title">Очередь долгов</h2>
+      <span class="muted small">по приоритету · осталось обеспечить</span>
+    </div>
+    <app-fund-budget-breakdown [queue]="debtQueue()" [currencies]="currencies()" [planCurrencyCode]="currencyCode()" />
   </section>
 }

@@ -8,6 +8,12 @@ import { OperationPartRequest } from '../operations/operations-api.models';
 
 export type FundStatus = 'Active' | 'Closed';
 
+/**
+ * #125 (ADR-0027): Goal — saving for a goal (no creditor); Debt — an interest-free private debt (creditor, return date).
+ * Unclassified — a fund created before #125: the user chooses the type explicitly, it never goes back.
+ */
+export type FundKind = 'Unclassified' | 'Goal' | 'Debt';
+
 /** A reserve of the fund on one account (ADR-0012 М3): kept in the account currency, converted when read. */
 export interface FundAllocation {
   walletId: string;
@@ -46,8 +52,14 @@ export interface Fund {
   targetAmount: Money;
   /** Optional free-text creditor (who the money is owed to), up to 200 characters. */
   creditorName?: string | null;
-  /** Optional start date (for a former debt — the date it arose). */
+  /** Read-only (#125): the business date of the creation; a fund before #125 keeps its stored date. */
   startDate?: string | null;
+  /** #125: the explicit type; a fund of an old server without the field is Unclassified. */
+  kind?: FundKind;
+  /** #125: Debt only — the return date passed with something left to return. */
+  isOverdue?: boolean;
+  /** #126: an active Debt without a legacy loan link — in the shared repayment queue of a plan. */
+  inDebtQueue?: boolean;
   /** Sum of the allocations in the fund currency (their convertedAmount). */
   reserved: Money;
   /** Sum of the counted expenses against the goal in the fund currency (their convertedAmount). */
@@ -62,6 +74,7 @@ export interface Fund {
   isReached: boolean;
   /** Sum of the allocations' coverage deficits (0 for a closed fund). */
   deficit: Money;
+  /** Legacy link to a loan (#125: read-only, no new links are created). */
   linkedLoanId?: string | null;
   status: FundStatus;
   /** The fund has had reserves (even released ones) — it can be closed but not deleted. */
@@ -172,9 +185,10 @@ export interface FundWriteRequest {
   name: string;
   targetAmount: string;
   currencyId: string;
+  /** #125: Goal or Debt; omitted on PATCH — the type stays. */
+  kind?: Exclude<FundKind, 'Unclassified'>;
+  /** Debt only (a Goal has no creditor). */
   creditorName?: string | null;
-  startDate?: string | null;
-  linkedLoanId?: string | null;
   targetDate?: string | null;
   priority?: number;
   strategy?: FundStrategy;
@@ -202,6 +216,8 @@ export interface FundSpendingRequest {
   currencyId?: string | null;
   /** Units of the fund currency for 1 unit of the expense currency (> 0); null/absent — the current rate. */
   manualRate?: string | null;
+  /** Critic N8 (issue #130): the optional description of the created expense, ≤ 255 characters; absent — none. */
+  description?: string | null;
   /** Explicit parts taken from other accounts, as in OperationCreateRequest; null/absent — the server splits. */
   parts?: OperationPartRequest[] | null;
 }

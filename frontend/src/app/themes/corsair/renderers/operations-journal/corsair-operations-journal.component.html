@@ -61,6 +61,9 @@
                 </td>
                 <td class="type-col">
                   <b class="type-name">{{ row.typeLabel }}</b>
+                  @if (row.description; as description) {
+                    <span class="row-description" [attr.title]="description">{{ description }}</span>
+                  }
                   @if (row.note; as note) {
                     <span class="row-note">{{ note }}</span>
                   }

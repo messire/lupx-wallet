@@ -453,7 +453,11 @@ public sealed record FinancialPlanResponse(
     string RateSource,
     IReadOnlyList<FinancialPlanAppliedRateResponse> Rates,
     IReadOnlyList<string> Assumptions,
-    IReadOnlyList<FinancialPlanTypeBranchResponse> TypeBranches);
+    IReadOnlyList<FinancialPlanTypeBranchResponse> TypeBranches)
+{
+    /// <summary>#126: the debt queue with the coverage forecast (empty unless a debt repayment item of a saved plan applies).</summary>
+    public IReadOnlyList<FinancialPlanDebtForecastResponse> DebtQueue { get; init; } = [];
+}
 
 /// <summary>ADR-0018 §2: actual of the period of a type node — own and with all descendants, in the calculation currency.</summary>
 public sealed record FinancialPlanTypeBranchResponse(Guid OperationTypeId, Guid? ParentId, string Direction, MoneyResponse Own, MoneyResponse Branch);
@@ -551,4 +555,8 @@ public sealed record FundContributionsResponse(
     DateOnly AsOf,
     DateOnly To,
     IReadOnlyList<FundContributionResponse> Items,
-    FinancialPlanMetricCoverageResponse Coverage);
+    FinancialPlanMetricCoverageResponse Coverage,
+    IReadOnlyList<FundPlanBudgetMonthResponse> PlanBudgetMonths);
+
+/// <summary>Critic M7: a month (yyyy-MM) where a budget item of a saved plan is authoritative for the fund — its own occurrences are superseded.</summary>
+public sealed record FundPlanBudgetMonthResponse(Guid FundId, string Month, Guid PlanId, string PlanName, string Kind);

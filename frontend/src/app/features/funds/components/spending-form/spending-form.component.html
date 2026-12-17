@@ -18,6 +18,16 @@
     />
   </app-field>
 
+  <!-- Critic N8 (issue #130): the optional description of the created expense, right after its type. -->
+  <app-field label="Описание" [error]="descriptionError()">
+    <app-suggest-input
+      formControlName="description"
+      listLabel="Ранее использованные описания"
+      [suggestions]="descriptionSuggestions()"
+      (focused)="onDescriptionFocused()"
+    />
+  </app-field>
+
   <app-field label="Валюта расхода" [hint]="currencyHint()">
     <app-select formControlName="currencyId" emptyText="Нет активных валют">
       @for (currency of currencies(); track currency.id) {

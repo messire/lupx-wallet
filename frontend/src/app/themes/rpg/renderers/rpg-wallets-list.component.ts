@@ -3,10 +3,10 @@ import { RouterLink } from '@angular/router';
 import { IconName } from '@shared/ui/icon/icon.component';
 import {
   WalletCardViewModel,
-  WalletPointerPhase,
   WalletsListIntent,
   WalletsListViewModel,
 } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { RpgMotionFx } from '../motion/rpg-motion-fx';
 import { RpgIconComponent, RpgIconName } from '../ui/rpg-icon.component';
 
@@ -29,7 +29,7 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
 @Component({
   selector: 'rpg-wallets-list',
   standalone: true,
-  imports: [RouterLink, RpgIconComponent],
+  imports: [WalletCardGestureDirective, RouterLink, RpgIconComponent],
   providers: [RpgMotionFx],
   template: `
     <ul class="inv" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
@@ -37,7 +37,8 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
         @let flash = fx.flashes().get(wallet.id);
         <li
           class="slot wallet-card rpg-flash"
-          [attr.data-wallet-id]="wallet.id"
+          [lwWalletCard]="wallet.id"
+          (lwWalletCardIntent)="action.emit($event)"
           [class.slot--main]="wallet.isPrimary"
           [class.slot--arch]="wallet.isArchived"
           [class.slot--sel]="wallet.selected"
@@ -46,13 +47,6 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
           [class.slot--drop]="wallet.drag.dropTarget"
           [class.slot--blocked]="wallet.drag.dropBlocked"
           [class.is-flashing]="!!flash"
-          (pointerdown)="pointer('down', wallet.id, $event)"
-          (pointermove)="pointer('move', wallet.id, $event)"
-          (pointerup)="pointer('up', wallet.id, $event)"
-          (pointercancel)="pointer('cancel', wallet.id, $event)"
-          (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-          (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-          (dragstart)="$event.preventDefault()"
         >
           @if (flash) {
             <span class="rpg-flash__tag" role="status">{{ flash.label }}</span>
@@ -403,9 +397,5 @@ export class RpgWalletsListComponent {
 
   art(wallet: WalletCardViewModel): RpgIconName {
     return ITEM_ART[wallet.icon] ?? 'chest';
-  }
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
   }
 }

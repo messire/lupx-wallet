@@ -168,6 +168,9 @@ internal static class FinancialPlanResponseMapper
                 x.FromCurrencyId.Value, x.ToCurrencyId.Value, x.Rate.ToString(CultureInfo.InvariantCulture), x.RateDate, x.Basis.ToString(), x.Source)).ToList(),
             plan.Assumptions,
             plan.TypeBranches.Select(b => new FinancialPlanTypeBranchResponse(
-                b.OperationTypeId.Value, b.ParentId?.Value, b.Direction.ToString(), M(b.Own), M(b.Branch))).ToList());
+                b.OperationTypeId.Value, b.ParentId?.Value, b.Direction.ToString(), M(b.Own), M(b.Branch))).ToList())
+        {
+            DebtQueue = FinancialPlanMatrixResponseMapper.DebtQueue(plan.DebtQueue),
+        };
     }
 }

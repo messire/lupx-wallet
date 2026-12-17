@@ -222,11 +222,13 @@ export class DashboardComponent implements OnInit {
       };
     }
     const title = this.facade.operationTypeName(operation.operationTypeId) ?? 'Операция';
+    // Critic N8 (issue #130): the description of an income/expense follows the date and the wallet, as in the journal.
+    const described = operation.description ? `${meta} · ${operation.description}` : meta;
     if (kind === 'Income') {
-      return { id: operation.id, title, meta, amountText: `+${amount}`, tone: 'positive' };
+      return { id: operation.id, title, meta: described, amountText: `+${amount}`, tone: 'positive' };
     }
     if (kind === 'Expense') {
-      return { id: operation.id, title, meta, amountText: `−${amount}`, tone: 'negative' };
+      return { id: operation.id, title, meta: described, amountText: `−${amount}`, tone: 'negative' };
     }
     return { id: operation.id, title, meta, amountText: amount, tone: negativeAmount ? 'negative' : 'neutral' };
   }

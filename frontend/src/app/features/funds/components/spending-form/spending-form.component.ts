@@ -3,7 +3,7 @@ import { OperationTypesEditorReturn } from '@shared/operation-types/operation-ty
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, map, merge, of, startWith, switchMap } from 'rxjs';
 import { amountValidator, compareAmounts, formatAmount, isPositiveAmount, isValidAmount, positiveAmountValidator } from '@shared/money/money';
 import { fieldError } from '@shared/forms/field-error';
 import { formatRate, multiplyByRate } from '@shared/money/rate-math';
@@ -13,6 +13,13 @@ import { FundSpendingRequest } from '../../../../data-access/funds/funds-api.mod
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ExchangeRatePair } from '../../../../data-access/exchange-rates/exchange-rates-api.models';
 import { OperationPartRequest } from '../../../../data-access/operations/operations-api.models';
+import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
+import {
+  OPERATION_DESCRIPTION_MAX_LENGTH,
+  descriptionLengthValidator,
+  normalizeDescription,
+} from '../../../../data-access/operations/operation-description';
+import { SuggestInputComponent } from '@shared/ui/suggest-input/suggest-input.component';
 import { SpendingWalletOption, missingAccountHint } from '../../funds.models';
 import { formatDateText, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { ButtonComponent } from '@shared/ui/button/button.component';
@@ -63,6 +70,7 @@ export const SPENDING_FORM_DRAFT_PARAM = 'spendFundId';
     FieldControlDirective, AmountInputDirective,
     SelectComponent,
     SelectOptionDirective,
+    SuggestInputComponent,
   ],
   templateUrl: './spending-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -75,6 +83,7 @@ export class SpendingFormComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly exchangeRatesApi = inject(ExchangeRatesApiService);
   private readonly editorReturn = inject(OperationTypesEditorReturn);
+  private readonly operationsApi = inject(OperationsApiService);
 
   /** The fund of the spending: «Открыть справочник» reopens this form for it on return. */
   readonly fundId = input<string | null>(null);
@@ -184,7 +193,15 @@ export class SpendingFormComponent implements OnInit {
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
     manualRate: ['', [optionalPositiveRateValidator]],
     spendingDate: [todayIsoDate(), Validators.required],
+    /** Critic N8 (issue #130): the optional description of the created expense, the same rules as in the operation form. */
+    description: ['', descriptionLengthValidator],
   });
+
+  /** Descriptions already used in the chosen expense type (GET /operations/description-suggestions). */
+  readonly descriptionSuggestions = signal<string[]>([]);
+  /** Suggestions are asked for only after the field got focus once (no request for a form that never uses it). */
+  private descriptionEngaged = false;
+  private readonly suggestionRequests = new Subject<void>();
 
   constructor() {
     // Attached after construction: the validators read required inputs, which are not set during field init (NG0950).
@@ -201,6 +218,25 @@ export class SpendingFormComponent implements OnInit {
     controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
     controls.manualRate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.manualRate.set(value));
     controls.spendingDate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.spendingDate.set(value));
+
+    // The suggestions follow the expense type and the typed text; a newer request cancels an older one (switchMap).
+    controls.operationTypeId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.descriptionSuggestions.set([]);
+      if (this.descriptionEngaged) {
+        this.suggestionRequests.next();
+      }
+    });
+    merge(this.suggestionRequests, controls.description.valueChanges.pipe(debounceTime(200)))
+      .pipe(
+        switchMap(() => {
+          const typeId = controls.operationTypeId.value;
+          return this.descriptionEngaged && typeId
+            ? this.operationsApi.descriptionSuggestions(typeId, controls.description.value ?? '').pipe(catchError(() => of<string[]>([])))
+            : of<string[]>([]);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((suggestions) => this.descriptionSuggestions.set(suggestions));
 
     effect(() => {
       this.minDate();
@@ -305,6 +341,10 @@ export class SpendingFormComponent implements OnInit {
       amount: value.amount.trim(),
       spendingDate: value.spendingDate,
     };
+    const description = normalizeDescription(value.description);
+    if (description) {
+      request.description = description;
+    }
     if (this.isOtherCurrency()) {
       request.currencyId = this.expenseCurrencyId();
       if (manualRate) {
@@ -399,6 +439,18 @@ export class SpendingFormComponent implements OnInit {
     }
     const manual = this.manualRate().trim() !== '' && this.form.controls.manualRate.valid;
     return `В валюте фонда: ${formatAmount(converted, this.currencyCode())} ${this.currencyCode()} (${manual ? 'по вашему курсу' : 'по текущему курсу, может измениться вместе с ним'})`;
+  }
+
+  /** Too long is shown at once (no silent cut, issue #130). */
+  descriptionError(): string | null {
+    const error = this.form.controls.description.errors?.['descriptionLength'] as { actual: number } | undefined;
+    return error ? `Не длиннее ${OPERATION_DESCRIPTION_MAX_LENGTH} символов — сейчас ${error.actual}` : null;
+  }
+
+  /** The description field got focus: from now on the suggestions of the expense type are kept up to date. */
+  onDescriptionFocused(): void {
+    this.descriptionEngaged = true;
+    this.suggestionRequests.next();
   }
 
   dateError(): string | null {

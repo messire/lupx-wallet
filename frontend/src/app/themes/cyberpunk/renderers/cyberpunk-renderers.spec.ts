@@ -133,6 +133,9 @@ describe('CyberpunkFundsListComponent (funds.list)', () => {
   const fund: FundCardViewModel = {
     id: 'f-1',
     name: 'Отпуск',
+    kind: 'Goal',
+    kindLabel: 'Накопление',
+    overdue: false,
     active: true,
     reached: false,
     creditorName: null,
@@ -191,6 +194,7 @@ describe('CyberpunkOperationsJournalComponent (operations.journal)', () => {
     typeLabel: 'Продукты',
     typeTone: 'neutral',
     note: null,
+    description: null,
     walletText: 'Основная карта',
     amountText: '−64.20 USD',
     amountDirection: 'expense',

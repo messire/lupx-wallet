@@ -43,6 +43,14 @@ public sealed class Operation : AggregateRoot<OperationId>
     public CurrencyId CurrencyId { get; private set; }
 
     public DateOnly OperationDate { get; private set; }
+
+    /// <summary>
+    /// Optional description of an income or an expense (issue #130): trimmed, null when empty, at most
+    /// <see cref="OperationDescription.MaxLength"/> characters; always null for any other kind (CHECK
+    /// ck_transactions_description_kind). It never changes the category, the amounts or any calculation.
+    /// </summary>
+    public string? Description { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -121,12 +129,15 @@ public sealed class Operation : AggregateRoot<OperationId>
     // ---- Factories ----
 
     /// <summary>UC-11: an income on account C of the operation currency.</summary>
+    /// <param name="description">Optional description (issue #130), normalized by <see cref="OperationDescription.Normalize"/>.</param>
     public static Operation CreateIncome(
-        OperationId id, WalletId walletId, AccountId accountId, OperationTypeId operationTypeId, Money amount, DateOnly operationDate)
+        OperationId id, WalletId walletId, AccountId accountId, OperationTypeId operationTypeId, Money amount, DateOnly operationDate,
+        string? description = null)
     {
         EnsurePositive(amount.Amount);
+        var normalized = OperationDescription.Normalize(description);
         return New(id, OperationKind.Income, operationTypeId, amount, operationDate, statedBalance: null,
-            [new PostingSpec(PostingRole.Main, walletId, accountId, amount.CurrencyId, amount.Amount)]);
+            [new PostingSpec(PostingRole.Main, walletId, accountId, amount.CurrencyId, amount.Amount)], normalized);
     }
 
     /// <summary>
@@ -135,11 +146,12 @@ public sealed class Operation : AggregateRoot<OperationId>
     /// </summary>
     public static Operation CreateExpense(
         OperationId id, WalletId walletId, AccountId accountId, OperationTypeId operationTypeId, Money amount, DateOnly operationDate,
-        IReadOnlyList<SpillPartSpec> spillParts)
+        IReadOnlyList<SpillPartSpec> spillParts, string? description = null)
     {
         EnsurePositive(amount.Amount);
+        var normalized = OperationDescription.Normalize(description);
         return New(id, OperationKind.Expense, operationTypeId, amount, operationDate, statedBalance: null,
-            ExpensePostings(walletId, accountId, amount, spillParts));
+            ExpensePostings(walletId, accountId, amount, spillParts), normalized);
     }
 
     /// <summary>UC-24: a manual change of the balance by a signed amount (any sign).</summary>
@@ -282,6 +294,11 @@ public sealed class Operation : AggregateRoot<OperationId>
     /// <paramref name="kind"/>). The caller reverses the previous postings and applies the new ones around this call.
     /// </summary>
     /// <param name="spillParts">The spill of an expense; null keeps the current spill (validated against the new values).</param>
+    /// <param name="description">
+    /// Issue #130: <see cref="DescriptionChange.Keep"/> leaves the current description (the request had no field);
+    /// otherwise the given value (null — cleared) is normalized. The resulting description must be null unless the new
+    /// kind is an income or an expense.
+    /// </param>
     public void UpdateRegular(
         OperationKind kind,
         WalletId walletId,
@@ -289,10 +306,17 @@ public sealed class Operation : AggregateRoot<OperationId>
         OperationTypeId operationTypeId,
         Money amount,
         DateOnly operationDate,
-        IReadOnlyList<SpillPartSpec>? spillParts)
+        IReadOnlyList<SpillPartSpec>? spillParts,
+        DescriptionChange? description = null)
     {
         EnsureEditable();
         ValidateRegularInput(kind, amount.Amount, kind == OperationKind.DeltaAdjustment ? Domain.AdjustmentMode.Delta : null);
+        var newDescription = description is { IsSet: true } change ? OperationDescription.Normalize(change.Value) : Description;
+        if (newDescription is not null && !OperationDescription.IsAllowedFor(kind))
+        {
+            throw new OperationDescriptionNotAllowedException();
+        }
+
         if (kind != OperationKind.Expense && spillParts is { Count: > 0 })
         {
             throw new InvalidSpillPartsException("Части списания с других счетов бывают только у расхода.");
@@ -317,6 +341,7 @@ public sealed class Operation : AggregateRoot<OperationId>
         CurrencyId = amount.CurrencyId;
         _amount = amount.Amount;
         OperationDate = operationDate;
+        Description = newDescription;
         UpdatedAt = DateTimeOffset.UtcNow;
         ReplacePostings(postings);
 
@@ -446,7 +471,7 @@ public sealed class Operation : AggregateRoot<OperationId>
 
     private static Operation New(
         OperationId id, OperationKind kind, OperationTypeId? operationTypeId, Money amount, DateOnly operationDate,
-        decimal? statedBalance, IReadOnlyList<PostingSpec> postings)
+        decimal? statedBalance, IReadOnlyList<PostingSpec> postings, string? description = null)
     {
         var now = DateTimeOffset.UtcNow;
         var operation = new Operation
@@ -458,6 +483,7 @@ public sealed class Operation : AggregateRoot<OperationId>
             _amount = amount.Amount,
             _statedBalanceAmount = statedBalance,
             OperationDate = operationDate,
+            Description = description,
             CreatedAt = now,
             UpdatedAt = now,
         };

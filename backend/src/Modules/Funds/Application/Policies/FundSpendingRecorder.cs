@@ -74,7 +74,8 @@ public sealed class FundSpendingRecorder(
         decimal amount,
         DateOnly spendingDate,
         IReadOnlyList<OperationPartInput>? parts,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        string? description = null) =>
         operationRecorder.RecordAsync(
-            new OperationRecordRequest(walletId, operationTypeId, currencyId, amount, spendingDate, parts), cancellationToken);
+            new OperationRecordRequest(walletId, operationTypeId, currencyId, amount, spendingDate, parts, description), cancellationToken);
 }

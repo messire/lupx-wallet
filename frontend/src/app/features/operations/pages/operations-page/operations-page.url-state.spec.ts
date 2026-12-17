@@ -156,10 +156,40 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(navigate).toHaveBeenLastCalledWith(
       [],
       expect.objectContaining({
-        queryParams: { walletId: 'wallet-1', operationTypeId: null, includeTypeDescendants: null, dateFrom: null, dateTo: null },
+        queryParams: { walletId: 'wallet-1', operationTypeId: null, includeTypeDescendants: null, dateFrom: null, dateTo: null, search: null },
         replaceUrl: true,
       }),
     );
+  });
+
+  // Issue #130: the description search is a filter like the others — URL, request, «Загрузить ещё», counter.
+  it('searches by description: ?search= is applied, sent trimmed, kept for the next page and written to the URL', () => {
+    setup({ search: 'guinness', walletId: 'wallet-1' });
+    const { fixture, navigate, listParams } = create();
+    const component = fixture.componentInstance;
+    expect(listParams.get('search')).toBe('guinness');
+    expect(listParams.get('walletId')).toBe('wallet-1');
+    component.nextCursor.set('cursor-2');
+    expect(component.filterForm.controls.search.value).toBe('guinness');
+    expect(component.activeFilterCount()).toBe(2);
+
+    component.loadMore();
+    const more = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.params.get('cursor') === 'cursor-2');
+    expect(more.request.params.get('search')).toBe('guinness');
+    more.flush({ data: [], ...emptyPage });
+
+    component.filterForm.controls.search.setValue('  Draught ');
+    component.applyFilters();
+    const applied = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+    expect(applied.request.params.get('search')).toBe('Draught');
+    applied.flush({ data: [], ...emptyPage });
+    expect(navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: expect.objectContaining({ search: 'Draught' }) }));
+
+    component.filterForm.controls.search.setValue('   ');
+    component.applyFilters();
+    const blank = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`);
+    expect(blank.request.params.has('search')).toBe(false);
+    blank.flush({ data: [], ...emptyPage });
   });
 
   it('re-applies the filters when the URL changes on the same page (sidebar link without parameters)', () => {
@@ -173,7 +203,7 @@ describe('OperationsComponent — URL state and prefill', () => {
     expect(reload.request.params.get('walletId')).toBeNull();
     expect(reload.request.params.get('dateFrom')).toBeNull();
     reload.flush({ data: [], ...emptyPage });
-    expect(component.filterForm.getRawValue()).toEqual({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '' });
+    expect(component.filterForm.getRawValue()).toEqual({ walletId: '', operationTypeId: '', includeTypeDescendants: false, dateFrom: '', dateTo: '', search: '' });
     expect(component.activeFilterCount()).toBe(0);
   });
 

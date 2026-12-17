@@ -25,13 +25,15 @@ public interface IOperationRecorder
 /// removed.
 /// </param>
 /// <param name="Parts">Explicit spill parts (expense only); null — the server computes them.</param>
+/// <param name="Description">Issue #130 (critic N8): the optional description of the income/expense, validated as in POST /operations.</param>
 public sealed record OperationRecordRequest(
     WalletId WalletId,
     OperationTypeId OperationTypeId,
     CurrencyId CurrencyId,
     decimal Amount,
     DateOnly OperationDate,
-    IReadOnlyList<OperationPartInput>? Parts);
+    IReadOnlyList<OperationPartInput>? Parts,
+    string? Description = null);
 
 /// <summary>An explicit spill part from another account (ADR-0012 М7): Amount in the account currency, CoveredAmount in the operation currency, both &gt; 0.</summary>
 public sealed record OperationPartInput(AccountId AccountId, decimal Amount, decimal CoveredAmount);

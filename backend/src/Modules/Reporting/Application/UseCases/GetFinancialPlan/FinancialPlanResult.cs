@@ -441,6 +441,12 @@ public enum PlanPlannedReserveStatus
 
     /// <summary>R3: a Surplus occurrence with nothing free after the obligations and the necessary budgets (amount 0).</summary>
     NoSurplus,
+
+    /// <summary>
+    /// #126/#127: a contribution from a budget item of the saved plan (debt repayment, goal saving) — a monthly estimate without an
+    /// account or a date of its own (dated the first day of the month, asOf in the current month): it lowers free, never cash.
+    /// </summary>
+    Estimated,
 }
 
 /// <summary>
@@ -486,7 +492,99 @@ public sealed record PlanPlannedReserve(
     public decimal? CoveredInAccountCurrency { get; init; }
 
     public decimal? ShortfallInAccountCurrency { get; init; }
+
+    /// <summary>#126/#127: the budget item of the saved plan this estimate comes from; null — a schedule occurrence of the fund.</summary>
+    public Guid? BudgetEntryId { get; init; }
 }
+
+/// <summary>#126: what happened to one fund of a budget item in a month.</summary>
+public enum PlanFundBudgetAllocationStatus
+{
+    /// <summary>Got a part; something is still left to provide.</summary>
+    Allocated,
+
+    /// <summary>Got exactly what was left to provide: covered (not returned yet — the return is a separate fact).</summary>
+    Covered,
+
+    /// <summary>Nothing was left to provide before this month: covered by reserves, not returned yet.</summary>
+    AlreadyCovered,
+
+    /// <summary>Fully returned (spent ≥ target).</summary>
+    Repaid,
+
+    /// <summary>The budget was used up by the debts before it.</summary>
+    NotReached,
+
+    /// <summary>No rate between the budget and the fund currency: this and the following debts get an unknown part, never 0.</summary>
+    RateMissing,
+}
+
+/// <summary>#126: the part of a budget item a fund got in a month (budget and fund currency) and what is left to provide after it.</summary>
+public sealed record PlanFundBudgetAllocation(
+    FundId FundId,
+    string Name,
+    int Priority,
+    CurrencyId FundCurrencyId,
+    decimal? Amount,
+    decimal? AmountInFundCurrency,
+    decimal? LeftToProvide,
+    PlanFundBudgetAllocationStatus Status);
+
+/// <summary>
+/// #126/#127: a budget item of a month: planned (its amount, budget currency), the actual contributions of the month, what was
+/// distributed (the planned for a future month; the planned minus the actual in the current one; nothing in a closed month), the
+/// allocations in queue order and the unallocated rest (free, never a saving or an expense; null — unknown, a rate is missing).
+/// Status: Ok, Closed, Skipped (amount 0), NoTargets (no debt / the goal is unavailable), RateMissing.
+/// </summary>
+public sealed record PlanFundBudgetResult(
+    Guid PlanId,
+    DateOnly Month,
+    PlanFundBudgetKind Kind,
+    Guid EntryId,
+    FundId? GoalFundId,
+    CurrencyId CurrencyId,
+    decimal Planned,
+    decimal? Actual,
+    bool ActualIncomplete,
+    decimal? Distributed,
+    decimal? Unallocated,
+    string Status,
+    IReadOnlyList<PlanFundBudgetAllocation> Allocations,
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>Planned in the calculation (plan) currency by Latest; null — no rate.</summary>
+    public decimal? PlannedConverted { get; init; }
+
+    /// <summary>Actual in the calculation currency; null — no rate (or a contribution without one).</summary>
+    public decimal? ActualConverted { get; init; }
+
+    /// <summary>Actual + what is still distributed to the funds (not the unallocated rest), calculation currency; null — unknown.</summary>
+    public decimal? ForecastConverted { get; init; }
+
+    /// <summary>The distributed parts (allocations) in the calculation currency; null — unknown.</summary>
+    public decimal? AllocatedConverted { get; init; }
+}
+
+/// <summary>
+/// #126: the forecast of one queued debt over the projection: what is left to provide now (fund currency), the month the planned
+/// contributions cover it (null — not within the horizon: <see cref="BeyondHorizon"/>, or unknown: <see cref="RateMissing"/>), the
+/// return date (a limit) and the risk of being late. No return date is forecast: there is no payment schedule of a debt.
+/// Status: Repaid, Covered (reserved in full, not returned), Forecast, BeyondHorizon, RateMissing.
+/// </summary>
+public sealed record PlanDebtForecast(
+    FundId FundId,
+    string Name,
+    int Priority,
+    CurrencyId CurrencyId,
+    decimal Remaining,
+    decimal? LeftToProvide,
+    DateOnly? CoveredMonth,
+    bool BeyondHorizon,
+    bool RateMissing,
+    DateOnly? TargetDate,
+    bool Overdue,
+    bool OverdueRisk,
+    string Status);
 
 /// <summary>Reserves block (FinancialPlanReserves).</summary>
 public sealed record PlanReserves(
@@ -548,6 +646,15 @@ public sealed record FinancialPlanResult(
     /// type (the saved plan expansion and matrix). Not part of the API.
     /// </summary>
     public IReadOnlyDictionary<LoanId, OperationTypeId> LoanExpenseTypes { get; init; } = new Dictionary<LoanId, OperationTypeId>();
+
+    /// <summary>#126/#127: the budget items of the applied saved plans by month (debt repayment, goal saving).</summary>
+    public IReadOnlyList<PlanFundBudgetResult> FundBudgets { get; init; } = [];
+
+    /// <summary>#126: the queued debts with their coverage forecast (only when a debt repayment item applies in the projection).</summary>
+    public IReadOnlyList<PlanDebtForecast> DebtQueue { get; init; } = [];
+
+    /// <summary>#126: the actual spendings that are debt returns (by the fund type when recorded, critic C2). Not part of the API.</summary>
+    public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
 }
 
 /// <summary>State of an assignment of a month in the projection (R4).</summary>

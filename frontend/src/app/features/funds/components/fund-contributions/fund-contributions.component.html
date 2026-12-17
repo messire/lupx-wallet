@@ -43,7 +43,11 @@
                   <td class="amount-col money" data-label="Нужно">{{ money(item.required) }}</td>
                   <td class="amount-col money" data-label="Покрыто" [class.tone-negative]="isShort(item)">{{ money(item.covered) }}</td>
                   <td data-label="Статус">
-                    {{ coverageLabels[item.coverage] }}
+                    @if (budgetMonth(item); as superseded) {
+                      <span data-testid="contribution-superseded">{{ budgetMonthLabel(superseded) }}</span>
+                    } @else {
+                      {{ coverageLabels[item.coverage] }}
+                    }
                     @if (item.occurrenceStatus !== 'Planned') {
                       <span class="metadata">· {{ statusLabels[item.occurrenceStatus] }}</span>
                     }
@@ -133,6 +137,7 @@
 }
 
 <app-dialog
+  closeLabel="Закрыть окно"
   [open]="executeState() !== null"
   [titleText]="executeState()?.mode === 'reconcile' ? 'Сверить взнос' : 'Исполнить взнос'"
   size="sm"

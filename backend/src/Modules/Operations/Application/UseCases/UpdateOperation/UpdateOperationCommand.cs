@@ -12,6 +12,8 @@ namespace LupexWallet.Operations.Application;
 /// creating on the new one.</summary>
 /// <param name="CurrencyId">New operation currency; null — the current one.</param>
 /// <param name="Parts">Explicit spill parts; null — recomputed when the amount, date, wallet, currency or kind changes, kept otherwise.</param>
+/// <param name="Description">Issue #130: <see cref="DescriptionChange.Keep"/> (default) — the field was absent, unchanged;
+/// set — replaced, null or blank clears it.</param>
 public sealed record UpdateOperationCommand(
     Guid Id,
     Guid WalletId,
@@ -21,7 +23,8 @@ public sealed record UpdateOperationCommand(
     AdjustmentMode? AdjustmentMode,
     OperationsDomainException? AdjustmentModeError = null,
     Guid? CurrencyId = null,
-    IReadOnlyList<OperationPartInput>? Parts = null) : IRequest<OperationDto>, ICommand<OperationDto>;
+    IReadOnlyList<OperationPartInput>? Parts = null,
+    DescriptionChange Description = default) : IRequest<OperationDto>, ICommand<OperationDto>;
 
 public sealed class UpdateOperationCommandHandler(
     IOperationRepository repository,
@@ -60,6 +63,16 @@ public sealed class UpdateOperationCommandHandler(
 
         Operation.ValidateRegularInput(kind, request.Amount, request.AdjustmentMode);
         OperationSpillRules.EnsurePartsAllowed(kind, request.Parts);
+        if (request.Description.IsSet)
+        {
+            // Fail on a malformed or misplaced description before an account is created or unarchived.
+            OperationDescription.NormalizeFor(kind, request.Description.Value);
+        }
+        else if (operation.Description is not null && !OperationDescription.IsAllowedFor(kind))
+        {
+            // The kept description cannot move to a delta adjustment: the client clears it explicitly.
+            throw new OperationDescriptionNotAllowedException();
+        }
 
         // The operation stays on its account (even an archived one), or lands on the account of the new wallet/currency.
         AccountBalanceInfo account;
@@ -102,7 +115,8 @@ public sealed class UpdateOperationCommandHandler(
         // The previous postings are reversed on their accounts and the new ones applied: one net delta per account.
         var changes = new AccountBalanceChanges().Add(operation, -1);
         operation.UpdateRegular(
-            kind, newWalletId, account.Id, operationTypeId, new Money(request.Amount, currencyId), request.OperationDate, parts);
+            kind, newWalletId, account.Id, operationTypeId, new Money(request.Amount, currencyId), request.OperationDate, parts,
+            request.Description);
         changes.Add(operation, 1);
 
         await changes.ApplyAsync(walletBalanceGateway, correctionsReconciler, [operation], cancellationToken);

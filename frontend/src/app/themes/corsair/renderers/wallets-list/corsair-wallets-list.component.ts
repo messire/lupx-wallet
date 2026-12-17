@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletsListIntent, WalletsListViewModel } from '../../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { CsChestComponent } from '../../ui/chest.component';
 import { CsIconComponent } from '../../ui/cs-icon.component';
 import { latestChange } from '../../ui/motion-marks';
@@ -15,7 +16,7 @@ import { latestChange } from '../../ui/motion-marks';
 @Component({
   selector: 'crs-wallets-list',
   standalone: true,
-  imports: [RouterLink, CsChestComponent, CsIconComponent],
+  imports: [WalletCardGestureDirective, RouterLink, CsChestComponent, CsIconComponent],
   templateUrl: './corsair-wallets-list.component.html',
   styleUrl: './corsair-wallets-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,8 +28,4 @@ export class CorsairWalletsListComponent {
   private readonly change = latestChange(['transfer', 'income', 'expense', 'adjustment']);
   /** Wallets touched by the latest confirmed write (highlight only). */
   readonly touched = computed(() => new Set(this.change()?.walletIds ?? []));
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
-  }
 }

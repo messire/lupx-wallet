@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import { CursorPageOptions, toCursorParams } from '../../shared/pagination/cursor-page';
 import {
   CreateOperationRequest,
+  DescriptionSuggestions,
   ExpenseSplitProposal,
   ExpenseSplitRequest,
   Operation,
@@ -27,6 +28,8 @@ export interface OperationListFilters extends CursorPageOptions {
   includeTypeDescendants?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  /** Issue #130: a case-insensitive substring of the description (the server applies it before pagination). */
+  search?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -56,9 +59,26 @@ export class OperationsApiService {
     if (filters.dateTo) {
       params = params.set('dateTo', filters.dateTo);
     }
+    if (filters.search?.trim()) {
+      params = params.set('search', filters.search.trim());
+    }
     params = toCursorParams(filters, params);
 
     return this.http.get<OperationPage>(`${environment.apiBaseUrl}/operations`, { params });
+  }
+
+  /**
+   * GET /operations/description-suggestions (issue #130): descriptions already used in operations of the type, those
+   * containing `query` (case-insensitive), distinct, the ones starting with it first, then the most recent.
+   */
+  descriptionSuggestions(operationTypeId: string, query: string, limit = 8): Observable<string[]> {
+    let params = new HttpParams().set('operationTypeId', operationTypeId).set('limit', limit);
+    if (query.trim()) {
+      params = params.set('query', query.trim());
+    }
+    return this.http
+      .get<DescriptionSuggestions>(`${environment.apiBaseUrl}/operations/description-suggestions`, { params })
+      .pipe(map((response) => response.data));
   }
 
   create(request: CreateOperationRequest): Observable<Operation> {

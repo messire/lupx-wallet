@@ -54,6 +54,8 @@ export const SAVED_PLAN_ENTRY_KIND_LABELS: Record<SavedPlanEntryKind, string> = 
   Fund: 'Фонд',
   BudgetCategory: 'Категория бюджета',
   Everyday: 'Повседневное назначение',
+  DebtRepayment: 'Погашение долгов',
+  GoalSaving: 'Накопление на цель',
 };
 
 export const SAVED_PLAN_DETAIL_LABELS: Record<SavedPlanMatrixDetailType, string> = {
@@ -108,8 +110,61 @@ export function templateWrite(template: readonly SavedPlanEntry[]): SavedPlanEnt
   return template.map((entry) =>
     entry.kind === 'Everyday'
       ? { kind: entry.kind, sourceId: entry.sourceId, name: entry.name, amount: entry.amount, operationTypeIds: [...entry.operationTypeIds] }
-      : { kind: entry.kind, sourceId: entry.sourceId },
+      : isFundBudgetKind(entry.kind)
+        ? fundBudgetWrite(entry.kind, entry.sourceId, entry.amount ?? '0', entry.currencyId ?? '')
+        : { kind: entry.kind, sourceId: entry.sourceId },
   );
+}
+
+/** #126/#127: a plan item with its own amount and currency (DebtRepayment / GoalSaving). */
+export function isFundBudgetKind(kind: SavedPlanEntryKind): kind is 'DebtRepayment' | 'GoalSaving' {
+  return kind === 'DebtRepayment' || kind === 'GoalSaving';
+}
+
+/** #126/#127: the write model of a budget item (only kind, key, amount and currency — no name or types). */
+export function fundBudgetWrite(
+  kind: 'DebtRepayment' | 'GoalSaving',
+  sourceId: string | null,
+  amount: string,
+  currencyId: string,
+): SavedPlanEntryWrite {
+  return sourceId === null
+    ? { kind, amount: amount.trim(), currencyId }
+    : { kind, sourceId, amount: amount.trim(), currencyId };
+}
+
+/**
+ * #126/#127: the template with a budget item added or changed: a debt repayment is one a month (the existing one keeps its key
+ * and gets the new amount and currency), a goal saving is keyed by its fund.
+ */
+export function withFundBudget(
+  template: readonly SavedPlanEntry[],
+  item: { kind: 'DebtRepayment' | 'GoalSaving'; sourceId: string | null; amount: string; currencyId: string },
+): SavedPlanEntryWrite[] {
+  const entries = templateWrite(template);
+  const index = entries.findIndex((entry) =>
+    item.kind === 'DebtRepayment' ? entry.kind === 'DebtRepayment' : entry.kind === 'GoalSaving' && entry.sourceId === item.sourceId,
+  );
+  const sourceId = index >= 0 ? (entries[index].sourceId ?? item.sourceId) : item.sourceId;
+  const write = fundBudgetWrite(item.kind, sourceId, item.amount, item.currencyId);
+  return index >= 0 ? entries.map((entry, i) => (i === index ? write : entry)) : [...entries, write];
+}
+
+/**
+ * #126/#127: the month with its own amount of a budget item (0 — the month is skipped). The key of the template item is kept,
+ * so the month replaces it instead of adding a second one.
+ */
+export function withMonthFundBudget(
+  plan: Pick<SavedPlan, 'overrides'>,
+  month: string,
+  item: { kind: 'DebtRepayment' | 'GoalSaving'; sourceId: string | null; amount: string; currencyId: string },
+): SavedPlanEntryWrite[] {
+  const own = monthOverrideWrite(plan, month);
+  const rest =
+    item.kind === 'DebtRepayment'
+      ? own.filter((entry) => entry.kind !== 'DebtRepayment')
+      : withoutKey(own, item.kind, item.sourceId ?? '');
+  return [...rest, fundBudgetWrite(item.kind, item.sourceId, item.amount, item.currencyId)];
 }
 
 /** The template with a new everyday assignment (no sourceId — the server gives it a key). */
@@ -159,7 +214,9 @@ export function entryWrite(entry: SavedPlanEntry): SavedPlanEntryWrite {
   }
   return entry.kind === 'Everyday'
     ? { kind: entry.kind, sourceId: entry.sourceId, name: entry.name, amount: entry.amount, operationTypeIds: [...entry.operationTypeIds] }
-    : { kind: entry.kind, sourceId: entry.sourceId };
+    : isFundBudgetKind(entry.kind)
+      ? fundBudgetWrite(entry.kind, entry.sourceId, entry.amount ?? '0', entry.currencyId ?? '')
+      : { kind: entry.kind, sourceId: entry.sourceId };
 }
 
 /** The template with a link to an existing source (no duplicate: the server rejects a source given twice). */
@@ -238,6 +295,8 @@ export interface SavedPlanSourceOption {
   /** Why it cannot be linked (finished, cancelled, closed, archived) — still shown; null — linkable. */
   unavailable?: string | null;
   createdAt?: string | null;
+  /** #127: the type of a fund (a goal saving takes only an active Goal). */
+  fundKind?: 'Unclassified' | 'Goal' | 'Debt';
 }
 
 export type SavedPlanLinkKind = 'PlannedTransaction' | 'Loan' | 'Fund' | 'BudgetCategory';
@@ -262,7 +321,10 @@ export function entryName(
   if (entry.kind === 'Everyday') {
     return entry.name ?? '';
   }
-  const found = sources[entry.kind].find((option) => option.id === entry.sourceId)?.name;
+  if (entry.kind === 'DebtRepayment') {
+    return SAVED_PLAN_ENTRY_KIND_LABELS.DebtRepayment;
+  }
+  const found = sources[entry.kind === 'GoalSaving' ? 'Fund' : entry.kind].find((option) => option.id === entry.sourceId)?.name;
   if (found !== undefined) {
     return found;
   }

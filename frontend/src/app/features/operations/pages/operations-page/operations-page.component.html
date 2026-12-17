@@ -75,6 +75,10 @@
         </div>
       }
 
+      <app-field label="Описание" class="filters__field">
+        <input appFieldControl type="search" formControlName="search" placeholder="Поиск" autocomplete="off" />
+      </app-field>
+
       <app-field label="С даты" class="filters__field">
         <app-date-input formControlName="dateFrom" />
       </app-field>

@@ -91,6 +91,9 @@ function dateParts(iso: string): { dayMonth: string; year: string } {
                           <span class="rn-chip rn-chip--shu" [attr.title]="deleted.title">Удалена</span>
                         }
                       </span>
+                      @if (row.description; as description) {
+                        <span class="row-description" [attr.title]="description">{{ description }}</span>
+                      }
                       @if (row.note; as note) {
                         <span class="row-note">{{ note }}</span>
                       }
@@ -218,6 +221,19 @@ function dateParts(iso: string): { dayMonth: string; year: string } {
       border-radius: 1px;
       background: var(--rn-usu);
     }
+    /* Issue #130: the description — a second line under the category, at most two lines (full text in title). */
+    .row-description {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      margin-top: 2px;
+      max-width: 42ch;
+      color: var(--rn-ink-2);
+      font-size: 12px;
+    }
+
     .row-note {
       display: block;
       margin-top: 2px;

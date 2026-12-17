@@ -198,6 +198,9 @@ const walletsList: WalletsListViewModel = {
 const fund: FundCardViewModel = {
   id: 'f-1',
   name: 'Отпуск',
+  kind: 'Goal',
+  kindLabel: 'Накопление',
+  overdue: false,
   active: true,
   reached: false,
   creditorName: null,
@@ -219,7 +222,8 @@ const fundsList: FundsListViewModel = {
   funds: [
     fund,
     { ...fund, id: 'f-2', name: 'Ремонт', reached: true, progress: 100, percentText: '100', canReserve: false, deficitText: null, ratesNote: { text: 'Нет курса EUR', missing: true } },
-    { ...fund, id: 'f-3', name: 'Кредит', active: false, creditorName: 'Банк', canSpend: false, canReserve: false, loanPayment: { path: '/obligations/loans', query: { loanId: 'l-1' } } },
+    { ...fund, id: 'f-3', name: 'Кредит', kind: 'Unclassified', kindLabel: 'Тип не выбран', active: false, creditorName: 'Банк', canSpend: false, canReserve: false, loanPayment: { path: '/obligations/loans', query: { loanId: 'l-1' } } },
+    { ...fund, id: 'f-4', name: 'Долг Ивану', kind: 'Debt', kindLabel: 'Долг', overdue: true, creditorName: 'Иван' },
   ],
 };
 
@@ -232,6 +236,7 @@ const operationRow: OperationJournalRowViewModel = {
   typeLabel: 'Продукты',
   typeTone: 'neutral',
   note: 'Изменение на сумму',
+  description: 'Guinness Draught',
   walletText: 'Основная карта',
   amountText: '−64.20 USD',
   amountDirection: 'expense',
@@ -252,9 +257,9 @@ const journal: OperationsJournalViewModel = {
   errorMessage: null,
   rows: [
     operationRow,
-    { ...operationRow, key: 'o-2', operationId: 'o-2', deleted: { title: 'Удалена 30.11' }, canEdit: false, canDelete: false, canRestore: true, actionsLabel: 'Действия с операцией: удалена' },
-    { ...operationRow, key: 'c-1', operationId: 'c-1', kind: 'correction', system: { title: 'Системная корректировка' }, actionsLabel: null, canEdit: false, canDelete: false },
-    { ...operationRow, key: 't-1', operationId: 't-1', kind: 'transfer', actionsLabel: null, canEdit: false, canDelete: false, amountDirection: 'neutral', transferLink: { path: '/operations/transfers', query: { transferId: 't-1' } } },
+    { ...operationRow, key: 'o-2', operationId: 'o-2', description: null, deleted: { title: 'Удалена 30.11' }, canEdit: false, canDelete: false, canRestore: true, actionsLabel: 'Действия с операцией: удалена' },
+    { ...operationRow, key: 'c-1', operationId: 'c-1', description: null, kind: 'correction', system: { title: 'Системная корректировка' }, actionsLabel: null, canEdit: false, canDelete: false },
+    { ...operationRow, key: 't-1', operationId: 't-1', description: null, kind: 'transfer', actionsLabel: null, canEdit: false, canDelete: false, amountDirection: 'neutral', transferLink: { path: '/operations/transfers', query: { transferId: 't-1' } } },
   ],
   hasMore: true,
   loadingMore: false,

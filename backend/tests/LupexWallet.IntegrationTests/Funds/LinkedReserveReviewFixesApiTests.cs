@@ -77,7 +77,7 @@ public sealed class LinkedReserveReviewFixesApiTests(ApiTestFixture fixture) : I
         var wallet = await Client.CreateWalletAsync(1000m, name: "Основной");
         var creditor = await Client.CreateCreditorAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m);
-        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 1000m, name: "На кредит", linkedLoanId: loan.Id);
+        var fund = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 1000m, loan.Id);
         var typeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж");
         await Client.ReserveFundAsync(fund.Id, wallet.Id, 300m);
 

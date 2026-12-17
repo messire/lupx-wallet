@@ -8,6 +8,7 @@ namespace LupexWallet.Operations.Application;
 /// <param name="AccountId">Account of the primary posting: account C, or the source account of a transfer.</param>
 /// <param name="Amount">The amount of the user action, in <paramref name="CurrencyId"/> (see <see cref="Operation.Amount"/>).</param>
 /// <param name="Postings">All postings in their order, the primary one first.</param>
+/// <param name="Description">Issue #130: the description of an income or an expense; null otherwise.</param>
 /// <param name="FeeMode">Transfer fee (issue #120): mode, entered value and F in <paramref name="CurrencyId"/>; null otherwise.</param>
 public sealed record OperationDto(
     Guid Id,
@@ -27,7 +28,8 @@ public sealed record OperationDto(
     DateTimeOffset? DeletedAt,
     TransferFeeMode? FeeMode,
     decimal? FeeValue,
-    decimal? FeeAmount)
+    decimal? FeeAmount,
+    string? Description = null)
 {
     public bool IsCorrection => Kind == OperationKind.StatedBalanceCorrection;
 
@@ -58,7 +60,8 @@ public sealed record OperationDto(
         operation.DeletedAt,
         operation.FeeMode,
         operation.FeeValue,
-        operation.FeeAmount);
+        operation.FeeAmount,
+        operation.Description);
 }
 
 /// <param name="Amount">Signed, in the account currency <paramref name="CurrencyId"/>.</param>

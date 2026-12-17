@@ -91,6 +91,9 @@ import { RPG_JOURNAL_STYLES, journalDate } from './rpg-journal.styles';
                     </td>
                     <td class="type-col main-col">
                       <b>{{ row.typeLabel }}</b>
+                      @if (row.description; as description) {
+                        <span class="row-description" [attr.title]="description">{{ description }}</span>
+                      }
                       @if (row.note; as note) {
                         <span class="row-note">{{ note }}</span>
                       }

@@ -1,4 +1,17 @@
 <form class="entity-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <app-field
+    label="Тип"
+    [required]="!isEdit() || fund()?.kind !== 'Unclassified'"
+    [error]="kindError()"
+    [hint]="isLegacyLoanFund() ? 'Связан с кредитом — только накопление' : null"
+  >
+    <app-radio-group formControlName="kind" ariaLabel="Тип фонда" data-testid="fund-kind">
+      @for (option of kinds(); track option.value) {
+        <app-radio-option [value]="option.value" [label]="option.label" />
+      }
+    </app-radio-group>
+  </app-field>
+
   <app-field label="Название" [required]="true" [error]="nameError()">
     <input appFieldControl type="text" formControlName="name" maxlength="200" placeholder="Например, «Отпуск» или «Долг Ивану»" />
   </app-field>
@@ -17,7 +30,7 @@
     </app-select>
   </app-field>
 
-  <app-field label="Целевая сумма" [required]="true" [error]="targetError()">
+  <app-field [label]="kind() === 'Debt' ? 'Сумма долга' : 'Целевая сумма'" [required]="true" [error]="targetError()">
     <div class="input-suffix">
       <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="targetAmount" />
       @if (currencyCode(); as code) {
@@ -26,24 +39,13 @@
     </div>
   </app-field>
 
-  <app-field label="Кредитор" hint="Необязательно" [error]="creditorError()">
-    <input appFieldControl type="text" formControlName="creditorName" maxlength="200" placeholder="Например, «Иван»" />
-  </app-field>
+  @if (showCreditor()) {
+    <app-field label="Кредитор" hint="Необязательно" [error]="creditorError()">
+      <input appFieldControl type="text" formControlName="creditorName" maxlength="200" placeholder="Например, «Иван»" />
+    </app-field>
+  }
 
-  <app-field label="Дата начала" hint="Необязательно" [error]="startDateError()">
-    <app-date-input formControlName="startDate" />
-  </app-field>
-
-  <app-field label="На погашение кредита" hint="Необязательно">
-    <app-select formControlName="linkedLoanId" emptyText="Нет активных кредитов">
-      <app-select-option value="" label="— не связан —" />
-      @for (option of linkOptions(); track option.value) {
-        <app-select-option [value]="option.value" [label]="option.label" />
-      }
-    </app-select>
-  </app-field>
-
-  <app-field label="Срок" hint="Необязательно" [error]="targetDateError()">
+  <app-field [label]="kind() === 'Debt' ? 'Срок возврата' : 'Срок'" hint="Необязательно" [error]="targetDateError()">
     <app-date-input formControlName="targetDate" />
   </app-field>
 

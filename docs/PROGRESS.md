@@ -1,5 +1,220 @@
 # Прогресс проекта
 
+## Единый PR #125–#128, #130: проверка (2026-12-17)
+
+- Ветка `claude/project-thread-t72kzs` от `staging` 14d2be4 (после PR #129). Пять issues реализованы тремя исполнителями и сведены в одну ветку.
+- Независимая проверка: критик, раунд 1 (C1, C2, M1–M8, N1–N11) → исправления; критик, раунд 2 (R2-M1, R2-N1–N3) → исправления; судья — **APPROVED** по каждому issue и в целом.
+- Итоговые прогоны судьи на HEAD 447e79f: backend unit 1859/1859, integration 854/854, frontend `ng test` 195 файлов / 2669, `ng build` OK, `check:boundaries` OK.
+- **e2e (Playwright) исключены из объёма решением владельца 2026-12-16 23:43 UTC.** Спеки, написанные до этого решения (`wallet-drag-transfer`, `operation-description`, `fund-kinds-plan-items`), в ветке остаются; после правок критиков e2e не запускались.
+- Открыто: N5 — скрипт `backend/scripts/issue125-legacy-fund-links-inventory.sql` на копии production не запускался; N6 — `POST /funds` без `kind` создаёт «Тип не выбран», `startDate` старого клиента игнорируется; N10 — нет отдельного теста повтора создания статьи после сбоя (дубль запрещает домен). #128 — ручная проверка на staging перед релизом.
+
+## Issue #128 — drag-and-drop перевода между карточками кошельков (2026-12-16)
+
+Ветка `claude/project-thread-t72kzs` (от `staging` 14d2be4), единый PR с #125–#127 и #130. UC-16 «Способ запуска на странице „Кошельки“» дополнен описанием жеста во всех темах; новых API, форм и изменений финансовой модели нет.
+
+### Воспроизведение (до исправления, коммит 14d2be4)
+
+Живой стенд: API `:5102` (БД `e2e_dnd`, заглушка Frankfurter), `ng serve :4302`, Chromium через Playwright. Данные — три активных кошелька EUR/USD/RUB и архивный. Ввод — настоящие события браузера: мышь `page.mouse` (нажатие → движение шагами → отпускание), касание — CDP `Input.dispatchTouchEvent` в контексте `hasTouch` 390 px (долгое нажатие 700 мс → движение).
+
+| Тема | Мышь 1440 | Касание 390 |
+| --- | --- | --- |
+| indigo-glass (рендерер по умолчанию) | работает | работает |
+| cyberpunk, rpg, cyber-strategy, ronin, corsair, solarpunk, noir | **не работает**: подпись перетаскивания появляется, но цель не находится («A» без «→ B»), отпускание ничего не открывает | **не работает** так же |
+
+**Первопричина.** `WalletsComponent.walletIdAt` (`frontend/src/app/features/wallets/pages/wallets-page/wallets-page.component.ts`, строка 1397 в 14d2be4) искал карточку под указателем селектором `'.wallets-grid [data-wallet-id]'`. Класс `.wallets-grid` есть только у списка рендерера по умолчанию (Indigo Glass); списки семи тем — `.vaults`, `.inv`, `.ngrid`, `.tanzaku-row`, `.chests`, `.beds`, `.folders`. Селектор появился в v0.8.0 (ea35348), темы — в v0.12.0 (b0628b6, #57), и поиск цели не был переведён на контракт слота, хотя контракт `wallets.list` обещал поиск по одному `data-wallet-id`. Проверено на стенде: `document.elementFromPoint(B)` даёт ссылку карточки B, `closest('[data-wallet-id]')` = B, `closest('.wallets-grid [data-wallet-id]')` = `null` во всех семи темах. Поэтому `targetId` всегда `null`, а `onCardPointerUp` выходит без перевода. Обработчики жестов в рендерерах были (статически «всё на месте»), но цель не находилась.
+
+Найдено попутно (там же, до исправления): смена темы во время перетаскивания оставляла подпись «A → B» на экране — рендерер с захватом указателя заменяется, `pointerup` до карточки не доходит.
+
+**Проверенные и отклонённые гипотезы.** Нативное перетаскивание ссылки — во всех 8 рендерерах `dragstart` уже отменялся; `touch-action` (`pan-y` в трёх темах, `auto` в остальных) не мешает — жест начинается во всех темах; перекрывающих слоёв нет (точка попадает в ссылку нужной карточки); долгое нажатие и меню #65 жест не глотают (в Indigo Glass касание работает); слот темы пробрасывает действия (подпись появляется во всех темах).
+
+### Исправление
+
+- **Единый контракт жеста.** `WalletCardGestureDirective` (`features/wallets/view-models/wallet-card-gesture.directive.ts`, часть контракта слота — темам разрешено импортировать `view-models`): ставит на карточку `data-wallet-id` и маркер `data-wallet-card`, пересылает `pointerdown/move/up/cancel` → `pointer`, `touchmove` → `touch-move`, `contextmenu` → `context-menu`, отменяет `dragstart`, `lostpointercapture` самой карточки → `pointer cancel` (потерю неявного захвата ссылки при касании, которая всплывает при переносе захвата на карточку, — нет: иначе касание отменялось бы сразу при старте перетаскивания; найдено первым прогоном e2e). Восемь рендереров (по умолчанию и 7 тем) вместо семи одинаковых привязок и метода `pointer()` в каждом используют `[lwWalletCard]="wallet.id" (lwWalletCardIntent)="action.emit($event)"`.
+- **Поиск цели по контракту.** `walletIdAt` ищет `[data-wallet-card]` и принимает только карточку внутри страницы и не внутри диалога — без классов рендерера.
+- **Очистка состояния.** Смена темы (эффект на `ThemeService.theme`), потеря окном фокуса (`window:blur`), `pointercancel`/`pointerup`, дошедшие только до документа (карточка потеряла указатель), и потеря захвата карточкой завершают или отменяют жест: подпись, подсветка, таймер автопрокрутки, долгое нажатие, захват и подавление клика сбрасываются. Escape и уход со страницы — как прежде.
+- Не менялись: `TransferFormComponent` (общая форма с комиссией #120), API, логика страницы для клика, меню, долгого нажатия, вкладки «Архивные» и одного активного кошелька.
+
+### Тесты
+
+- Angular unit: `themes/wallet-card-gesture-renderers.contract.spec.ts` — для рендерера по умолчанию и 7 тем: директива на каждой карточке, `data-wallet-id` и маркер, ровно одна карточка на кошелёк, 4 фазы указателя, `touch-move`, `context-menu` своего кошелька, `lostpointercapture` карточки и ссылки, отмена `dragstart`, клик ссылки открывает кошелёк (17 тестов). `wallets-page.drag-transfer.spec.ts` — новый блок «in a theme renderer» с тестовым рендерером без классов по умолчанию: перенос открывает форму с обоими кошельками и подсвечивает цель, клик после переноса подавлен; точка вне карточек и карточка в диалоге — не цель; потеря захвата карточкой отменяет, ссылкой — нет; `pointerup` только на документе завершает перенос; смена темы и `blur` убирают подпись (5 тестов). До исправления: из 32 тестов этих двух файлов — 19 падают, после — 32/32.
+- e2e: `frontend/e2e/wallet-drag-transfer.spec.ts` (20 сценариев) — мышь в каждой из 8 тем (подпись «A → B», одна форма с A и B, комиссия в форме, кошелёк не открылся, отмена без POST); разные валюты USD → RUB с сохранением: ровно один `POST /transfers` с источником и получателем; перенос на себя, вне карточек, Escape, клик открывает кошелёк, правый клик — меню; архивная карточка не тянется, смена темы во время переноса не оставляет подписи; касание в каждой из 8 тем (долгое нажатие + движение → форма); свайп прокручивает без переноса, касание открывает кошелёк, долгое нажатие без движения — меню, отпускание вне карточек — ничего. **До исправления: 3 прошли, 17 упали** (мышь и касание во всех 7 темах, сохранение в noir, смена темы); **после: 20/20.**
+- Итоговые прогоны (2026-12-16, стенд выше): frontend unit — 189 файлов / 2614 тестов зелёные; `ng build` (production) — OK, только прежние предупреждения бюджета стилей; `check:boundaries` — OK; e2e по одному файлу: `wallet-drag-transfer` 20/20, `wallets` 5/5, `wallet-card-menu` 7/7, `context-menus` 5/5, `transfers` 6/6, `themes` 8/8. Backend не менялся и не собирался.
+
+### Ограничения
+
+- Касание проверено эмуляцией (CDP touch в headless Chromium), не на реальном телефоне; Safari/iOS и Firefox не проверялись. Нативный DnD ссылки при настоящей мыши в CDP-вводе не воспроизводится (CDP не запускает системный drag) — защита (`dragstart` отменяется) покрыта unit-тестом.
+- Пользовательская проверка на staging перед релизом — по DoD issue.
+
+### Баги, найденные и исправленные (критик, раунд 1)
+
+- Критик (2026-12-17, `/mnt/project-files/issues125-130/critic-1.md`): по #128 замечаний нет — директива подключена во всех 8 рендерерах, поиск цели по контракту, очистка состояния проверена.
+
+## Issue #130 — описание дохода и расхода, поиск и подсказки (2026-12-16)
+
+Ветка `claude/project-thread-t72kzs` (от `staging` 14d2be4), единый PR с #125–#128. Сценарий — [UC-14a](requirements/user-scenarios.md); контракт — `docs/api/openapi.yaml` (`Operation.description`, `search`, `GET /operations/description-suggestions`), [api-design.md](api/api-design.md) «Описание операции, поиск и подсказки»; БД — [schema.md](database/schema.md) (`operations.transactions.description`).
+
+**ADR не заводится:** это аддитивное информационное поле агрегата `Operation` в рамках [ADR-0014](architecture/adr/0014-unified-transaction-with-postings.md) — проводки, виды транзакций, границы модулей и расчёты не меняются; новый read-endpoint подсказок живёт в модуле Operations по уже принятым правилам.
+
+### Матрица требование → код → тест
+
+| # | Требование issue | Код | Тесты |
+|---|---|---|---|
+| 1 | Поле «Описание» сразу после «Тип операции» в создании и правке; только доход/расход | `operation-form.component.{ts,html}` (`showDescription`, `kindHasDescription`) | `operation-form.description.spec.ts` (порядок полей, скрыто у корректировки); e2e `operation-description.spec.ts` |
+| 2 | Обрезка, пустое → null, ≤ 255, ошибка на клиенте и сервере, без молчаливого обрезания; единица длины | `Domain/OperationDescription.cs` (кодовые точки), `data-access/operations/operation-description.ts` (`[...text].length`), CHECK-и БД, `operation-description-invalid` | `OperationDescriptionTests` (unit, 255/256, эмодзи, одиночный суррогат), `OperationDescriptionApiTests` (create: длина, кодовые точки, не строка), форма 255/256, e2e 255/256 |
+| 3 | Правка: нет поля — не менять, null/"" — очистить; обратная совместимость | `OperationUpdateRequest.Description` (`JsonElement`) → `DescriptionChange` (Keep/Set), `Operation.UpdateRegular` | unit Keep/Set/clear; integration PATCH без поля / null / "" / новое; форма (prefill, очистка → `null`); e2e правка и очистка |
+| 4 | Перевод и системные корректировки вне области | `OperationDescription.NormalizeFor` (только Income/Expense), `POST /transfers` → 400 на непустое; CHECK `ck_transactions_description_kind` | unit по видам; integration: корректировка 400, перевод 400 / null и пробелы игнорируются, смена типа на корректировку без очистки 400 |
+| 5 | Вторая строка под категорией в истории, все темы, без пустой строки, узкий экран | `.row-description` в 8 рендерерах `operations.journal`; `.tx__description` в детали кошелька | `theme-renderers.contract.spec.ts` (все рендереры журнала), спеки тем; e2e: 8 тем × 1440/390, число строк описания = числу из API, без горизонтального переполнения, скриншоты |
+| 6 | Поиск: подстрока без учёта регистра, вместе с фильтрами, в БД до пагинации, без pg_trgm | `OperationRepository` (`EF.Functions.ILike` + экранирование `%`/`_`/`\`), `ListOperationsQuery.Search`, фильтр «Описание» журнала (`search` в адресе) | integration: за пределами первой страницы, с фильтрами, спецсимволы буквально, кириллица, пустой поиск; `operations-page.url-state.spec.ts`; e2e поиск после 22 операций, адрес, перезагрузка |
+| 7 | Подсказки: без повторов без учёта регистра, та же категория, обновляются при смене категории, свободный ввод | `GetDescriptionSuggestionsQuery`, SQL `DISTINCT ON (lower(description))`; `shared/ui/suggest-input` (combobox); форма — запрос после фокуса, 200 мс, заново при смене типа | integration: область типа, дедупликация, порядок, удалённые, limit, 400; `suggest-input.component.spec.ts`; форма; e2e «Пиво» vs «Кухня», клавиатура, свободный текст |
+| 8 | Новый endpoint в OpenAPI | `docs/api/openapi.yaml` `listOperationDescriptionSuggestions` | — (документ) |
+| 9 | Не влияет на категорию, план, итоги, отчёты | описание не участвует ни в одном расчёте | integration: JSON `total-amount`, `daily-finance`, `financial-plan`, кошелька равны до и после установки/смены описаний; e2e сумма и баланс |
+| 10 | Аудит изменения описания | автоматический diff change-tracker (свойство `Description`) | integration: запись аудита `Updated` со старым и новым описанием |
+| 11 | Аддитивная миграция | `20261216214829_AddOperationDescription` (Operations): nullable `varchar(255)` + 2 CHECK; Down отказывается при наличии описаний | integration: Down/Up на пустых описаниях (снимок схемы), Down с описанием — исключение, CHECK-и |
+
+### Решения, принятые консервативно (вынесены владельцу)
+
+- **Корректировка дельтой** описания не имеет (поле скрыто, API — 400); расход с описанием, переводимый в корректировку сменой типа, требует явной очистки (форма очищает сама).
+- **Перевод:** непустое `description` — 400; отсутствие, `null` и пробелы принимаются и игнорируются. У «Указать баланс» поля нет.
+- **Поиск** — только по описанию, не по названию категории.
+- **Подсказки** — точно по типу операции (не по ветке), без удалённых операций; из вариантов, различающихся регистром, берётся самое свежее написание; порядок — сначала по префиксу, затем по свежести; по умолчанию 10, максимум 20, клиент просит 8.
+- **Длина** — кодовые точки Unicode (эмодзи = 1); `varchar(255)` Postgres считает так же.
+- **Регистр** при поиске и дедупликации — по локали БД (`C.UTF-8`/UTF-8: кириллица работает).
+- **Индекс** не добавлен (без `pg_trgm`): подсказки сужает `ix_transactions_operation_type`, поиск — прочие фильтры; объём данных одного владельца мал.
+- Описание показывается в журнале «Операции», в списке операций детали кошелька и (критик N8) в «Последних операциях» главной; поле «Описание» с подсказками есть и в «Быстрой записи» главной и в форме «Расход в счёт фонда».
+- Операции, создаваемые не формой (исполнение взноса фонда, плана, платёж по кредиту), создаются без описания.
+
+### Баги, найденные и исправленные по ходу
+
+- Одиночные суррогаты в `[InlineData]` xUnit заменяет на U+FFFD — тесты строят строку во время выполнения.
+- Устаревший список подсказок давал выбрать по ArrowDown вариант, не содержащий введённого текста, — `suggest-input` фильтрует показанные варианты по текущему тексту.
+- Помощники описания перенесены в `data-access/operations`, т. к. деталь кошелька (feature `wallets`) не может импортировать feature `operations` (`check:boundaries`).
+
+### Баги, найденные и исправленные (критик, раунд 1)
+
+Критик — `/mnt/project-files/issues125-130/critic-1.md`, исправления — `/mnt/project-files/issues125-130/fixes-1.md` (2026-12-17).
+
+- **M5 — подсказки не находили `%`, `_`, `\`.** Шаблон экранировался обратной косой чертой, но SQL подсказок (`OperationRepository`, поиск и сортировка по префиксу) задавал `ESCAPE ''`, то есть **отключал** экранирование — `\%`, `\_`, `\\` сравнивались буквально → в обоих местах подсказок `ESCAPE '\'`. Поиск списка операций (`search`, `EF.Functions.ILike(…, LikeEscape)`) уже был корректен и не менялся (уточнено по критику R2-N3). Тест: I `OperationDescriptionApiTests.Suggestions_MatchPercentUnderscoreAndBackslashLiterally` (до исправления — пустой список, падал).
+- **N8 — описания не было в «Быстрой записи», «Последних операциях» главной и «Расходе в счёт фонда».** `POST /funds/{id}/spendings` принимает `description` (правила #130) и передаёт его созданному расходу (`OperationRecordRequest.Description`); поле «Описание» с подсказками по типу — в `dashboard-quick-entry` и `spending-form`; последние операции главной показывают описание после даты и кошелька. Тесты: I `OperationDescriptionApiTests.FundSpending_TakesTheOptionalDescriptionOfItsExpense` (до — 201 вместо 400 на 256 символов), F `dashboard-quick-entry.component.spec` (3, новый файл), `spending-form.component.spec` (2 «critic N8»), `dashboard-page.component.spec` «critic N8» (до — падал). До исправления спеки форм не компилировались (нет поля/методов).
+
+### Ограничения / замечено попутно
+
+- При 1440 px пятое поле фильтров («Описание») переносит кнопки фильтров на вторую строку — принято.
+- Noir на 390 px: у строк без даты группы текст кошелька стоит над строкой типа — от описания не зависит (похожее замечание — #120); не исправлялось.
+- `ng build`: бюджет стилей (предупреждение 4 kB) превышен у рендереров журналов, в том числе `solarpunk/operations-journal` (4,09 kB) — предупреждения, не ошибки.
+
+## Issues #125–#127 — накопления и беспроцентные долги, общий бюджет погашения, статьи плана (2026-12-16)
+
+Ветка `claude/project-thread-t72kzs` (от `staging` 14d2be4, с PR #129; единый PR с #128 и #130). Решение владельца 16.12.2026 заменяет ADR-0010 В13 (у фонда нет видов) и ADR-0020 §4 (срок — только дата обеспечения): у фонда явный тип Goal/Debt. Банковские кредиты (Loan, #121) и комиссия перевода (#120) — вне объёма, совместимость сохраняется. Правила — [ADR-0027](architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) (заменённые места помечены в ADR-0010/0020/0022/0023/0024/0025); сценарии — UC-29, UC-56 и строка «Изменений исходных требований» ([user-scenarios.md](requirements/user-scenarios.md)); контракт — `openapi.yaml`, `api-design.md` («Тип фонда», «Статьи „Погашение долгов“ и „Накопление на цель“»); модель — `ddd-model.md` §2.9. Статус: **реализовано**, отчёт с командами и числами — `/mnt/project-files/issues125-130/report-funds.md`.
+
+### Матрица «требование → реализация → тест»
+
+Статусы: ✅ сделано и проверено тестом; ⚠️ сделано с ограничением (см. «Допущения»/«Ограничения»). Обозначения тестов: **U** — `backend/tests/LupexWallet.UnitTests`, **I** — `backend/tests/LupexWallet.IntegrationTests`, **F** — unit-тесты фронтенда (vitest), **E** — Playwright `frontend/e2e/fund-kinds-plan-items.spec.ts`.
+
+| № | Требование | Реализация | Тесты | Статус |
+|---|---|---|---|---|
+| 125-R1 | Тип при создании «Накопление»/«Долг»; кредитор только у Debt; срок, приоритет; без справочника кредиторов | `FundKind`, `Fund.Kind`, `CreateFundCommand`; форма `fund-form` (тип первым полем, «Сумма долга»/«Срок возврата», кредитор только у долга) | U `FundKindTests`; I `FundKindsApiTests.Create_with_a_type_…`; F `fund-form.component.spec`; E | ✅ |
+| 125-R2 | Без «Дата начала» и «На погашение кредита» в формах; старт — бизнес-дата создания; стратегии сохранены; Loan не меняется | `startDate` только чтение, поля удалены из формы и `FundWriteRequest`; дата графика взносов — поле стратегии | I `Start_date_is_read_only_…`, `FundSpendingsApiTests`; F `fund-form.component.spec`; E | ✅ |
+| 125-R3 | Новые связи Fund→Loan запрещены; legacy сохраняется, PATCH не обнуляет; legacy вне очереди | `UpdateFundCommand` (то же значение — допустимо, другое — 400), CHECK `ck_funds_kind_debt_no_loan`, `InDebtQueue` | I `Legacy_loan_link_is_kept_by_patch_…`, `PlanLinksApiTests`, `PlanningReportsApiTests.FundLink_NewLinkIsRejected_Issue125`; U `FundKindTests`; F `fund-form` (legacy — только «Накопление») | ✅ |
+| 125-R4 | Тип в домене/БД/API/read models; список и детали; фильтр | `funds.kind`, `FundDto.Kind/IsOverdue/InDebtQueue`, `GET /funds?kind=`; бейдж и строка «Тип» во всех 8 темах, фильтр `funds-kind-filter` | I `List_is_filtered_by_type`; F `funds-page.component.spec`, `theme-renderers.contract.spec`; E (фильтр «Долги») | ✅ |
+| 125-R5 | Аддитивная миграция; существующие — «Не классифицирован»; явный выбор; смена типа не меняет факты | миграция `FundKindAndReserveJournal`; PATCH `kind`, возврат в `Unclassified` — 400; аудит поля `Kind` | I `Migration_on_existing_funds_…` (Down до `ReconciliationObligation` и Up на данных, отказ Down с типом), `Unclassified_fund_gets_a_type_and_cannot_go_back` (с аудитом), `Stage2DownGuardsTests`; на данных — фонды без связи, с кредитором, legacy со связью с кредитом, резерв, расход в счёт фонда и сохранённый план со ссылками `Fund` (план и матрица читаются после миграции); чистая БД — фикстура интеграционных тестов мигрирует с нуля | ✅ |
+| 125-R6 | Debt: резерв, погашено, осталось вернуть/обеспечить; возврат — расход в счёт фонда; срок — дата возврата; просрочка | `FundViewBuilder` (`IsOverdue`), бейдж «Просрочен» | I `Debt_1000_reserve_500_and_repay_100_…` (900/400/500), `Debt_1000_reserve_400_and_repay_100_from_another_account_…`, `A_debt_past_its_return_date_…`; F `theme-renderers.contract.spec` | ✅ |
+| 125-R7 | Крестик «Закрыть окно» во всех модалках фондов; опасные действия с подтверждением; Escape/отмена не меняют фонд | `closeLabel` у всех диалогов `funds-page` и `fund-contributions`; подтверждение «Закрыть фонд?»/«Удалить фонд?» — существующее | F `funds-page.component.spec`; E (крестик формы создания) | ✅ |
+| 125-R8 | Документы | ADR-0027 + пометки в ADR-0010/0020/0022/0023/0024/0025, `ddd-model.md`, `openapi.yaml`, `api-design.md`, `user-scenarios.md` | — | ✅ |
+| 125-D1 | Unit/integration: тип, миграция legacy, loan-linked, PATCH, 1000/400/100, аудит | см. выше; журнал резервов — `Reserve_and_release_are_journaled_with_the_business_date` | U `FundKindTests` (9), I `FundKindsApiTests` (11), в т. ч. `Debt_partial_returns_in_two_currencies_cancel_release_and_a_type_change_keep_the_amounts_separate` (частичные возвраты USD и EUR по курсу, отмена возврата, снятие резерва, смена типа после истории) | ✅ |
+| 125-D2 | UI/e2e: оба типа, нужные поля, крестик, 1440/390, темы; без регрессий | `fund-kinds-plan-items.spec.ts`, `funds.spec.ts` (выбор «Долг») | E 1/1, `funds.spec` 1/1, регрессия — см. отчёт | ✅ |
+| 125-D3 | Не выпускать отдельно от #126/#127 | одна ветка и один PR с #128 и #130 | — | ✅ |
+| 126-R1 | Статья «Погашение долгов»: стабильный ID, валюта, сумма/мес, шаблон + override, 0 = пропуск; одна в месяце; без дублей между планами (409) | `FinancialPlanItemKind.DebtRepayment`, `EnsureFundBudgetsUnique`, проверка под блокировкой периода → `409 financial-plan-fund-budget-conflict` | U `FinancialPlanFundBudgetEntriesTests`; I `Invalid_items_are_400`, `The_same_debts_in_two_open_plans_…_409_…` | ✅ |
+| 126-R2 | Источник — активные Debt без кредита; priority DESC, FundId | `FundDto.InDebtQueue` → `PlanFundInput.InDebtQueue`, `FinancialPlanCalculator.BudgetTargets` | U `Equal_priority_is_ordered_by_the_fund_id`, `A_priority_change_reorders_the_queue`, `Goal_saving_reserves_only_its_goal_…` | ✅ |
+| 126-R3 | Последовательное распределение по ёмкости; без повторного резерва; избыток — следующему; без долгов — свободно | `FinancialPlanCalculator` (распределение статей) | U `Budget_130_…`, `Reserve_80_…`, `Without_queued_debts_…`; I `Debt_budget_200_a_month_…` | ✅ |
+| 126-R4 | Примеры; пересчёт открытых, история не переписывается; прогноз покрытия; горизонт; риск просрочки | `debtQueue` (`coveredMonth`, `BeyondHorizon`, `overdueRisk`) | U `Debt_500_with_100_a_month_…`, `Coverage_after_the_return_date_…`, `Not_covered_within_the_horizon_…`; I `Debt_budget_200_…` (очередь 2027-01/2027-02); E (апрель/июнь, «не успевает») | ✅ |
+| 126-R5 | Валюта бюджета явная; единая политика FX; нет курса → RateMissing, не 0 | конвертация Latest; остановка распределения на фонде без курса | U `A_debt_in_another_currency_…`, `A_missing_rate_stops_…` | ✅ |
+| 126-R6 | В месяце статьи бюджет авторитетен, графики тех же фондов не складываются; доли — оценка без счёта | подавление собственных наступлений; резервы `Estimated`/`PlanBudget` без счёта | U `Parts_lower_free_not_cash`, `Zero_amount_skips_the_month_and_still_suppresses_…`; I `Debt_budget_200_…` (резерв `Estimated`, счёт `null`, `mainPage.matches`) | ✅ после критика M7: страница «Фонды» и «Взносы» показывают собственный график, но в месяцах статьи помечают его «по статье плана» и не предлагают исполнить |
+| 126-R7 | План/факт: план — бюджет; факт — взносы; возвраты отдельно; нереконструируемое — Partial | журнал `fund_reserve_entries`, `fundBudget.actual/repaid`, `ActualIncomplete` | U `Current_month_distributes_the_planned_minus_…`, `A_month_before_the_reserve_journal_…`, `A_contribution_made_while_the_fund_was_a_debt_…` (критик R2-M1); I `A_contribution_made_this_month_is_the_actual_…`, `A_contribution_made_while_a_debt_is_never_the_goal_saving_actual_…` | ✅ |
+| 126-R8 | Применимость, конкурентность, история, API, миграции, документы | статьи — в JSON шаблона/месяцев (без миграции Planning); OpenAPI, ADR-0027 | I контракт `FinancialPlanContract` (каждое поле `FinancialPlan*` непусто), `FinancialPlanApiTests` | ✅ |
+| 126-D1 | Набор тестов | U `FinancialPlanDebtQueueTests` (16), I `FinancialPlanFundBudgetsApiTests` (8): `Editing_the_budget_and_archiving_the_plan_keep_the_actual_history`, `Own_fixed_schedule_is_not_added_in_the_item_month_an_earlier_partly_executed_occurrence_keeps_its_rest` (частично исполненное наступление прошлого месяца сохраняет остаток 30 из 50), `A_stale_version_is_the_version_conflict_and_changes_nothing` | — | ✅ |
+| 127-R1 | В группе «Цели и накопления»: «Накопление на цель» / «Погашение долгов» | `GROUP_KINDS.Goals = [GoalSaving, DebtRepayment, Fund]`, кнопка «+ Накопление / долги» | F `saved-plan-entry-dialog.component.spec`, `saved-plans.fund-budgets.spec`; E | ✅ |
+| 127-R2 | Накопление: выбрать существующий Goal + сумма; фонд не создаётся; «Создать цель» — явный переход с возвратом | форма статьи в `saved-plan-entry-dialog`, панель фонда удалена, `/funds?create=Goal&returnTo=` | F entry dialog, `funds-page.component.spec` (#127 create/returnTo, open redirect), `fund-form.component.spec`; I `GoalSaving` только на активную Goal | ✅ |
+| 127-R3 | Погашение долгов: только валюта и сумма; фиксированное название | форма `DebtRepayment` (сумма ≥ 0, валюта плана по умолчанию), повтор заменяет сумму | F entry dialog, `saved-plan-detail-page.component.spec` (#126/#127) | ✅ |
+| 127-R4 | Накопление — бюджет статьи, авторитетно в месяце; legacy Fund как прежде; один Goal на месяц | калькулятор (как 126-R6), `EnsureFundBudgetsUnique` | U `Goal_saving_reserves_only_its_goal_…`; I `A_month_override_of_0_…`, `Invalid_items_are_400` | ✅ |
+| 127-R5 | Матрица: шаблон и месяц обеих статей, пропуск; детализация долгов; план/факт; серверный расчёт | `EditItemAmount`, `fundBudget`, `debtQueue`; `fund-budget-breakdown`, очередь в редакторе и «План/факт» | F `saved-plan-item-dialog.component.spec`, `saved-plan-matrix.component.spec`; I `Debt_budget_200_…`; E | ✅ |
+| 127-R6 | Без активации/утверждения/дат статьи; прочие сценарии не меняются | — | e2e регрессия (`financial-plan*`, `plan-links`, `loans-schedule`, …) | ✅ |
+| 127-R7 | Документы | ADR-0027, пометки ADR-0020/24/25, UC-56, PROGRESS | — | ✅ |
+| 127-A1 | USD 100 на долги и USD 100 на велосипед — обе видны, правятся независимо; долги распределяются, накопление вне очереди | — | E (обе статьи, март = 0, очередь A/B, велосипед не в очереди) | ✅ |
+| 127-A2 | Правка месяца — только месяц; отмена, сбой, конкуренция, переключение планов | `withMonthFundBudget`, общий `save()` (версия плана); межплановый 409 отличается от конфликта версии | F detail page (#126/#127), E (март 0, шаблон 100), I `A_stale_version_is_the_version_conflict_and_changes_nothing` | ⚠️ конкуренция — интеграционный тест; «сбой/повтор» и «переключение планов» для новых статей покрыты общими механизмами #100/#116 и регрессией `financial-plan-switching.spec.ts`, отдельного e2e именно с новыми статьями нет |
+| 127-A3 | Закрытый месяц — история; 1440/390, темы, без лишних полей, видимые ошибки FX/конфликта | — | E (8 тем на 390 без горизонтального переполнения, скриншоты 1440/390 — `/mnt/project-files/issues125-130/funds/`) | ✅ |
+
+### Проверки (повторный прогон 2026-12-17, после перезапуска окружения)
+
+`dotnet build` — 0 ошибок; unit backend 1833/1833; integration 835/835 (БД `it_funds`); `ng build` (production) — OK; `check:boundaries` — OK; unit фронтенда 190 файлов / 2615 тестов. Playwright на реальном API + БД (`e2e_funds` с нуля, заглушка Frankfurter): `fund-kinds-plan-items` 1/1 и регрессия `financial-plan` 1, `financial-plan-editor` 1, `financial-plan-cabinet` 1, `financial-plan-switching` 1, `financial-plan-attribution` 1, `fund-strategies` 4, `fund-linked-execution` 1, `funds` 1, `plan-links` 4, `loans-schedule` 2, `main-planning-scope` 1, `spending-plans` 1, `transfers` 6 — всё зелёное. Скриншоты 8 тем × 1440/390 (список, форма долга, действия, детали, редактор, разбивка бюджета, план/факт) — `/mnt/project-files/issues125-130/funds/themes/`.
+
+**После исправлений критика, раунд 1 (2026-12-17, общая ветка #125–#128, #130):** `dotnet build` — 0 ошибок, 0 предупреждений; unit backend 1858/1858; integration 853/853 (БД `it_fix`); `ng build` (production) — OK, только прежние предупреждения бюджета стилей; `ng test` — 195 файлов / 2669 тестов; `check:boundaries` — OK. Playwright в этом цикле не запускался (вне объёма по решению владельца).
+
+### Допущения (самая консервативная трактовка, решения не запрашивались)
+
+- Межплановый конфликт статьи проверяется **во всех областях** (scope), а не только в той же: одни долги не должны бюджетироваться дважды. Сумма 0 конфликта не создаёт.
+- `POST /funds` без `kind` создаёт `Unclassified` — совместимость старых клиентов API; UI тип требует.
+- Legacy-фонд, связанный с кредитом, может стать только `Goal` (у `Debt` кредита нет по определению), связь не снимается.
+- Ссылка `Fund` (фонд по своему графику) осталась в группе «Цели и накопления» как третий вид, только «Связать существующую» — legacy-сценарий #116 не ломается.
+- Текущий месяц распределяет «план − уже внесено»; неизвестный факт — консервативно весь план.
+- Доли статьи — оценка без счёта (`Estimated`): уменьшают свободный остаток, не деньги счёта.
+
+### Ограничения / риски
+
+- Страница «Фонды» и список «Взносы» показывают собственный график фонда и в месяцах, где бюджет статьи авторитетен (сам план расписание фонда не меняет), но с пометкой «в этом месяце — по статье „…“ плана „…“» и без кнопки исполнения (критик M7); проекция, матрица, главная и дневной лимит — с учётом статьи.
+- Дата фактического возврата долга не прогнозируется (у долга нет графика) — только месяц покрытия резервом.
+- Факт взносов до начала журнала резервов (существующие фонды — до даты миграции) — `Partial`.
+- `Down` миграции отказывает, если хоть один фонд получил тип, в журнале резервов есть строка или у расхода фонда записан тип (критик N7).
+
+### Баги, найденные и исправленные
+
+- Контрактный тест падал (нет `debtQueue` в схеме) — схемы дополнены; тест «каждое поле» получил сценарий с очередью.
+- `Stage2DownGuardsTests` падал: `Down` отказывал при строках журнала. Позже (критик N7) правило снова ужесточено: `Down` отказывает и при строках журнала, тест очищает журнал перед `Down`.
+- `ActualIncomplete` ошибочно для фондов, созданных в середине месяца — `reserve_journal_from` стал nullable (`null` — журнал полон с начала фонда).
+- (повторный прогон) e2e `fund-kinds-plan-items.spec.ts` падал на чистой БД: редактору нужен основной кошелёк, а оставшиеся от прерванного прогона долги вставали в очередь раньше новых — спецификация создаёт основной кошелёк при его отсутствии и закрывает свои остатки до проверки очереди.
+- Детали фонда показывали строку «Кредит: нет» у каждого фонда, хотя новые связи с кредитом не создаются — строка выводится только у legacy-фонда со связью.
+- Межплановый `409` статьи читался клиентом как «План изменился» (общий тип `planning-conflict`) — свой тип `financial-plan-fund-budget-conflict`, текст ошибки показывается в форме.
+
+### Баги, найденные и исправленные (критик, раунд 1)
+
+Критик — `/mnt/project-files/issues125-130/critic-1.md`, исправления и проверка «тест падал до исправления» — `/mnt/project-files/issues125-130/fixes-1.md` (2026-12-17). Обозначения тестов — как в матрице.
+
+- **C1 — ручное снятие резерва раздувало распределение текущего месяца.** `Release:Manual` считался «отрицательным взносом»: факт −50 → распределялось 250 при бюджете 200. Факт статьи — только `Reserve:Manual`, `Reserve:Contribution`, `Release:ContributionUndone` (`FundReserveEntry.ContributionReasons`); распределяемое = `clamp(план − max(0, факт), 0, план)`. Тесты: U `A_negative_actual_of_the_month_never_distributes_more_than_the_planned_amount`, I `A_manual_release_in_the_month_never_distributes_more_than_the_budget`.
+- **C2 — смена типа фонда переписывала факт и возвраты закрытых месяцев.** Принадлежность к «долгам» бралась из текущего `funds.kind`. Строка журнала и расход фонда хранят тип на момент записи (`fund_reserve_entries.fund_kind`, `fund_spendings.fund_kind`, в той же миграции); возвраты матрицы — по `DebtReturnOperationIds`. Тест: I `A_type_change_never_rewrites_the_actual_and_the_returns_of_a_closed_month`.
+- **M1 — резерв на счёте без курса считался нулём.** «Осталось обеспечить» неизвестно (`leftToProvide = null`), распределение на этом фонде останавливается (`RateMissing`, предупреждение «Нет курса для резерва „…“»); `debtQueue[].leftToProvide` — nullable в OpenAPI и клиенте. Тест: U `A_reserve_without_a_rate_makes_the_capacity_unknown_and_stops_the_distribution`.
+- **M2 — ложный «риск просрочки» при покрытии в месяце возврата до даты.** Сравнивается дата покрытия с датой возврата (`coveredOn > targetDate`), а не месяцы. Тест: U `Covered_in_the_month_of_the_return_date_before_the_date_is_no_risk`.
+- **M3 — закрытые месяцы статей по текущему курсу.** Закрытый месяц — Historical: план на конец месяца, строки факта/возвратов — на свою дату (`GetFinancialPlanQuery` запрашивает эти даты). Тест: U `A_closed_month_is_valued_by_the_historical_rates_not_by_today` (до — 110 вместо 120).
+- **M4 — межплановая проверка цели несимметрична.** Наш `GoalSaving` > 0 ↔ их `GoalSaving` > 0 или `Fund`, наша ссылка `Fund` ↔ их `GoalSaving` > 0; 0 не конфликтует. Тест: I `A_legacy_fund_link_and_a_goal_saving_of_the_same_goal_in_two_plans_are_a_409_in_either_order` (до — 200).
+- **M6 — `schema.md` не описывал изменения Funds.** Раздел `funds` дополнен (`kind`, `reserve_journal_from`, CHECK, `fund_reserve_entries` с индексами, `fund_spendings.fund_kind`, миграция и `Down`); в ADR-0027 §1 тип колонки исправлен на `character varying(16)`. Документация, без теста.
+- **M7 — в месяцах статьи собственный график фонда предлагался к исполнению.** `GET /reporting/fund-contributions` отдаёт `planBudgetMonths`; «Взносы» в такие месяцы не предлагают исполнение и пишут «в этом месяце — по статье „…“ плана „…“», детали фонда — у «Следующего взноса». Тесты: I `The_contributions_list_marks_the_months_where_the_plan_item_supersedes_the_own_schedule` (до — нет поля), F `fund-contributions.component.spec` и `funds-page.component.spec` «critic M7» (до — не компилировались: нет поля).
+- **M8 — PATCH `/funds/{id}` обнулял пропущенные поля.** Эндпоинт различает «нет поля» и `null` (`FundUpdateOmissions`): отсутствующие `targetDate`, `priority`, `strategy`, `contribution`, `creditorName` сохраняются; при смене на `Goal` отсутствующий кредитор очищается. Тест: I `FundKindsApiTests.Patch_keeps_absent_fields_and_clears_explicit_nulls` (до — приоритет 0).
+- **N1 — неокруглённые суммы FX.** Не баг: правило ADR-0012 М19 — суммы в пересчёте не округляются, округляет клиент при показе; зафиксировано в ADR-0027 §6 и api-design. Кода нет.
+- **N2 — сырая ISO-дата и «погашен» у цели.** `fund-budget-breakdown`: дата через `formatDateText`, у `GoalSaving` статус `Repaid` — «цель достигнута». Тест: F `fund-budget-breakdown.component.spec` (3, новый файл; до — не компилировался); прежний тест `saved-plan-matrix.component.spec` ожидал сырую дату — исправлен.
+- **N3 — `reserve_journal_from` = `CURRENT_DATE` сервера БД.** Миграция берёт бизнес-дату в поясе `reference_data.user_settings` (без него — UTC). Тест: I `Migration_on_existing_funds_…` (зона с датой, отличной от UTC; до — расхождение дат).
+- **N4 — журнал датируется датой сохранения.** Осознанное правило, записано в ADR-0027 §4 (взнос — когда деньги отложены; прошлые месяцы не переписываются).
+- **N5 — нет инвентаризации legacy-связей и `linked_debt_id`.** Скрипт только для чтения `backend/scripts/issue125-legacy-fund-links-inventory.sql` (связи с кредитом, фонды из долгов с подсказкой «кандидат в Debt», счётчики); тип по `linked_debt_id` не угадывается (ADR-0027 §1). Проверен на тестовой БД (синтаксис, 0 строк); на копии production не запускался — доступа нет, запуск — перед выкладкой.
+- **N6 — `startDate` игнорируется, POST без `kind` → `Unclassified`.** Записано в ADR-0027 §1 как допущение и вынесено владельцу — «Открытые пункты после критика» ниже.
+- **N7 — `Down` удалял датированный журнал.** `Down` отказывает и при строках журнала или типе у расхода (как `AddOperationDescription.Down`). Тест: I `Down_refuses_while_the_reserve_journal_has_a_line_and_loses_nothing` (до — не отказывал); `Stage2DownGuardsTests` и тест миграции очищают журнал перед `Down`.
+- **N9 — legacy-ссылка `Fund` на долг из очереди молча получала 0.** Строка получает пояснение «график заменён статьёй „Погашение долгов“»/«„Накопление на цель“», матрица показывает его. Тест: I `A_legacy_fund_link_of_a_queued_debt_in_an_item_month_says_the_item_replaces_its_schedule` (до — `reason = null`).
+- **N10 — повтор после сбоя и переключение планов с новыми статьями отдельно не проверены.** Остаётся ограничением (127-A2 ⚠️), записано в ADR-0027 «Последствия» и ниже.
+- **N11 — слабый unit-тест текущего месяца.** Тест моделирует взнос 60 вместе с резервом (ёмкость уменьшается) → распределение 60, «осталось обеспечить» 900.
+
+### Баги, найденные и исправленные (критик, раунд 2)
+
+Критик — `/mnt/project-files/issues125-130/critic-2.md`, исправления и проверка «тест падал до исправления» — `/mnt/project-files/issues125-130/fixes-2.md` (2026-12-17). Находки раунда 1 критик признал закрытыми (C2 — для долговой статьи).
+
+- **R2-M1 — двойная атрибуция взноса при смене типа.** Факт «Накопления на цель» брался по `FundId` без типа на момент строки: взнос 60, сделанный пока фонд был `Debt`, после перевода фонда в `Goal` попадал и в «Погашение долгов», и в «Накопление на цель». Теперь `GoalSaving` берёт только строки своего фонда, записанные не при `Debt` (`FinancialPlanCalculator.Budgets`, ADR-0027 §6). Тесты: U `A_contribution_made_while_the_fund_was_a_debt_is_never_the_actual_of_its_goal_saving_after_a_type_change`, I `A_contribution_made_while_a_debt_is_never_the_goal_saving_actual_after_the_type_change` (оба до исправления падали: факт цели 60 вместо 0).
+- **R2-N1 — `ActualIncomplete` долговой статьи по текущей очереди.** Неполнота считается по тому же правилу, что и факт: строки до начала журнала записаны до появления типов (`Unclassified`), поэтому неполным бывает только факт «Накопления на цель» фонда с поздним `reserve_journal_from`, факт долгов — нет (ADR-0027 §4). Тест: U `A_month_before_the_reserve_journal_is_complete_has_an_incomplete_goal_actual_and_a_complete_debt_actual` (заменил `A_month_before_the_reserve_journal_is_complete_has_an_incomplete_actual`; до исправления падал: долг помечался неполным).
+- **R2-N2 — недостижимая проверка конфликта при правке периода/области.** Вызов `EnsureNoConflictAsync` в `UpdateFinancialPlanCommandHandler` удалён: период/область меняются только у пустого плана (`ParametersEditable`), статей для конфликта у него нет. Формулировки PROGRESS (M4) и ADR-0027 §5 исправлены. Поведение не меняется, теста нет.
+- **R2-N3 — неточная причина M5.** Запись M5 (#130) исправлена: причиной было `ESCAPE ''`, отключавшее экранирование; поиск списка уже был корректен. Документация.
+
+Проверки после раунда 2: `dotnet build` — 0 ошибок, 0 предупреждений; unit backend 1859/1859; integration 854/854 (БД `it_fix2`). Фронтенд не менялся — `ng test` не перезапускался (последний прогон — 195 файлов / 2669 тестов, раунд 1). Playwright — вне объёма по решению владельца.
+
+### Открытые пункты после критика (решение владельца, следующий цикл)
+
+- **N6.** `POST /funds` без `kind` создаёт `Unclassified`, присланный `startDate` игнорируется без ошибки — совместимость старых клиентов. Вариант строже: `400` без `kind` и со `startDate`. Нужен ответ владельца.
+- **N10.** Отдельные тесты «повтор создания `DebtRepayment` после сбоя не создаёт вторую статью» и e2e переключения планов именно с новыми статьями (e2e — вне объёма текущего прогона по решению владельца).
+- **N5.** Запуск `backend/scripts/issue125-legacy-fund-links-inventory.sql` на копии production и решение владельца по фондам с `linked_debt_id` (тип выбирается вручную).
+
 ## Issue #120 — необязательная комиссия перевода (2026-12-16)
 
 Ветка `i120-local` (от `staging` 0837643, v0.18.0); не влита. Правила — [ADR-0012](architecture/adr/0012-multi-currency-wallets.md) §3 и [ADR-0014](architecture/adr/0014-unified-transaction-with-postings.md) §3 (точечно пересмотрены, новый ADR не заводился), уточнение [ADR-0017](architecture/adr/0017-financial-plan-projection.md) §5; UC-16, UC-17 и строка в «Изменениях исходных требований» ([user-scenarios.md](requirements/user-scenarios.md)); контракт — `openapi.yaml`, `api-design.md` «Комиссия перевода (#120)».

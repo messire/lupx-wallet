@@ -17,7 +17,7 @@ public sealed class OperationRecorder(ISender sender) : IOperationRecorder
         var dto = await sender.Send(
             new CreateOperationCommand(
                 request.WalletId.Value, request.OperationTypeId.Value, request.Amount, request.OperationDate, AdjustmentMode: null,
-                request.CurrencyId.Value, request.Parts),
+                request.CurrencyId.Value, request.Parts, request.Description),
             cancellationToken);
 
         return new RecordedOperation(

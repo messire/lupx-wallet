@@ -33,6 +33,22 @@ public sealed class FundReservePlansSource(
             .ToList();
     }
 
+    public async Task<IReadOnlyList<FundContributionLine>> ListContributionLinesAsync(
+        DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        var reasons = FundReserveEntry.ContributionReasons;
+        // Critic C2: a line is a debt contribution by the type of the fund at the time of the line (a Debt never has a loan link,
+        // CHECK ck_funds_kind_debt_no_loan) — never by the current type, so a later type change does not rewrite closed months.
+        var rows = await dbContext.FundReserveEntries.AsNoTracking()
+            .Where(e => e.BusinessDate >= @from && e.BusinessDate <= to && reasons.Contains(e.Reason))
+            .OrderBy(e => e.BusinessDate).ThenBy(e => e.RecordedAt)
+            .ToListAsync(cancellationToken);
+        return rows.Select(e => new FundContributionLine(e.FundId, e.AccountId, e.CurrencyId, e.BusinessDate, e.Amount)
+        {
+            IsDebt = e.FundKind == FundKind.Debt,
+        }).ToList();
+    }
+
     public async Task<IReadOnlyList<FundScheduleView>> ListSchedulesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         if (from > to)

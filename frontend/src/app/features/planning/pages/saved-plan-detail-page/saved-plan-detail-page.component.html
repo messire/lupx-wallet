@@ -88,6 +88,7 @@
             [types]="types()"
             [everydayTypes]="everydayTypes()"
             [currencyCode]="planCurrencyCode()"
+            [currencies]="currencies()"
             [selectedMonth]="month()"
             [editable]="actions().edit"
             [busy]="editorLocked()"
@@ -101,7 +102,7 @@
         </div>
       } @else {
         <div id="panel-plan-fact" role="tabpanel" aria-labelledby="tab-plan-fact">
-          <app-saved-plan-matrix [matrix]="model" [currencyCode]="planCurrencyCode()" [selectedMonth]="month()" (monthSelected)="selectMonth($event)" />
+          <app-saved-plan-matrix [matrix]="model" [currencyCode]="planCurrencyCode()" [currencies]="currencies()" [selectedMonth]="month()" (monthSelected)="selectMonth($event)" />
         </div>
       }
     } @else {
@@ -126,6 +127,7 @@
       (link)="linkSource($event)"
       (createPlanned)="createPlanned($event)"
       (createEveryday)="createEveryday($event)"
+      (addFundBudget)="addFundBudget($event)"
       (panelCreated)="panelCreated($event)"
       (panelUnknown)="panelUnknown($event)"
       (panelRecordCreated)="panelRecordCreated($event)"

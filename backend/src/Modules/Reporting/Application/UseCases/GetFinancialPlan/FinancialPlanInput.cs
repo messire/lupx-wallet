@@ -186,7 +186,56 @@ public sealed record PlanFundInput(
     decimal TargetAmount,
     decimal RemainingToTarget,
     LoanId? LinkedLoanId,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    /// <summary>#126: an active Debt without a loan link — a member of the debt repayment queue.</summary>
+    public bool InDebtQueue { get; init; }
+
+    /// <summary>#125: Goal, Debt or Unclassified.</summary>
+    public string Kind { get; init; } = "Unclassified";
+
+    /// <summary>Queue order: higher first, then the fund id.</summary>
+    public int Priority { get; init; }
+
+    /// <summary>The return date of a debt / the target date of a goal (a limit, never a payment).</summary>
+    public DateOnly? TargetDate { get; init; }
+
+    /// <summary>#126: the reserve journal of the fund is complete from this date (earlier months: actual incomplete); null — from its start.</summary>
+    public DateOnly? ReserveJournalFrom { get; init; }
+}
+
+/// <summary>#126/#127: the kind of a budget item of a saved plan.</summary>
+public enum PlanFundBudgetKind
+{
+    /// <summary>«Погашение долгов» — distributed over the debt queue.</summary>
+    DebtRepayment,
+
+    /// <summary>«Накопление на цель» — one Goal fund.</summary>
+    GoalSaving,
+}
+
+/// <summary>
+/// #126/#127: a budget item of an applied saved plan in one month — its amount in its own currency (0 — skipped), the goal of a
+/// saving, and the attributed contributions already made in that month (journal of Funds, the scope accounts, in the budget currency
+/// by Latest; null — a contribution without a rate, never 0).
+/// </summary>
+public sealed record PlanFundBudgetInput(
+    Guid PlanId,
+    DateOnly Month,
+    PlanFundBudgetKind Kind,
+    Guid EntryId,
+    FundId? GoalFundId,
+    decimal Amount,
+    CurrencyId CurrencyId)
+{
+    public decimal? Actual { get; init; } = 0m;
+
+    /// <summary>The month starts before the reserve journal of a target fund is complete: its actual cannot be reconstructed in full.</summary>
+    public bool ActualIncomplete { get; init; }
+
+    /// <summary>Critic M3: a closed month — the actual in the calculation currency at the historical rates of the lines; null — unknown.</summary>
+    public decimal? ClosedActualConverted { get; init; }
+}
 
 /// <summary>An allocation of an active fund on an account, in the account currency (port IFundReservesSource).</summary>
 public sealed record PlanFundAllocationInput(FundId FundId, AccountId AccountId, decimal Amount, LoanId? LinkedLoanId);
@@ -343,7 +392,26 @@ public sealed record FinancialPlanInput(
     /// the main page (month) and the plan matrix (whole plan) plan and cover the same. Null or no key — the window ends at To.
     /// </summary>
     public IReadOnlyDictionary<(Guid ReservePlanId, DateOnly Date), SurplusWindowAmount>? SurplusAmounts { get; init; }
+
+    /// <summary>
+    /// #126/#127: the debt repayment and goal saving items of the applied saved plans, month by month. In such a month the item is
+    /// authoritative for its funds: their own schedule occurrences of the month are not added (an open remainder of an earlier
+    /// occurrence is kept), the item's amount is distributed instead (debts by priority, then the fund id).
+    /// </summary>
+    public IReadOnlyList<PlanFundBudgetInput> FundBudgets { get; init; } = [];
+
+    /// <summary>#126/#127: the dated contributions of the funds (journal of Funds) on the scope accounts in the budget months.</summary>
+    public IReadOnlyList<PlanFundContributionInput> FundContributions { get; init; } = [];
+
+    /// <summary>
+    /// #126: the actual spendings that are debt returns — recorded while their fund was a Debt (critic C2: by the type at the time of
+    /// the fact; any status of the fund).
+    /// </summary>
+    public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
 }
+
+/// <summary>#126: a dated contribution (or its undo, negative) of a fund, account currency; IsDebt — the fund was a Debt at the time of the line (critic C2).</summary>
+public sealed record PlanFundContributionInput(FundId FundId, CurrencyId CurrencyId, DateOnly Date, decimal Amount, bool IsDebt);
 
 /// <summary>
 /// A Surplus occurrence of the longer projection (up to the end of the saved plan), account currency: the requested amount and
@@ -374,4 +442,8 @@ public sealed record PlanAssignmentMonthInput(DateOnly Month, IReadOnlyList<Plan
 /// <see cref="Months"/> — only the months it applies to (#114).
 /// </summary>
 public sealed record PlanAssignmentPlanInput(
-    Guid PlanId, string Name, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentMonthInput> Months);
+    Guid PlanId, string Name, CurrencyId CurrencyId, DateOnly From, DateOnly To, IReadOnlyList<PlanAssignmentMonthInput> Months)
+{
+    /// <summary>#126/#127: the debt repayment / goal saving items of the plan, by month (filtered with <see cref="Months"/>).</summary>
+    public IReadOnlyList<PlanFundBudgetInput> FundBudgets { get; init; } = [];
+}

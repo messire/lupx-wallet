@@ -58,6 +58,18 @@
     }
   </app-field>
 
+  <!-- Issue #130: right after the category; income and expense only. Free text, suggestions of the same category. -->
+  @if (showDescription()) {
+    <app-field label="Описание" [error]="descriptionError()">
+      <app-suggest-input
+        formControlName="description"
+        listLabel="Ранее использованные описания"
+        [suggestions]="descriptionSuggestions()"
+        (focused)="onDescriptionFocused()"
+      />
+    </app-field>
+  }
+
   <!-- Stage 2 (ADR-0012 §2): the operation has its own currency — any active one; the wallet's account in it is used. -->
   <app-field label="Валюта" [hint]="currencyNote()" [required]="true" [error]="currencyError()">
     <app-select formControlName="currencyId" placeholder="— выберите валюту —">

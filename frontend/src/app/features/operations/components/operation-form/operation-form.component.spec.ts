@@ -154,6 +154,8 @@ describe('OperationFormComponent', () => {
         operationTypeId: 'type-income',
         amount: '175.00',
         operationDate: '2026-09-01',
+        // Issue #130: an edit always sends the description (null clears; none was entered).
+        description: null,
       },
     ]);
   });
@@ -193,6 +195,7 @@ describe('OperationFormComponent', () => {
         operationDate: '2026-09-01',
         // The selected currency is sent explicitly on a move: an omitted one would take the target account's.
         currencyId: 'currency-1',
+        description: null,
       },
     ]);
   });
@@ -235,6 +238,7 @@ describe('OperationFormComponent', () => {
         amount: '-45.50',
         operationDate: '2026-09-01',
         adjustmentMode: 'Delta',
+        description: null,
       },
     ]);
   });

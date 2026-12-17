@@ -14,6 +14,7 @@ public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 /// <param name="AccountId">Account of the primary posting.</param>
 /// <param name="Postings">All postings, the primary one first.</param>
 /// <param name="Transfer">The target side of a transfer; null for any other kind.</param>
+/// <param name="Description">Issue #130: the description of an income or an expense; null when none and for any other kind.</param>
 public sealed record OperationResponse(
     Guid Id,
     string Kind,
@@ -29,7 +30,8 @@ public sealed record OperationResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsDeleted,
-    DateTimeOffset? DeletedAt);
+    DateTimeOffset? DeletedAt,
+    string? Description);
 
 public sealed record PostingResponse(
     string Role, Guid WalletId, Guid AccountId, MoneyResponse Amount, MoneyResponse? CoveredAmount, string? Rate, bool IsManualRate);
@@ -56,13 +58,21 @@ public sealed record TransferFeeRequest(string? Mode, JsonElement? Value);
 public sealed record OperationPartRequest(Guid AccountId, decimal Amount, decimal CoveredAmount);
 
 /// <param name="CurrencyId">Required (ADR-0014 §7); nullable only so that a missing value is answered with 400 currency-required.</param>
+/// <param name="Description">Issue #130: optional; absent, null or blank — none. A JsonElement so that a non-string is a 400.</param>
 public sealed record OperationCreateRequest(
     Guid WalletId, Guid OperationTypeId, decimal Amount, DateOnly OperationDate, string? AdjustmentMode,
-    Guid? CurrencyId = null, IReadOnlyList<OperationPartRequest>? Parts = null);
+    Guid? CurrencyId = null, IReadOnlyList<OperationPartRequest>? Parts = null, JsonElement Description = default);
 
+/// <param name="Description">
+/// Issue #130, PATCH semantics: a JsonElement so that an absent field (ValueKind Undefined — unchanged) differs from an
+/// explicit null (cleared); "" or blank text clears it too.
+/// </param>
 public sealed record OperationUpdateRequest(
     Guid WalletId, Guid OperationTypeId, decimal Amount, DateOnly OperationDate, string? AdjustmentMode,
-    Guid? CurrencyId = null, IReadOnlyList<OperationPartRequest>? Parts = null);
+    Guid? CurrencyId = null, IReadOnlyList<OperationPartRequest>? Parts = null, JsonElement Description = default);
+
+/// <summary>Issue #130: GET /operations/description-suggestions.</summary>
+public sealed record DescriptionSuggestionsResponse(IReadOnlyList<string> Data);
 
 /// <summary>
 /// Nullable on purpose: "amount" is required by the contract, and a missing field must be answered with 400 instead of
@@ -109,7 +119,9 @@ public sealed record TransferResponse(
 /// Source: sourceAccountId (required; nullable only so that a missing value is answered with 400 account-required);
 /// target: targetAccountId, or targetWalletId + targetCurrencyId?. <c>Amount</c> and <c>TargetAmount</c> are a decimal
 /// string or a JSON number, parsed exactly from their raw text like the fee value (review #120 R2): a value
-/// <see cref="decimal"/> cannot hold without rounding is answered with 400, never stored rounded.
+/// <see cref="decimal"/> cannot hold without rounding is answered with 400, never stored rounded. <c>Description</c> is
+/// not part of a transfer (issue #130): a non-blank one is answered with 400 operation-description-invalid; absent, null
+/// or blank — accepted and ignored.
 /// </summary>
 public sealed record TransferCreateRequest(
     Guid? SourceAccountId,
@@ -119,6 +131,7 @@ public sealed record TransferCreateRequest(
     Guid? TargetWalletId = null,
     Guid? TargetCurrencyId = null,
     JsonElement? TargetAmount = null,
-    TransferFeeRequest? Fee = null);
+    TransferFeeRequest? Fee = null,
+    JsonElement Description = default);
 
 public sealed record TransferPageResponse(IReadOnlyList<TransferResponse> Data, CursorPageMeta Pagination);

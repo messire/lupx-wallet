@@ -657,7 +657,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         var loan = await Client.CreateLoanAsync(creditor.Id, usd, 200m);
         await (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = D(12, 20), Amount = 200m } } }))
             .ReadAsync<LoanResponse>();
-        var fund = await Client.CreateFundAsync(usd, 1000m, name: "На кредит", linkedLoanId: loan.Id);
+        var fund = await Fixture.CreateLegacyLoanFundAsync(Client, usd, 1000m, loan.Id);
         await Client.ReserveFundAsync(fund.Id, wallet, 400m);
 
         var plan = await GetPlanAsync();
@@ -692,7 +692,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         var (usd, wallet) = await ReservesScenarioAsync();
         var creditor = await Client.CreateCreditorAsync();
         var loan = await Client.CreateLoanAsync(creditor.Id, usd, 200m, D(12, 20));
-        var fund = await Client.CreateFundAsync(usd, 1000m, name: "На кредит", linkedLoanId: loan.Id);
+        var fund = await Fixture.CreateLegacyLoanFundAsync(Client, usd, 1000m, loan.Id);
         await Client.ReserveFundAsync(fund.Id, wallet, 400m);
         var before = await GetPlanAsync();
 
@@ -875,7 +875,7 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         var januaryBudgetId = (await januaryBudget.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         (await Client.PutAsJsonAsync($"/api/v1/budgets/{januaryBudgetId}/limits/{categoryId}", new { Limit = "70" })).EnsureSuccessStatusCode();
         // Фонд, связанный с кредитом, с резервом и тратой; планы резервирования (на счёте без курса — в exclusions).
-        var fund = await Client.CreateFundAsync(s.Usd, 2000m, name: "На кредит", linkedLoanId: s.LoanId);
+        var fund = await Fixture.CreateLegacyLoanFundAsync(Client, s.Usd, 2000m, s.LoanId);
         await Client.ReserveFundAsync(fund.Id, s.MainWallet, 200m);
         (await Client.SpendAsync(fund.Id, s.MainWallet, otherType, 20m, D(12, 4))).EnsureSuccessStatusCode();
         await CreateReservePlanAsync(fund.Id, s.MainWallet, 100m, D(12, 10), monthly: true);
@@ -931,6 +931,27 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         await GetPlanAsync(D(11, 1), D(1, 31, 2027));
         await GetPlanAsync($"?scope=Wallets&walletIds={s.MainWallet}");
         await GetPlanAsync($"?scope=AllWallets&currencyId={s.Eur}");
+
+        // #126 (ADR-0027): a queued debt with a return date and an open plan of December with a debt repayment item — debtQueue.
+        var debt = await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Долг Ивану", TargetAmount = "80", CurrencyId = s.Usd, Kind = "Debt", CreditorName = "Иван", TargetDate = D(12, 20), Priority = 10,
+        });
+        debt.StatusCode.Should().Be(HttpStatusCode.Created, await debt.Content.ReadAsStringAsync());
+        var savedPlan = await Client.PostAsJsonAsync("/api/v1/financial-plans", new
+        {
+            Name = "Декабрь", From = D(12, 1), To = D(12, 31), CurrencyId = s.Usd, Scope = "IncludedInTotal",
+        });
+        savedPlan.StatusCode.Should().Be(HttpStatusCode.Created, await savedPlan.Content.ReadAsStringAsync());
+        var saved = await savedPlan.Content.ReadFromJsonAsync<JsonElement>();
+        var template = await Client.PutAsJsonAsync($"/api/v1/financial-plans/{saved.GetProperty("id").GetGuid()}/template", new
+        {
+            Version = saved.GetProperty("version").GetInt32(),
+            Entries = new[] { new { Kind = "DebtRepayment", Amount = "100", CurrencyId = s.Usd } },
+        });
+        template.StatusCode.Should().Be(HttpStatusCode.OK, await template.Content.ReadAsStringAsync());
+        var withQueue = await GetPlanAsync();
+        At(withQueue, "debtQueue.0.coveredMonth").GetString().Should().Be("2026-12");
 
         var missing = _contract.AllPaths().Except(_contract.Seen).Order().ToList();
         missing.Should().BeEquivalentTo(UnreachableWithCurrentData, "каждое поле схем FinancialPlan* встречается в живом ответе непустым");

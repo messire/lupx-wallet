@@ -2,7 +2,8 @@
   @for (wallet of vm().wallets; track wallet.id; let i = $index) {
     <li
       class="cp-pn vault wallet-card"
-      [attr.data-wallet-id]="wallet.id"
+      [lwWalletCard]="wallet.id"
+      (lwWalletCardIntent)="action.emit($event)"
       [class.cp-pn--acc]="wallet.isPrimary || wallet.selected"
       [class.vault--archived]="wallet.isArchived"
       [class.vault--selected]="wallet.selected"
@@ -11,13 +12,6 @@
       [class.vault--drop-target]="wallet.drag.dropTarget"
       [class.vault--drop-blocked]="wallet.drag.dropBlocked"
       [class.is-pulse]="pulse.has(wallet.id)"
-      (pointerdown)="pointer('down', wallet.id, $event)"
-      (pointermove)="pointer('move', wallet.id, $event)"
-      (pointerup)="pointer('up', wallet.id, $event)"
-      (pointercancel)="pointer('cancel', wallet.id, $event)"
-      (touchmove)="action.emit({ type: 'touch-move', event: $event })"
-      (contextmenu)="action.emit({ type: 'context-menu', walletId: wallet.id, event: $event })"
-      (dragstart)="$event.preventDefault()"
     >
       <div class="vault__h">
         <span class="cp-sw cp-sw--lg" [class.cp-sw--none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>

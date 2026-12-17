@@ -290,7 +290,10 @@ public static class ReportingEndpointsExtensions
                 i.OccurrenceStatus,
                 i.NeedsReconciliation)).ToList(),
             new FinancialPlanMetricCoverageResponse(
-                model.Coverage.Metric.ToString(), model.Coverage.Status.ToString(), model.Coverage.Reasons));
+                model.Coverage.Metric.ToString(), model.Coverage.Status.ToString(), model.Coverage.Reasons),
+            model.PlanBudgetMonths.Select(m => new FundPlanBudgetMonthResponse(
+                m.FundId.Value, m.Month.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), m.PlanId, m.PlanName,
+                m.Kind.ToString())).ToList());
     }
 
     private static IResult NoPrimaryWallet() => Results.Problem(

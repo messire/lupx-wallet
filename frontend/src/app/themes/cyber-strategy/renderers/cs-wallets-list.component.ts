@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { WalletPointerPhase, WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletsListIntent, WalletsListViewModel } from '../../../features/wallets/view-models/wallets-list.view-model';
+import { WalletCardGestureDirective } from '../../../features/wallets/view-models/wallet-card-gesture.directive';
 import { CsIconComponent } from '../ui/cs-icon.component';
 import { CsSwatchComponent } from '../ui/cs-swatch.component';
 import { pulseOnMotionEvents } from '../ui/cs-pulse';
@@ -15,7 +16,7 @@ import { pulseOnMotionEvents } from '../ui/cs-pulse';
 @Component({
   selector: 'cs-wallets-list',
   standalone: true,
-  imports: [RouterLink, CsIconComponent, CsSwatchComponent],
+  imports: [WalletCardGestureDirective, RouterLink, CsIconComponent, CsSwatchComponent],
   templateUrl: './cs-wallets-list.component.html',
   styleUrl: './cs-wallets-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -32,9 +33,5 @@ export class CsWalletsListComponent {
 
   code(index: number): string {
     return `N-${String(index + 1).padStart(2, '0')}`;
-  }
-
-  pointer(phase: WalletPointerPhase, walletId: string, event: PointerEvent): void {
-    this.action.emit({ type: 'pointer', phase, walletId, event });
   }
 }

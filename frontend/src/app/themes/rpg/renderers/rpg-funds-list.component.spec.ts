@@ -10,6 +10,9 @@ function fund(overrides: Partial<FundCardViewModel> = {}): FundCardViewModel {
   return {
     id: 'f-1',
     name: 'Отпуск летом',
+    kind: 'Goal',
+    kindLabel: 'Накопление',
+    overdue: false,
     active: true,
     reached: false,
     creditorName: null,

@@ -2,9 +2,9 @@
   @for (fund of vm().funds; track fund.id) {
     <li class="fund-card fund" [class.is-closed]="!fund.active" [class.is-reached]="fund.reached">
       <header class="fund-h">
-        <crs-icon [name]="fund.creditorName ? 'scroll' : 'xmap'" [size]="26" />
+        <crs-icon [name]="fund.kind === 'Debt' ? 'scroll' : 'xmap'" [size]="26" />
         <div class="fund-h__text">
-          <p class="cs-eyebrow">{{ fund.creditorName ? 'Долговая расписка · фонд' : 'Клад · фонд' }}</p>
+          <p class="cs-eyebrow">{{ fund.kind === 'Debt' ? 'Долговая расписка · фонд' : fund.kind === 'Goal' ? 'Клад · фонд' : 'Фонд · тип не выбран' }}</p>
           <h2 class="fund-h__title">
             <button type="button" class="title-button" (click)="emit('details', fund.id)">{{ fund.name }}</button>
           </h2>
@@ -51,6 +51,9 @@
 
       @if (fund.creditorName) {
         <p class="fund-meta"><crs-icon name="scroll" [size]="15" />Кредитор: {{ fund.creditorName }}</p>
+      }
+      @if (fund.overdue) {
+        <p class="fund-meta">Срок возврата прошёл</p>
       }
       @if (fund.link; as link) {
         <a class="cs-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>

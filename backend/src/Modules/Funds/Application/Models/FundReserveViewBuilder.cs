@@ -41,7 +41,14 @@ public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExch
                     .OrderBy(a => a.CreatedAt)
                     .Select(a => new FundReserveAllocation(a.WalletId, a.AccountId, a.CurrencyId, a.Amount))
                     .ToList(),
-                scope.MissingCurrencyIds));
+                scope.MissingCurrencyIds)
+            {
+                Kind = fund.Kind.ToString(),
+                InDebtQueue = fund.IsQueuedDebt,
+                Priority = fund.Priority,
+                TargetDate = fund.TargetDate,
+                ReserveJournalFrom = fund.ReserveJournalFrom,
+            });
         }
 
         return result;

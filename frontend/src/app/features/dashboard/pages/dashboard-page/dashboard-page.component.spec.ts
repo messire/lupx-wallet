@@ -77,6 +77,22 @@ describe('DashboardComponent', () => {
     return { fixture, element, metric, text: (element.textContent ?? '').replace(/\s+/g, ' ') };
   }
 
+  it('critic N8: the recent operations show the description of an expense after the date and the wallet', () => {
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    take('/reporting/daily-finance').flush(dailyFinanceFixture());
+    take('/wallets').flush(page([primaryWallet]));
+    take('/currencies').flush(page([{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]));
+    take('/operation-types/tree').flush(page([{ id: 'ot-food', name: 'Еда', behaviorKind: 'Expense', isActive: true, parentId: null }]));
+    // Fewer than the shown count: every window is read, each answers with the same operation.
+    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
+      take('/operations').flush({ ...emptyPage, data: [operationFixture('op-1', { description: 'Обед в кафе' })] });
+    }
+    fixture.detectChanges();
+    const meta = (fixture.nativeElement as HTMLElement).querySelector('.row__meta')?.textContent ?? '';
+    expect(meta).toContain('Обед в кафе');
+  });
+
   it('shows the minimal set of ADR-0020 §3: total and free balance, spending, month-end amounts and the daily limit', () => {
     const { element, metric, text } = render();
     expect(element.querySelector('h1')?.textContent).toBe('Главная');

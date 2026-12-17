@@ -43,6 +43,7 @@ import { RoninSealComponent } from '../ui/seal.component';
                 <span class="rn-chip rn-chip--shu">Цель достигнута</span>
               }
             </p>
+            <p class="rn-muted rn-small fund__line">{{ fund.kindLabel }}@if (fund.overdue) { · срок возврата прошёл}</p>
             @if (fund.creditorName) {
               <p class="rn-muted rn-small fund__line">Кредитор: {{ fund.creditorName }}</p>
             }

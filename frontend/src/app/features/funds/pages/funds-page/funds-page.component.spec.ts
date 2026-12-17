@@ -1,6 +1,6 @@
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { Fund } from '../../../../data-access/funds/funds-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
@@ -593,6 +593,38 @@ describe('FundsComponent', () => {
     expect(planning.priorityText).toBe('10');
   });
 
+  it('critic M7: the next contribution of a debt in a month of «Погашение долгов» is shown as superseded by the plan item', () => {
+    const fixture = setup();
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    const component = fixture.componentInstance;
+    component.openDetails(
+      fund({
+        kind: 'Debt',
+        strategy: 'Fixed',
+        nextContribution: {
+          scheduleId: 'f-1',
+          scheduleKind: 'Strategy',
+          revision: 1,
+          originalDate: '2026-12-20',
+          date: '2026-12-20',
+          amount: money('50'),
+          status: 'Planned',
+        },
+      }),
+    );
+    httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);
+    const request = httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
+    expect(request.request.params.get('fundId')).toBe('f-1');
+    request.flush({
+      asOf: '2026-12-12',
+      to: '2027-02-28',
+      items: [],
+      coverage: { metric: 'FreeBalance', status: 'Complete', reasons: [] },
+      planBudgetMonths: [{ fundId: 'f-1', month: '2026-12', planId: 'fp-1', planName: 'Декабрь', kind: 'DebtRepayment' }],
+    });
+    expect(component.fundDetailVm()!.planning.nextContributionText).toContain('по статье «Погашение долгов» плана «Декабрь»');
+  });
+
   it('R3: ?tab=contributions opens the «Взносы» tab', () => {
     const fixture = setup({ tab: 'contributions' });
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
@@ -600,5 +632,32 @@ describe('FundsComponent', () => {
     fixture.detectChanges();
     httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
     httpMock.expectOne((req) => req.url === `${api}/funds/contribution-executions`);
+  });
+
+  it('#127: ?create=Goal&returnTo= opens the create form with «Накопление» chosen and goes back to the plan editor after create', async () => {
+    const fixture = setup({ create: 'Goal', returnTo: '/planning/saved/fp-1?tab=editor' });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    expect(component.formState()).toMatchObject({ fund: null, kind: 'Goal', returnTo: '/planning/saved/fp-1?tab=editor' });
+    const router = TestBed.inject(Router);
+    const visited: string[] = [];
+    const original = router.navigateByUrl.bind(router);
+    router.navigateByUrl = ((url: string) => {
+      visited.push(String(url));
+      return Promise.resolve(true);
+    }) as typeof router.navigateByUrl;
+    component.saveFund({ kind: 'Goal', name: 'Велосипед', targetAmount: '500', currencyId: 'c-usd' } as never);
+    httpMock.expectOne((req) => req.method === 'POST' && req.url === `${api}/funds`).flush(fund({ id: 'f-new', name: 'Велосипед' }));
+    expect(visited).toEqual(['/planning/saved/fp-1?tab=editor']);
+    router.navigateByUrl = original;
+    httpMock.match(() => true).forEach((req) => req.flush(page([])));
+  });
+
+  it('#127: an outside returnTo is ignored (no open redirect)', () => {
+    const fixture = setup({ create: 'Goal', returnTo: '//evil.example' });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.formState()).toMatchObject({ kind: 'Goal', returnTo: null });
   });
 });

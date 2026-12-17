@@ -10,6 +10,8 @@ import {
 } from '../../../../data-access/financial-plans/financial-plans-api.models';
 import { formatAmount } from '@shared/money/money';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
+import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
+import { FundBudgetBreakdownComponent } from '../fund-budget-breakdown/fund-budget-breakdown.component';
 import {
   DeviationMeaning,
   EDITOR_GROUPS,
@@ -56,7 +58,7 @@ export interface CellValue {
 @Component({
   selector: 'app-saved-plan-matrix',
   standalone: true,
-  imports: [BadgeComponent],
+  imports: [BadgeComponent, FundBudgetBreakdownComponent],
   templateUrl: './saved-plan-matrix.component.html',
   styleUrl: './saved-plan-matrix.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -65,6 +67,10 @@ export class SavedPlanMatrixComponent {
   readonly matrix = input.required<SavedPlanMatrix>();
   readonly currencyCode = input<string>('');
   readonly selectedMonth = input<string | null>(null);
+  /** Codes of the currencies of a goal saving / debt budget and of the debts (#126/#127). */
+  readonly currencies = input<readonly Currency[]>([]);
+  /** #126: the debt queue of the plan with its coverage forecast (only with a debt repayment item). */
+  readonly debtQueue = computed(() => this.matrix().debtQueue ?? []);
   readonly monthSelected = output<string>();
 
   readonly metrics = METRICS;

@@ -31,7 +31,7 @@ import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { SavedPlanCellRef, SavedPlanEditorComponent, SavedPlanSaveState } from '../../components/saved-plan-editor/saved-plan-editor.component';
-import { EntryDialogTarget, EverydayCreate, SavedPlanEntryDialogComponent } from '../../components/saved-plan-entry-dialog/saved-plan-entry-dialog.component';
+import { EntryDialogTarget, EverydayCreate, FundBudgetCreate, SavedPlanEntryDialogComponent } from '../../components/saved-plan-entry-dialog/saved-plan-entry-dialog.component';
 import { SavedPlanHistoryComponent } from '../../components/saved-plan-history/saved-plan-history.component';
 import { ItemCommand, ItemDialogContext, SavedPlanItemDialogComponent } from '../../components/saved-plan-item-dialog/saved-plan-item-dialog.component';
 import { SavedPlanMatrixComponent } from '../../components/saved-plan-matrix/saved-plan-matrix.component';
@@ -65,8 +65,11 @@ import {
   periodLabel,
   planEntry,
   savedPlanActions,
+  isFundBudgetKind,
   withEveryday,
   withEverydayAmount,
+  withFundBudget,
+  withMonthFundBudget,
   withEverydayChanged,
   withMonthAmount,
   withMonthEveryday,
@@ -624,6 +627,28 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.save(command, (error) => this.entryError.set(error), () => this.entryTarget.set(null));
   }
 
+  /**
+   * #126/#127: a goal saving or the debt repayment budget into the template or one month. The debt repayment is one a month:
+   * an existing one anywhere in the plan lends its key, so the new amount replaces it instead of adding a second item.
+   */
+  addFundBudget(event: FundBudgetCreate): void {
+    const target = this.target();
+    const plan = this.plan();
+    if (!target || !plan) {
+      return;
+    }
+    const sourceId =
+      event.kind === 'DebtRepayment'
+        ? ([...plan.template, ...plan.months.flatMap((m) => m.entries)].find((entry) => entry.kind === 'DebtRepayment')?.sourceId ?? null)
+        : event.sourceId;
+    const item = { kind: event.kind, sourceId, amount: event.amount, currencyId: event.currencyId };
+    const command =
+      event.where.scope === 'template'
+        ? this.api.setTemplate(target.id, target.version, withFundBudget(plan.template, item))
+        : this.api.setMonth(target.id, event.where.month, target.version, withMonthFundBudget(plan, event.where.month, item));
+    this.save(command, (error) => this.entryError.set(error), () => this.entryTarget.set(null));
+  }
+
   // ---- Editor: a row or an amount ----
 
   editRow(row: SavedPlanMatrixRow): void {
@@ -672,7 +697,13 @@ export class SavedPlanDetailPageComponent implements OnInit {
       action,
       inTemplate: inTemplate(plan, cell.row.kind, cell.row.sourceId),
       entry,
-      amount: cell.month ? (item?.amounts.planned ?? null) : cell.row.template.amount,
+      // #126/#127: a budget item is edited in its own currency — start from the entry's amount, not the plan-currency planned.
+      amount:
+        cell.month && isFundBudgetKind(cell.row.kind) && entry?.amount != null
+          ? entry.amount
+          : cell.month
+            ? (item?.amounts.planned ?? null)
+            : cell.row.template.amount,
       editFrom: plan.editFrom,
       budget: budgetLimit && !(month?.closed ?? false) ? { status: 'loading' } : null,
     };
@@ -761,6 +792,23 @@ export class SavedPlanDetailPageComponent implements OnInit {
           this.save(this.api.setMonth(target.id, month, target.version, withMonthAmount(plan, month, context.entry, amount)), onError, onDone);
         }
         return;
+      case 'EditItemAmount': {
+        // #126/#127: the amount of a goal saving / the debt budget — the template or only this month (0 — the month skipped).
+        const entry = context.entry ?? planEntry(plan, row.kind, row.sourceId);
+        if (!entry || !isFundBudgetKind(entry.kind)) {
+          onError('Статья не найдена в плане — обновите страницу');
+          return;
+        }
+        const item = { kind: entry.kind, sourceId: entry.sourceId, amount, currencyId: entry.currencyId ?? context.action.sourceCurrencyId ?? plan.currencyId };
+        this.save(
+          month === null
+            ? this.api.setTemplate(target.id, target.version, withFundBudget(plan.template, item))
+            : this.api.setMonth(target.id, month, target.version, withMonthFundBudget(plan, month, item)),
+          onError,
+          onDone,
+        );
+        return;
+      }
       case 'EditOccurrenceAmount':
         if (month) {
           this.sourceSave(this.sourceCommands.changeOccurrence(row.sourceId, month, amount), onError, onDone, 'PlannedTransaction');

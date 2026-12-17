@@ -600,6 +600,30 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
     });
 
+    it('a month cell of a budget item in another currency opens with the item amount, not the converted planned (Codex P1)', () => {
+      const eurEntry = { ...debtEntry, currencyId: 'c-eur' };
+      const base = matrixFixture();
+      const row = matrixRowFixture({
+        kind: 'DebtRepayment',
+        sourceId: 'd-key',
+        name: 'Погашение долгов',
+        group: 'Goals',
+        template: { state: 'Amount', amount: '100' },
+        editAction: { template: { action: 'EditItemAmount', reason: null, sourceCurrencyId: 'c-eur' }, month: { action: 'EditItemAmount', reason: null, sourceCurrencyId: 'c-eur' } },
+      });
+      const month = base.months[0];
+      const item = { ...base.months[0].items[0], kind: 'DebtRepayment' as const, sourceId: 'd-key', name: 'Погашение долгов', group: 'Goals' as const, amounts: amounts({ planned: '110' }) };
+      setUp({ tab: 'editor' }, savedPlanFixture({ template: [eurEntry] }), matrixFixture({ months: [{ ...month, items: [...month.items, item] }, ...base.months.slice(1)], rows: [...base.rows, row] }));
+      const component = fixture.componentInstance;
+      component.editCell({ row, month: month.month });
+      expect(component.itemContext()?.amount).toBe('100');
+      component.runItem({ type: 'amount', amount: component.itemContext()!.amount! });
+      const write = take(`/financial-plans/fp-1/months/${month.month}`, 'PUT');
+      expect(write.request.body.entries).toEqual([{ kind: 'DebtRepayment', sourceId: 'd-key', amount: '100', currencyId: 'c-eur' }]);
+      write.flush(savedPlanFixture({ version: 4 }));
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+    });
+
     it('EditItemAmount of a month: only that month, 0 skips it; the template keeps its amount', () => {
       setUp({ tab: 'editor' }, savedPlanFixture({ template: [debtEntry] }));
       const component = fixture.componentInstance;

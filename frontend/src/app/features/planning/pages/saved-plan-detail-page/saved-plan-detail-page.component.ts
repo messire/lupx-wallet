@@ -697,7 +697,13 @@ export class SavedPlanDetailPageComponent implements OnInit {
       action,
       inTemplate: inTemplate(plan, cell.row.kind, cell.row.sourceId),
       entry,
-      amount: cell.month ? (item?.amounts.planned ?? null) : cell.row.template.amount,
+      // #126/#127: a budget item is edited in its own currency — start from the entry's amount, not the plan-currency planned.
+      amount:
+        cell.month && isFundBudgetKind(cell.row.kind) && entry?.amount != null
+          ? entry.amount
+          : cell.month
+            ? (item?.amounts.planned ?? null)
+            : cell.row.template.amount,
       editFrom: plan.editFrom,
       budget: budgetLimit && !(month?.closed ?? false) ? { status: 'loading' } : null,
     };

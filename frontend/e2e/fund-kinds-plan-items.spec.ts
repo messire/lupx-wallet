@@ -64,6 +64,25 @@ test('#125–#127: fund types, plan items «Накопление на цель»
   const currencies = await apiRequest<{ data: { id: string; code: string }[] }>(page, 'GET', '/currencies?limit=100');
   const usd = currencies.body!.data.find((c) => c.code === 'USD')!.id;
   const stamp = Date.now();
+  // The plan editor needs a primary wallet: on a fresh database (this spec alone) one is created and kept.
+  const wallets = await apiRequest<{ data: { id: string; isPrimary: boolean }[] }>(page, 'GET', '/wallets?limit=100');
+  if (!wallets.body!.data.some((w) => w.isPrimary)) {
+    const walletType = await apiRequest<IdDto>(page, 'POST', '/wallet-types', { name: `E2E #125 тип ${stamp}` });
+    const wallet = await apiRequest<IdDto>(page, 'POST', '/wallets', {
+      name: `E2E #125 основной ${stamp}`,
+      walletTypeId: walletType.body!.id,
+      currencyCode: 'USD',
+      initialBalanceAmount: 1000,
+      accountingStartDate: new Date().toISOString().slice(0, 10),
+    });
+    expect(wallet.status).toBe(201);
+    expect((await apiRequest(page, 'POST', `/wallets/${wallet.body!.id}/set-primary`)).status).toBeLessThan(300);
+  }
+  // Leftovers of an interrupted run of this spec would stand in the debt queue before the new debts — closed first.
+  const open = await apiRequest<{ data: { id: string; name: string; closedAt: string | null }[] }>(page, 'GET', '/funds?limit=200');
+  for (const left of open.body!.data.filter((f) => f.closedAt === null && /^E2E #12[567] /.test(f.name))) {
+    await apiRequest(page, 'POST', `/funds/${left.id}/close`, {});
+  }
   const funds: string[] = [];
   let planId: string | null = null;
 

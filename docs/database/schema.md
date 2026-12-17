@@ -796,6 +796,9 @@ CREATE TABLE funds.funds (
     contribution_start_date   date,                         -- начало, как задано пользователем
     schedule_revision         integer     NOT NULL DEFAULT 1,
     schedule_effective_from   date,                         -- первая дата текущей ревизии автоматического расписания
+    -- #125/#126 (ADR-0027 §1, §4; миграция 20261216215106_FundKindAndReserveJournal): тип фонда и начало журнала резервов.
+    kind                      varchar(16) NOT NULL DEFAULT 'Unclassified',  -- 'Unclassified' | 'Goal' | 'Debt'
+    reserve_journal_from      date,                         -- журнал резервов полон с этой даты; NULL — с начала фонда (новые фонды)
     CONSTRAINT ck_funds_target_positive CHECK (target_amount > 0),
     CONSTRAINT ck_funds_status          CHECK (status IN ('Active', 'Closed')),
     CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL)),
@@ -808,7 +811,9 @@ CREATE TABLE funds.funds (
         OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL
             AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)),
     CONSTRAINT ck_funds_contribution_amount CHECK (
-        (strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL))
+        (strategy = 'Fixed' AND contribution_amount > 0) OR (strategy <> 'Fixed' AND contribution_amount IS NULL)),
+    CONSTRAINT ck_funds_kind CHECK (kind IN ('Unclassified', 'Goal', 'Debt')),                -- #125
+    CONSTRAINT ck_funds_kind_debt_no_loan CHECK (kind <> 'Debt' OR linked_loan_id IS NULL)   -- #125: долг не связан с кредитом
 );
 CREATE INDEX ix_funds_created_at  ON funds.funds (created_at);
 CREATE INDEX ix_funds_currency    ON funds.funds (currency_id);
@@ -845,10 +850,31 @@ CREATE TABLE funds.fund_spendings (
     amount                   numeric     NULL,       -- CHECK ck_fund_spendings_amount_positive снят
     currency_id              uuid        NULL,
     spending_date            date        NULL,
+    fund_kind                varchar(16) NOT NULL DEFAULT 'Unclassified',  -- #125/#126 (критик C2): тип фонда на момент записи расхода
     CONSTRAINT pk_fund_spendings PRIMARY KEY (operation_id),  -- заменил PK по id и ux_fund_spendings_operation
-    CONSTRAINT ck_fund_spendings_manual_rate_positive CHECK (manual_rate IS NULL OR manual_rate > 0)
+    CONSTRAINT ck_fund_spendings_manual_rate_positive CHECK (manual_rate IS NULL OR manual_rate > 0),
+    CONSTRAINT ck_fund_spendings_fund_kind CHECK (fund_kind IN ('Unclassified', 'Goal', 'Debt'))
 );
 CREATE INDEX ix_fund_spendings_fund ON funds.fund_spendings (fund_id);
+
+-- #126 (ADR-0027 §4; миграция 20261216215106_FundKindAndReserveJournal): датированный журнал изменений резерва — только добавление.
+CREATE TABLE funds.fund_reserve_entries (
+    id            uuid        PRIMARY KEY,
+    fund_id       uuid        NOT NULL,              -- funds.funds.id (без FK: журнал — история, строки не удаляются вместе с аллокациями)
+    wallet_id     uuid        NOT NULL,              -- кошелёк аллокации (без FK)
+    account_id    uuid        NOT NULL,              -- счёт аллокации (без FK)
+    currency_id   uuid        NOT NULL,              -- валюта счёта = валюта amount
+    amount        numeric     NOT NULL,              -- со знаком: > 0 — резерв, < 0 — снятие; в валюте счёта
+    business_date date        NOT NULL,              -- бизнес-дата сохранения изменения (пояс пользователя), не дата наступления
+    reason        varchar(48) NOT NULL,              -- 'Reserve:<FundReserveReason>' | 'Release:<FundReleaseReason>'
+    operation_id  uuid,                              -- операция, снявшая/вернувшая резерв (расход фонда, платёж кредита), иначе NULL
+    recorded_at   timestamptz NOT NULL,
+    fund_kind     varchar(16) NOT NULL DEFAULT 'Unclassified',  -- критик C2: тип фонда на момент строки, не текущий
+    CONSTRAINT ck_fund_reserve_entries_amount    CHECK (amount <> 0),
+    CONSTRAINT ck_fund_reserve_entries_fund_kind CHECK (fund_kind IN ('Unclassified', 'Goal', 'Debt'))
+);
+CREATE INDEX ix_fund_reserve_entries_fund ON funds.fund_reserve_entries (fund_id);
+CREATE INDEX ix_fund_reserve_entries_date ON funds.fund_reserve_entries (business_date);
 
 -- В9: сколько резерва фонда сейчас «снято» одной операцией — расходом фонда или платежом связанного кредита.
 CREATE TABLE funds.fund_linked_releases (
@@ -925,6 +951,7 @@ CREATE UNIQUE INDEX ux_fund_contribution_executions_key
 - **Планы резервирования (ADR-0017 §14), `fund_reserve_plans`.** Дочерняя сущность агрегата `Fund` (тот же токен `updated_at` фонда). План резерв не создаёт и аллокации не меняет — он учитывается только в прогнозе `GET /reporting/financial-plan`. Наступления не хранятся: `Once` — в `start_date`, `Monthly` — каждый месяц в число `start_date` (в коротком месяце — последний день) до `end_date` включительно. `currency_id` — валюта счёта на момент сохранения (валюта счёта неизменна, ADR-0014 §7): сумма плана остаётся показуемой и после удаления счёта (тогда `walletId` в API — `null`). Закрытие фонда планы не удаляет, удаление фонда удаляет их каскадом. Миграция только добавляет таблицу (backward-compatible).
 - **Стратегии и взносы (R3, ADR-0023).** Миграция `20261212234258_FundStrategiesAndContributions` — только добавление: колонки фонда и плана с умолчаниями (существующие фонды — `Manual`, приоритет 0), таблица `fund_contribution_executions`, CHECK и уникальный индекс ключа наступления. Существующим планам резервирования миграция ставит `tracking_start = effective_from` = бизнес-дата миграции (пояс из `reference_data.user_settings`, если таблица есть, иначе UTC) и `reconcile_on_tracking_start = true`: старые связи «резерв ↔ наступление» не угадываются, наступление в `tracking_start` ждёт сверки пользователем. Исполнение меняет аллокацию на разницу итоговой суммы в той же транзакции фонда (токен `updated_at` фонда); одновременная вставка того же ключа ловится индексом `ux_fund_contribution_executions_key` (`409`). Записи исполнений не удаляются при расходах, снятии резерва и смене расписания; удаляются только каскадом с фондом.
 - **Атрибуция сверки (release blocker #97, ADR-0023 §6).** Миграция `20261213133132_ReconciliationAttribution` — только добавление: `fund_allocations.initial_amount` (резерв на счёте на дату перехода; для фондов с legacy-планами — `amount` минус `executed_amount − reconciled_amount` исполнений этого счёта, иначе 0) и `fund_contribution_executions.reconciled_amount` (у существующих сверок = `executed_amount`), CHECK-ограничения. Сверка не может поднять свою часть выше `initial_amount` минус части других сверок фонда на этом счёте. Строки и ID не удаляются и не переименовываются. Миграция `20261213140350_ReconciliationObligation` — только добавление: `fund_contribution_executions.awaits_reconciliation` (существующие строки — `false`) и CHECK. Строка с `awaits_reconciliation = true` создаётся, когда план с несверенным взносом дня перехода получает новую ревизию, дату окончания раньше перехода или фонд переходит на автоматическую стратегию: взнос сохраняется под прежним ключом и ждёт сверки (ADR-0023 §6, решение владельца 2026-12-13); первая сверка снимает пометку.
+- **Тип фонда и журнал резервов (#125/#126, [ADR-0027](../architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) §1, §4, §8).** Миграция `20261216215106_FundKindAndReserveJournal` — только добавление: `funds.kind` (у всех существующих фондов `'Unclassified'`, тип не угадывается — в том числе по `linked_debt_id`; инвентаризация legacy-связей — `backend/scripts/issue125-legacy-fund-links-inventory.sql`, только чтение), `funds.reserve_journal_from` (у существующих — бизнес-дата миграции в поясе `reference_data.user_settings.time_zone_id`, без таблицы/пояса — UTC; критик N3), `fund_spendings.fund_kind` (существующие — `'Unclassified'`), таблица `fund_reserve_entries`, CHECK и индексы. Журнал пишется `FundsUnitOfWork` в той же транзакции из событий `FundReserved`/`FundReleased`; строка получает бизнес-дату сохранения и тип фонда в этот момент (`fund_kind`), расход фонда — тип при записи (`fund_spendings.fund_kind`): смена типа позже не переписывает факт и возвраты закрытых месяцев статьи плана (критик C2). Факт взносов статьи — причины `Reserve:Manual`, `Reserve:Contribution`, `Release:ContributionUndone`; ручное снятие (`Release:Manual`), закрытие фонда (`Release:FundClosed`) и снятие расходом или платежом (`Release:LinkedPayment`) взносами не считаются (критик C1). Месяц, начавшийся раньше `reserve_journal_from`, по факту — `Partial`. **`Down`** отказывает (`RAISE EXCEPTION`, ничего не меняя), если у фонда выбран тип, в журнале есть хотя бы одна строка или у расхода записан тип ≠ `Unclassified` (критик N7 — как `AddOperationDescription.Down`); иначе удаляет таблицу, колонки и CHECK.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`

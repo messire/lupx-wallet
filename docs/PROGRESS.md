@@ -37,6 +37,10 @@
 - Касание проверено эмуляцией (CDP touch в headless Chromium), не на реальном телефоне; Safari/iOS и Firefox не проверялись. Нативный DnD ссылки при настоящей мыши в CDP-вводе не воспроизводится (CDP не запускает системный drag) — защита (`dragstart` отменяется) покрыта unit-тестом.
 - Пользовательская проверка на staging перед релизом — по DoD issue.
 
+### Баги, найденные и исправленные (критик, раунд 1)
+
+- Критик (2026-12-17, `/mnt/project-files/issues125-130/critic-1.md`): по #128 замечаний нет — директива подключена во всех 8 рендерерах, поиск цели по контракту, очистка состояния проверена.
+
 ## Issue #130 — описание дохода и расхода, поиск и подсказки (2026-12-16)
 
 Ветка `wt-desc` (от `origin/staging` 14d2be4); не влита. Сценарий — [UC-14a](requirements/user-scenarios.md); контракт — `docs/api/openapi.yaml` (`Operation.description`, `search`, `GET /operations/description-suggestions`), [api-design.md](api/api-design.md) «Описание операции, поиск и подсказки»; БД — [schema.md](database/schema.md) (`operations.transactions.description`).
@@ -68,7 +72,7 @@
 - **Длина** — кодовые точки Unicode (эмодзи = 1); `varchar(255)` Postgres считает так же.
 - **Регистр** при поиске и дедупликации — по локали БД (`C.UTF-8`/UTF-8: кириллица работает).
 - **Индекс** не добавлен (без `pg_trgm`): подсказки сужает `ix_transactions_operation_type`, поиск — прочие фильтры; объём данных одного владельца мал.
-- Описание показывается в журнале «Операции» и в списке операций детали кошелька; виджеты главной («Быстрая запись», последние операции) не менялись.
+- Описание показывается в журнале «Операции», в списке операций детали кошелька и (критик N8) в «Последних операциях» главной; поле «Описание» с подсказками есть и в «Быстрой записи» главной и в форме «Расход в счёт фонда».
 - Операции, создаваемые не формой (исполнение взноса фонда, плана, платёж по кредиту), создаются без описания.
 
 ### Баги, найденные и исправленные по ходу
@@ -76,6 +80,13 @@
 - Одиночные суррогаты в `[InlineData]` xUnit заменяет на U+FFFD — тесты строят строку во время выполнения.
 - Устаревший список подсказок давал выбрать по ArrowDown вариант, не содержащий введённого текста, — `suggest-input` фильтрует показанные варианты по текущему тексту.
 - Помощники описания перенесены в `data-access/operations`, т. к. деталь кошелька (feature `wallets`) не может импортировать feature `operations` (`check:boundaries`).
+
+### Баги, найденные и исправленные (критик, раунд 1)
+
+Критик — `/mnt/project-files/issues125-130/critic-1.md`, исправления — `/mnt/project-files/issues125-130/fixes-1.md` (2026-12-17).
+
+- **M5 — подсказки не находили `%`, `_`, `\`.** Шаблон экранировался обратной косой чертой, но `ILIKE` в Npgsql/EF без `ESCAPE` не гарантирует её как escape-символ → `OperationRepository` (подсказки и `search`) — явный `ESCAPE '\'`. Тест: I `OperationDescriptionApiTests.Suggestions_MatchPercentUnderscoreAndBackslashLiterally` (до исправления — пустой список, падал).
+- **N8 — описания не было в «Быстрой записи», «Последних операциях» главной и «Расходе в счёт фонда».** `POST /funds/{id}/spendings` принимает `description` (правила #130) и передаёт его созданному расходу (`OperationRecordRequest.Description`); поле «Описание» с подсказками по типу — в `dashboard-quick-entry` и `spending-form`; последние операции главной показывают описание после даты и кошелька. Тесты: I `OperationDescriptionApiTests.FundSpending_TakesTheOptionalDescriptionOfItsExpense` (до — 201 вместо 400 на 256 символов), F `dashboard-quick-entry.component.spec` (3, новый файл), `spending-form.component.spec` (2 «critic N8»), `dashboard-page.component.spec` «critic N8» (до — падал). До исправления спеки форм не компилировались (нет поля/методов).
 
 ### Ограничения / замечено попутно
 
@@ -109,7 +120,7 @@
 | 126-R3 | Последовательное распределение по ёмкости; без повторного резерва; избыток — следующему; без долгов — свободно | `FinancialPlanCalculator` (распределение статей) | U `Budget_130_…`, `Reserve_80_…`, `Without_queued_debts_…`; I `Debt_budget_200_a_month_…` | ✅ |
 | 126-R4 | Примеры; пересчёт открытых, история не переписывается; прогноз покрытия; горизонт; риск просрочки | `debtQueue` (`coveredMonth`, `BeyondHorizon`, `overdueRisk`) | U `Debt_500_with_100_a_month_…`, `Coverage_after_the_return_date_…`, `Not_covered_within_the_horizon_…`; I `Debt_budget_200_…` (очередь 2027-01/2027-02); E (апрель/июнь, «не успевает») | ✅ |
 | 126-R5 | Валюта бюджета явная; единая политика FX; нет курса → RateMissing, не 0 | конвертация Latest; остановка распределения на фонде без курса | U `A_debt_in_another_currency_…`, `A_missing_rate_stops_…` | ✅ |
-| 126-R6 | В месяце статьи бюджет авторитетен, графики тех же фондов не складываются; доли — оценка без счёта | подавление собственных наступлений; резервы `Estimated`/`PlanBudget` без счёта | U `Parts_lower_free_not_cash`, `Zero_amount_skips_the_month_and_still_suppresses_…`; I `Debt_budget_200_…` (резерв `Estimated`, счёт `null`, `mainPage.matches`) | ⚠️ страница «Фонды» показывает собственный график фонда (см. «Ограничения») |
+| 126-R6 | В месяце статьи бюджет авторитетен, графики тех же фондов не складываются; доли — оценка без счёта | подавление собственных наступлений; резервы `Estimated`/`PlanBudget` без счёта | U `Parts_lower_free_not_cash`, `Zero_amount_skips_the_month_and_still_suppresses_…`; I `Debt_budget_200_…` (резерв `Estimated`, счёт `null`, `mainPage.matches`) | ✅ после критика M7: страница «Фонды» и «Взносы» показывают собственный график, но в месяцах статьи помечают его «по статье плана» и не предлагают исполнить |
 | 126-R7 | План/факт: план — бюджет; факт — взносы; возвраты отдельно; нереконструируемое — Partial | журнал `fund_reserve_entries`, `fundBudget.actual/repaid`, `ActualIncomplete` | U `Current_month_distributes_the_planned_minus_…`, `A_month_before_the_reserve_journal_…`; I `A_contribution_made_this_month_is_the_actual_…` | ✅ |
 | 126-R8 | Применимость, конкурентность, история, API, миграции, документы | статьи — в JSON шаблона/месяцев (без миграции Planning); OpenAPI, ADR-0027 | I контракт `FinancialPlanContract` (каждое поле `FinancialPlan*` непусто), `FinancialPlanApiTests` | ✅ |
 | 126-D1 | Набор тестов | U `FinancialPlanDebtQueueTests` (16), I `FinancialPlanFundBudgetsApiTests` (8): `Editing_the_budget_and_archiving_the_plan_keep_the_actual_history`, `Own_fixed_schedule_is_not_added_in_the_item_month_an_earlier_partly_executed_occurrence_keeps_its_rest` (частично исполненное наступление прошлого месяца сохраняет остаток 30 из 50), `A_stale_version_is_the_version_conflict_and_changes_nothing` | — | ✅ |
@@ -128,6 +139,8 @@
 
 `dotnet build` — 0 ошибок; unit backend 1833/1833; integration 835/835 (БД `it_funds`); `ng build` (production) — OK; `check:boundaries` — OK; unit фронтенда 190 файлов / 2615 тестов. Playwright на реальном API + БД (`e2e_funds` с нуля, заглушка Frankfurter): `fund-kinds-plan-items` 1/1 и регрессия `financial-plan` 1, `financial-plan-editor` 1, `financial-plan-cabinet` 1, `financial-plan-switching` 1, `financial-plan-attribution` 1, `fund-strategies` 4, `fund-linked-execution` 1, `funds` 1, `plan-links` 4, `loans-schedule` 2, `main-planning-scope` 1, `spending-plans` 1, `transfers` 6 — всё зелёное. Скриншоты 8 тем × 1440/390 (список, форма долга, действия, детали, редактор, разбивка бюджета, план/факт) — `/mnt/project-files/issues125-130/funds/themes/`.
 
+**После исправлений критика, раунд 1 (2026-12-17, общая ветка #125–#128, #130):** `dotnet build` — 0 ошибок, 0 предупреждений; unit backend 1858/1858; integration 853/853 (БД `it_fix`); `ng build` (production) — OK, только прежние предупреждения бюджета стилей; `ng test` — 195 файлов / 2669 тестов; `check:boundaries` — OK. Playwright в этом цикле не запускался (вне объёма по решению владельца).
+
 ### Допущения (самая консервативная трактовка, решения не запрашивались)
 
 - Межплановый конфликт статьи проверяется **во всех областях** (scope), а не только в той же: одни долги не должны бюджетироваться дважды. Сумма 0 конфликта не создаёт.
@@ -139,10 +152,10 @@
 
 ### Ограничения / риски
 
-- Страница «Фонды» и список «Взносы» показывают собственный график фонда и в месяцах, где бюджет статьи авторитетен (сам план расписание фонда не меняет); проекция, матрица, главная и дневной лимит — с учётом статьи.
+- Страница «Фонды» и список «Взносы» показывают собственный график фонда и в месяцах, где бюджет статьи авторитетен (сам план расписание фонда не меняет), но с пометкой «в этом месяце — по статье „…“ плана „…“» и без кнопки исполнения (критик M7); проекция, матрица, главная и дневной лимит — с учётом статьи.
 - Дата фактического возврата долга не прогнозируется (у долга нет графика) — только месяц покрытия резервом.
 - Факт взносов до начала журнала резервов (существующие фонды — до даты миграции) — `Partial`.
-- `Down` миграции отказывает, если хоть один фонд получил тип.
+- `Down` миграции отказывает, если хоть один фонд получил тип, в журнале резервов есть строка или у расхода фонда записан тип (критик N7).
 
 ### Баги, найденные и исправленные
 
@@ -152,6 +165,36 @@
 - (повторный прогон) e2e `fund-kinds-plan-items.spec.ts` падал на чистой БД: редактору нужен основной кошелёк, а оставшиеся от прерванного прогона долги вставали в очередь раньше новых — спецификация создаёт основной кошелёк при его отсутствии и закрывает свои остатки до проверки очереди.
 - Детали фонда показывали строку «Кредит: нет» у каждого фонда, хотя новые связи с кредитом не создаются — строка выводится только у legacy-фонда со связью.
 - Межплановый `409` статьи читался клиентом как «План изменился» (общий тип `planning-conflict`) — свой тип `financial-plan-fund-budget-conflict`, текст ошибки показывается в форме.
+
+### Баги, найденные и исправленные (критик, раунд 1)
+
+Критик — `/mnt/project-files/issues125-130/critic-1.md`, исправления и проверка «тест падал до исправления» — `/mnt/project-files/issues125-130/fixes-1.md` (2026-12-17). Обозначения тестов — как в матрице.
+
+- **C1 — ручное снятие резерва раздувало распределение текущего месяца.** `Release:Manual` считался «отрицательным взносом»: факт −50 → распределялось 250 при бюджете 200. Факт статьи — только `Reserve:Manual`, `Reserve:Contribution`, `Release:ContributionUndone` (`FundReserveEntry.ContributionReasons`); распределяемое = `clamp(план − max(0, факт), 0, план)`. Тесты: U `A_negative_actual_of_the_month_never_distributes_more_than_the_planned_amount`, I `A_manual_release_in_the_month_never_distributes_more_than_the_budget`.
+- **C2 — смена типа фонда переписывала факт и возвраты закрытых месяцев.** Принадлежность к «долгам» бралась из текущего `funds.kind`. Строка журнала и расход фонда хранят тип на момент записи (`fund_reserve_entries.fund_kind`, `fund_spendings.fund_kind`, в той же миграции); возвраты матрицы — по `DebtReturnOperationIds`. Тест: I `A_type_change_never_rewrites_the_actual_and_the_returns_of_a_closed_month`.
+- **M1 — резерв на счёте без курса считался нулём.** «Осталось обеспечить» неизвестно (`leftToProvide = null`), распределение на этом фонде останавливается (`RateMissing`, предупреждение «Нет курса для резерва „…“»); `debtQueue[].leftToProvide` — nullable в OpenAPI и клиенте. Тест: U `A_reserve_without_a_rate_makes_the_capacity_unknown_and_stops_the_distribution`.
+- **M2 — ложный «риск просрочки» при покрытии в месяце возврата до даты.** Сравнивается дата покрытия с датой возврата (`coveredOn > targetDate`), а не месяцы. Тест: U `Covered_in_the_month_of_the_return_date_before_the_date_is_no_risk`.
+- **M3 — закрытые месяцы статей по текущему курсу.** Закрытый месяц — Historical: план на конец месяца, строки факта/возвратов — на свою дату (`GetFinancialPlanQuery` запрашивает эти даты). Тест: U `A_closed_month_is_valued_by_the_historical_rates_not_by_today` (до — 110 вместо 120).
+- **M4 — межплановая проверка цели несимметрична.** Наш `GoalSaving` > 0 ↔ их `GoalSaving` > 0 или `Fund`, наша ссылка `Fund` ↔ их `GoalSaving` > 0; 0 не конфликтует; проверка и при правке периода/области плана. Тест: I `A_legacy_fund_link_and_a_goal_saving_of_the_same_goal_in_two_plans_are_a_409_in_either_order` (до — 200).
+- **M6 — `schema.md` не описывал изменения Funds.** Раздел `funds` дополнен (`kind`, `reserve_journal_from`, CHECK, `fund_reserve_entries` с индексами, `fund_spendings.fund_kind`, миграция и `Down`); в ADR-0027 §1 тип колонки исправлен на `character varying(16)`. Документация, без теста.
+- **M7 — в месяцах статьи собственный график фонда предлагался к исполнению.** `GET /reporting/fund-contributions` отдаёт `planBudgetMonths`; «Взносы» в такие месяцы не предлагают исполнение и пишут «в этом месяце — по статье „…“ плана „…“», детали фонда — у «Следующего взноса». Тесты: I `The_contributions_list_marks_the_months_where_the_plan_item_supersedes_the_own_schedule` (до — нет поля), F `fund-contributions.component.spec` и `funds-page.component.spec` «critic M7» (до — не компилировались: нет поля).
+- **M8 — PATCH `/funds/{id}` обнулял пропущенные поля.** Эндпоинт различает «нет поля» и `null` (`FundUpdateOmissions`): отсутствующие `targetDate`, `priority`, `strategy`, `contribution`, `creditorName` сохраняются; при смене на `Goal` отсутствующий кредитор очищается. Тест: I `FundKindsApiTests.Patch_keeps_absent_fields_and_clears_explicit_nulls` (до — приоритет 0).
+- **N1 — неокруглённые суммы FX.** Не баг: правило ADR-0012 М19 — суммы в пересчёте не округляются, округляет клиент при показе; зафиксировано в ADR-0027 §6 и api-design. Кода нет.
+- **N2 — сырая ISO-дата и «погашен» у цели.** `fund-budget-breakdown`: дата через `formatDateText`, у `GoalSaving` статус `Repaid` — «цель достигнута». Тест: F `fund-budget-breakdown.component.spec` (3, новый файл; до — не компилировался); прежний тест `saved-plan-matrix.component.spec` ожидал сырую дату — исправлен.
+- **N3 — `reserve_journal_from` = `CURRENT_DATE` сервера БД.** Миграция берёт бизнес-дату в поясе `reference_data.user_settings` (без него — UTC). Тест: I `Migration_on_existing_funds_…` (зона с датой, отличной от UTC; до — расхождение дат).
+- **N4 — журнал датируется датой сохранения.** Осознанное правило, записано в ADR-0027 §4 (взнос — когда деньги отложены; прошлые месяцы не переписываются).
+- **N5 — нет инвентаризации legacy-связей и `linked_debt_id`.** Скрипт только для чтения `backend/scripts/issue125-legacy-fund-links-inventory.sql` (связи с кредитом, фонды из долгов с подсказкой «кандидат в Debt», счётчики); тип по `linked_debt_id` не угадывается (ADR-0027 §1). Проверен на тестовой БД (синтаксис, 0 строк); на копии production не запускался — доступа нет, запуск — перед выкладкой.
+- **N6 — `startDate` игнорируется, POST без `kind` → `Unclassified`.** Записано в ADR-0027 §1 как допущение и вынесено владельцу — «Открытые пункты после критика» ниже.
+- **N7 — `Down` удалял датированный журнал.** `Down` отказывает и при строках журнала или типе у расхода (как `AddOperationDescription.Down`). Тест: I `Down_refuses_while_the_reserve_journal_has_a_line_and_loses_nothing` (до — не отказывал); `Stage2DownGuardsTests` и тест миграции очищают журнал перед `Down`.
+- **N9 — legacy-ссылка `Fund` на долг из очереди молча получала 0.** Строка получает пояснение «график заменён статьёй „Погашение долгов“»/«„Накопление на цель“», матрица показывает его. Тест: I `A_legacy_fund_link_of_a_queued_debt_in_an_item_month_says_the_item_replaces_its_schedule` (до — `reason = null`).
+- **N10 — повтор после сбоя и переключение планов с новыми статьями отдельно не проверены.** Остаётся ограничением (127-A2 ⚠️), записано в ADR-0027 «Последствия» и ниже.
+- **N11 — слабый unit-тест текущего месяца.** Тест моделирует взнос 60 вместе с резервом (ёмкость уменьшается) → распределение 60, «осталось обеспечить» 900.
+
+### Открытые пункты после критика (решение владельца, следующий цикл)
+
+- **N6.** `POST /funds` без `kind` создаёт `Unclassified`, присланный `startDate` игнорируется без ошибки — совместимость старых клиентов. Вариант строже: `400` без `kind` и со `startDate`. Нужен ответ владельца.
+- **N10.** Отдельные тесты «повтор создания `DebtRepayment` после сбоя не создаёт вторую статью» и e2e переключения планов именно с новыми статьями (e2e — вне объёма текущего прогона по решению владельца).
+- **N5.** Запуск `backend/scripts/issue125-legacy-fund-links-inventory.sql` на копии production и решение владельца по фондам с `linked_debt_id` (тип выбирается вручную).
 
 ## Issue #120 — необязательная комиссия перевода (2026-12-16)
 

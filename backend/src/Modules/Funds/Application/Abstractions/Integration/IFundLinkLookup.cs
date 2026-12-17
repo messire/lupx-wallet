@@ -13,4 +13,8 @@ public interface IFundLinkLookup
 }
 
 /// <param name="LinkedLoanId">The fund is the reserve of this loan: its payments go by the loan schedule.</param>
-public sealed record FundLinkInfo(FundId FundId, string Name, CurrencyId CurrencyId, bool IsActive, Guid? LinkedLoanId);
+public sealed record FundLinkInfo(FundId FundId, string Name, CurrencyId CurrencyId, bool IsActive, Guid? LinkedLoanId)
+{
+    /// <summary>#125: Goal, Debt or Unclassified (the name of <see cref="Domain.FundKind"/>).</summary>
+    public string Kind { get; init; } = "Unclassified";
+}

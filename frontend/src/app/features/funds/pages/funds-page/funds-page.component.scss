@@ -40,3 +40,8 @@
     display: inline-flex;
   }
 }
+
+// #125: the type filter next to «Показывать закрытые».
+.toolbar__kind {
+  min-width: 11rem;
+}

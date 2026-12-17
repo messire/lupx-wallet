@@ -1,7 +1,7 @@
 import { InjectionToken, OutputEmitterRef, Type } from '@angular/core';
 
 /** The sources another module creates for a saved financial plan (#116, ADR-0025 §4): each with its own real form. */
-export type PlanSourceCreateKind = 'Loan' | 'Fund' | 'ExpenseCategory';
+export type PlanSourceCreateKind = 'Loan' | 'ExpenseCategory';
 
 /** A source created by its module (its command answered). */
 export interface PlanSourceCreated {

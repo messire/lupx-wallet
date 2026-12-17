@@ -40,6 +40,25 @@ public sealed class Fund : AggregateRoot<FundId>
 
     public FundStatus Status { get; private set; }
 
+    /// <summary>
+    /// #125: Goal (saving) or Debt (interest-free debt); Unclassified — a legacy fund without a reliable classification, outside the
+    /// debt queue. Only a debt has a creditor; a fund linked to a loan (legacy) can never be a Debt (it is not an interest-free debt).
+    /// Changing the type changes no money fact.
+    /// </summary>
+    public FundKind Kind { get; private set; }
+
+    /// <summary>
+    /// #126: the first business date the reserve journal (dated contributions) is complete for this fund; null — complete from the
+    /// start (a fund created after the journal exists). A fund that existed before the migration gets the migration date: its
+    /// earlier manual reserves have no date.
+    /// </summary>
+    public DateOnly? ReserveJournalFrom { get; private set; }
+
+    /// <summary>
+    /// #125: the debt queue of a financial plan (#126) takes this fund — an active Debt without a legacy loan link.
+    /// </summary>
+    public bool IsQueuedDebt => Kind == FundKind.Debt && LinkedLoanId is null && IsActive;
+
     // ---- Planning (ADR-0020 §4, R3) ----
 
     /// <summary>Date by which the target is to be provided (funded); never a payment date (B13 kept, ADR-0020 §4).</summary>
@@ -116,15 +135,18 @@ public sealed class Fund : AggregateRoot<FundId>
         DateOnly? startDate,
         Guid? linkedLoanId,
         FundPlanningValues? planning = null,
-        DateOnly? today = null)
+        DateOnly? today = null,
+        FundKind kind = FundKind.Unclassified)
     {
         ValidateDetails(name, targetAmount, creditorName);
+        ValidateKind(kind, creditorName, linkedLoanId);
         var values = planning ?? FundPlanningValues.Default;
         ValidatePlanning(values);
 
         var now = DateTimeOffset.UtcNow;
         var fund = new Fund
         {
+            Kind = kind,
             Id = id,
             Name = name.Trim(),
             TargetAmount = targetAmount,
@@ -154,10 +176,18 @@ public sealed class Fund : AggregateRoot<FundId>
         DateOnly? startDate,
         Guid? linkedLoanId,
         FundPlanningValues? planning = null,
-        DateOnly? today = null)
+        DateOnly? today = null,
+        FundKind? kind = null)
     {
         EnsureActive();
         ValidateDetails(name, targetAmount, creditorName);
+        var newKind = kind ?? Kind;
+        if (kind == FundKind.Unclassified && Kind != FundKind.Unclassified)
+        {
+            throw new FundKindInvalidException("Тип фонда можно выбрать только «Накопление» или «Долг».");
+        }
+
+        ValidateKind(newKind, creditorName, linkedLoanId);
         var values = planning ?? FundPlanningValues.Default;
         ValidatePlanning(values);
 
@@ -177,6 +207,7 @@ public sealed class Fund : AggregateRoot<FundId>
 
         var planningBefore = PlanningSnapshot();
         Name = name.Trim();
+        Kind = newKind;
         TargetAmount = targetAmount;
         CurrencyId = currencyId;
         CreditorName = NormalizeCreditorName(creditorName);
@@ -831,6 +862,27 @@ public sealed class Fund : AggregateRoot<FundId>
 
     private static string? NormalizeCreditorName(string? creditorName) =>
         string.IsNullOrWhiteSpace(creditorName) ? null : creditorName.Trim();
+
+    /// <summary>
+    /// #125: only a debt (or a legacy unclassified fund) has a creditor; a fund linked to a loan (legacy) cannot be an interest-free debt.
+    /// </summary>
+    private static void ValidateKind(FundKind kind, string? creditorName, Guid? linkedLoanId)
+    {
+        if (!Enum.IsDefined(kind))
+        {
+            throw new FundKindInvalidException("Недопустимый тип фонда.");
+        }
+
+        if (kind == FundKind.Goal && NormalizeCreditorName(creditorName) is not null)
+        {
+            throw new FundKindInvalidException("Кредитор указывается только у долга.");
+        }
+
+        if (kind == FundKind.Debt && linkedLoanId is not null)
+        {
+            throw new FundKindInvalidException("Фонд, связанный с кредитом, не может быть беспроцентным долгом.");
+        }
+    }
 
     private static void ValidateDetails(string name, decimal targetAmount, string? creditorName)
     {

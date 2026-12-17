@@ -231,3 +231,9 @@ public sealed class FinancialPlanStatusConflictException(string message) : Plann
 /// <summary>409: a closed month (its last day before today) keeps its assignments.</summary>
 public sealed class FinancialPlanMonthClosedException()
     : PlanningConflictException("Закрытый месяц плана не изменяется.");
+
+/// <summary>
+/// 409 (#126/#127): another open plan (of the other scope) already has a debt repayment item — or a saving for the same goal — in a
+/// month this plan would cover: the same debts must not be queued twice (never summed silently).
+/// </summary>
+public sealed class FinancialPlanFundBudgetConflictException(string message) : PlanningConflictException(message);

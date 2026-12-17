@@ -23,7 +23,7 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         var creditor = await Client.CreateCreditorAsync();
         var loanId = (await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m)).Id;
 
-        var first = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Первый", linkedLoanId: null);
+        var first = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Первый");
         await Client.ReserveFundAsync(first.Id, wallet.Id, 300m);
         (await Client.SpendAsync(first.Id, wallet.Id, expenseTypeId, 200m)).EnsureSuccessStatusCode();
 
@@ -31,7 +31,7 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         await Client.ReserveFundAsync(closed.Id, wallet.Id, 50m);
         (await Client.PostAsync($"/api/v1/funds/{closed.Id}/close", null)).EnsureSuccessStatusCode();
 
-        var second = await Client.CreateFundAsync(wallet.CurrencyId, 400m, name: "Второй", linkedLoanId: loanId);
+        var second = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 400m, loanId, name: "Второй");
         await Client.ReserveFundAsync(second.Id, wallet.Id, 150m);
 
         using var scope = Fixture.Factory.Services.CreateScope();

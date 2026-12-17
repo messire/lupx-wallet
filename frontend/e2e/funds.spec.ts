@@ -48,6 +48,8 @@ test('creates a fund, records an expense against it: «Осталось» decrea
   await page.getByRole('button', { name: 'Создать фонд' }).click();
   const form = page.getByRole('dialog', { name: 'Новый фонд' });
   await expect(form).toBeVisible();
+  // #125: the type is chosen first; the creditor is a field of a debt.
+  await form.getByRole('radiogroup', { name: 'Тип фонда' }).getByRole('radio', { name: 'Долг' }).check();
   await form.locator('input[formcontrolname="name"]').fill(fundName);
   const currency = form.locator('app-select[formcontrolname="currencyId"]').getByRole('combobox');
   await currency.click();

@@ -198,7 +198,7 @@ public sealed class PlanLinksApiTests(ApiTestFixture fixture) : IntegrationTestB
     {
         var s = await ArrangeAsync();
         var plan = await CreatePlanAsync(s.ExpenseTypeId, s.CurrencyId, s.Wallet.Id, Today.AddDays(3));
-        var loanFund = await Client.CreateFundAsync(s.CurrencyId, 1000m, name: "На ипотеку", linkedLoanId: s.Loan.Id);
+        var loanFund = await Fixture.CreateLegacyLoanFundAsync(Client, s.CurrencyId, 1000m, s.Loan.Id, name: "На ипотеку");
 
         (await LinkFundAsync(plan.Id, loanFund.Id)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }

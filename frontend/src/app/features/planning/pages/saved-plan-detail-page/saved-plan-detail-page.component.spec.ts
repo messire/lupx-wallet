@@ -566,12 +566,12 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
     it('a module panel whose create got no answer: the dialog warns and offers the existing records, though the flow was idle', () => {
       setUp({ tab: 'editor' });
       const component = fixture.componentInstance;
-      component.openEntry('Goals');
+      component.openEntry('Payments');
       fixture.detectChanges();
       expect(component.flow.state().phase).toBe('idle');
-      component.panelUnknown({ kind: 'Fund', where: { scope: 'template' } });
+      component.panelUnknown({ kind: 'Loan', where: { scope: 'template' } });
       fixture.detectChanges();
-      expect(component.flow.state()).toMatchObject({ planId: 'fp-1', phase: 'createUnknown', kind: 'Fund' });
+      expect(component.flow.state()).toMatchObject({ planId: 'fp-1', phase: 'createUnknown', kind: 'Loan' });
       const dialog = el().querySelector('[data-entry-dialog]')!;
       expect(dialog.querySelector('[data-create-unknown]')).not.toBeNull();
       expect(dialog.querySelector('[data-entry-link]')).not.toBeNull();
@@ -579,6 +579,46 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       for (const request of httpMock.match((r) => r.method === 'GET')) {
         request.flush(request.request.url.endsWith('/operation-types/tree') ? { data: [] } : page([]));
       }
+    });
+  });
+
+  describe('#126/#127: goal saving and debt repayment items', () => {
+    const debtEntry = { kind: 'DebtRepayment' as const, sourceId: 'd-key', name: null, amount: '100', operationTypeIds: [], excluded: false, currencyId: 'c-usd' };
+
+    it('a new debt budget goes into the template without a key; the existing one keeps its key and gets the new amount', () => {
+      setUp({ tab: 'editor' });
+      fixture.componentInstance.addFundBudget({ kind: 'DebtRepayment', sourceId: null, amount: '100', currencyId: 'c-usd', where: { scope: 'template' } });
+      let write = take('/financial-plans/fp-1/template', 'PUT');
+      expect(write.request.body.entries.at(-1)).toEqual({ kind: 'DebtRepayment', amount: '100', currencyId: 'c-usd' });
+      write.flush(savedPlanFixture({ version: 4, template: [debtEntry] }));
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+
+      fixture.componentInstance.addFundBudget({ kind: 'DebtRepayment', sourceId: null, amount: '50', currencyId: 'c-usd', where: { scope: 'month', month: '2027-01' } });
+      write = take('/financial-plans/fp-1/months/2027-01', 'PUT');
+      expect(write.request.body.entries).toEqual([{ kind: 'DebtRepayment', sourceId: 'd-key', amount: '50', currencyId: 'c-usd' }]);
+      write.flush(savedPlanFixture({ version: 5 }));
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+    });
+
+    it('EditItemAmount of a month: only that month, 0 skips it; the template keeps its amount', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture({ template: [debtEntry] }));
+      const component = fixture.componentInstance;
+      component.itemContext.set({
+        mode: 'cell',
+        row: matrixRowFixture({ kind: 'DebtRepayment', sourceId: 'd-key', name: 'Погашение долгов', group: 'Goals' }),
+        month: '2027-01',
+        item: null,
+        closed: false,
+        action: { action: 'EditItemAmount', reason: null, sourceCurrencyId: 'c-usd' },
+        inTemplate: true,
+        entry: debtEntry,
+        amount: '100',
+      });
+      component.runItem({ type: 'amount', amount: '0' });
+      const write = take('/financial-plans/fp-1/months/2027-01', 'PUT');
+      expect(write.request.body).toEqual({ version: 3, entries: [{ kind: 'DebtRepayment', sourceId: 'd-key', amount: '0', currencyId: 'c-usd' }] });
+      write.flush(savedPlanFixture({ version: 4 }));
+      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
     });
   });
 });

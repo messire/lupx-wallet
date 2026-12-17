@@ -14,7 +14,7 @@
 
       <div class="proj__main">
         <div class="proj__top">
-          <span class="cs-tag" aria-hidden="true">{{ fund.creditorName ? 'Обязательство' : 'Проект' }} {{ code(i) }}</span>
+          <span class="cs-tag" aria-hidden="true">{{ fund.kind === 'Debt' ? 'Обязательство' : 'Проект' }} {{ code(i) }}</span>
           @if (fund.reached) {
             <span class="cs-chip cs-chip--gold"><cs-icon name="check" [size]="12" />Цель достигнута</span>
           }
@@ -26,6 +26,9 @@
         <p class="proj__meta">
           @if (fund.creditorName) {
             <span>Кредитор: {{ fund.creditorName }}</span>
+          }
+          @if (fund.overdue || fund.kind === 'Unclassified') {
+            <span>{{ fund.overdue ? 'Срок возврата прошёл' : fund.kindLabel }}</span>
           }
           @if (fund.link; as link) {
             <a class="cs-link" [routerLink]="link.target.path" [queryParams]="link.target.query"><cs-icon name="link" [size]="14" />{{ link.label }}</a>

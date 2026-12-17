@@ -198,6 +198,9 @@ const walletsList: WalletsListViewModel = {
 const fund: FundCardViewModel = {
   id: 'f-1',
   name: 'Отпуск',
+  kind: 'Goal',
+  kindLabel: 'Накопление',
+  overdue: false,
   active: true,
   reached: false,
   creditorName: null,
@@ -219,7 +222,8 @@ const fundsList: FundsListViewModel = {
   funds: [
     fund,
     { ...fund, id: 'f-2', name: 'Ремонт', reached: true, progress: 100, percentText: '100', canReserve: false, deficitText: null, ratesNote: { text: 'Нет курса EUR', missing: true } },
-    { ...fund, id: 'f-3', name: 'Кредит', active: false, creditorName: 'Банк', canSpend: false, canReserve: false, loanPayment: { path: '/obligations/loans', query: { loanId: 'l-1' } } },
+    { ...fund, id: 'f-3', name: 'Кредит', kind: 'Unclassified', kindLabel: 'Тип не выбран', active: false, creditorName: 'Банк', canSpend: false, canReserve: false, loanPayment: { path: '/obligations/loans', query: { loanId: 'l-1' } } },
+    { ...fund, id: 'f-4', name: 'Долг Ивану', kind: 'Debt', kindLabel: 'Долг', overdue: true, creditorName: 'Иван' },
   ],
 };
 

@@ -93,7 +93,7 @@ describe('SavedPlanEditorComponent (#116)', () => {
       'Повседневные расходы',
       'Цели и накопления',
     ]);
-    for (const label of ['+ Доход', '+ Платёж', '+ Лимит', '+ Цель/накопление']) {
+    for (const label of ['+ Доход', '+ Платёж', '+ Лимит', '+ Накопление / долги']) {
       expect(el().textContent).toContain(label);
     }
     expect(el().querySelector('[data-add-any]')?.textContent).toContain('Добавить статью');

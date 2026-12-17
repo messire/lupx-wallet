@@ -6,9 +6,10 @@ using MediatR;
 namespace LupexWallet.Funds.Application;
 
 /// <summary>
-/// PATCH /funds/{id}: all editable fields are passed in full. The currency can change only
-/// before the first reserve and the first spending; a new currency must be active. A changed link (or
-/// currency) is checked by FundLinkValidator; a cancelled loan may stay linked but cannot be linked anew.
+/// PATCH /funds/{id}: the editable fields are passed in full. The currency can change only before the first reserve and the first
+/// spending; a new currency must be active. #125: the type — omitted keeps the current one; the start date is not editable (the
+/// stored one is kept); the legacy loan link is kept as is: an omitted/null link never clears it, another loan is 400 (no new links).
+/// A changed currency of a linked fund is checked by FundLinkValidator.
 /// </summary>
 public sealed record UpdateFundCommand(
     Guid Id,
@@ -21,6 +22,9 @@ public sealed record UpdateFundCommand(
 {
     /// <summary>R3 (ADR-0020 §4): passed in full like the other fields; null — Manual with priority 0.</summary>
     public FundPlanningValues? Planning { get; init; }
+
+    /// <summary>#125: Goal or Debt; null — keep the current type.</summary>
+    public FundKind? Kind { get; init; }
 }
 
 public sealed class UpdateFundCommandHandler(
@@ -43,7 +47,13 @@ public sealed class UpdateFundCommandHandler(
             _ = await currencyLookup.GetAsync(currencyId, cancellationToken) ?? throw new FundCurrencyNotFoundException();
         }
 
-        var linkChanged = request.LinkedLoanId != fund.LinkedLoanId;
+        // #125: no new links; an omitted (null) link keeps the legacy one — never cleared silently.
+        if (request.LinkedLoanId is { } requestedLink && requestedLink != fund.LinkedLoanId)
+        {
+            throw new FundLoanLinkNotAllowedException();
+        }
+
+        var linkedLoanId = fund.LinkedLoanId;
         var currencyChanged = currencyId != fund.CurrencyId;
         var planning = request.Planning ?? FundPlanningValues.Default;
         Fund.ValidatePlanning(planning);
@@ -59,10 +69,10 @@ public sealed class UpdateFundCommandHandler(
 
         var today = businessDateProvider is null ? (DateOnly?)null : (await businessDateProvider.GetAsync(cancellationToken)).Today;
         fund.Update(
-            request.Name, request.TargetAmount, currencyId, request.CreditorName, request.StartDate, request.LinkedLoanId, planning, today);
-        if (linkChanged || currencyChanged)
+            request.Name, request.TargetAmount, currencyId, request.CreditorName, fund.StartDate, linkedLoanId, planning, today, request.Kind);
+        if (currencyChanged)
         {
-            await linkValidator.EnsureValidAsync(request.LinkedLoanId, currencyId, isNewLink: linkChanged, cancellationToken);
+            await linkValidator.EnsureValidAsync(linkedLoanId, currencyId, isNewLink: false, cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

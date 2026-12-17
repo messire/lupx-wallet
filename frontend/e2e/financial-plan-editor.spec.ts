@@ -397,7 +397,7 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     // Rent 750 (an existing record), loan 500, fund 1000
     await linkExisting(page, 'Payments', null, rentName, rent.body!.id);
     await linkExisting(page, 'Payments', 'Loan', loanName, loan.body!.id);
-    await linkExisting(page, 'Goals', null, fundName, fundId);
+    await linkExisting(page, 'Goals', 'Fund', fundName, fundId);
 
     // Limits Продукты 400, Развлечения 200
     await addEveryday(page, 'Продукты', '400', foodType);

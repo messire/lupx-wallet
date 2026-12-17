@@ -33,6 +33,24 @@ public sealed class FundReservePlansSource(
             .ToList();
     }
 
+    public async Task<IReadOnlyList<FundContributionLine>> ListContributionLinesAsync(
+        DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        var reasons = new[] { "Reserve:Manual", "Reserve:Contribution", "Release:Manual", "Release:ContributionUndone" };
+        var rows = await (
+                from e in dbContext.FundReserveEntries.AsNoTracking()
+                join f in dbContext.Funds.AsNoTracking() on e.FundId equals f.Id into joined
+                from f in joined.DefaultIfEmpty()
+                where e.BusinessDate >= @from && e.BusinessDate <= to && reasons.Contains(e.Reason)
+                orderby e.BusinessDate, e.RecordedAt
+                select new { Entry = e, IsDebt = f != null && f.Kind == Domain.FundKind.Debt && f.LinkedLoanId == null })
+            .ToListAsync(cancellationToken);
+        return rows.Select(r => new FundContributionLine(r.Entry.FundId, r.Entry.AccountId, r.Entry.CurrencyId, r.Entry.BusinessDate, r.Entry.Amount)
+        {
+            IsDebt = r.IsDebt,
+        }).ToList();
+    }
+
     public async Task<IReadOnlyList<FundScheduleView>> ListSchedulesAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         if (from > to)

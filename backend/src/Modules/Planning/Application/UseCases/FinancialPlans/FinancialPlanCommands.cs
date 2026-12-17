@@ -128,6 +128,50 @@ public sealed record SavedFinancialPlanRevisionDto(
 /// is then shown explicitly as unavailable (ADR-0020 §5). Everyday assignments of a month must not overlap by type with each
 /// other nor with the linked budget categories.
 /// </summary>
+/// <summary>
+/// #126/#127: one queue of the same debts and one saving per goal over all open plans — the plans of the other scope covering the same
+/// months must not have a debt repayment item (or a saving for the same goal) in a month where <paramref name="plan"/> has one (409).
+/// The plans of the same scope never overlap (ADR-0024 §2). Called under the period lock.
+/// </summary>
+public static class FinancialPlanFundBudgets
+{
+    public const string DebtRepaymentName = "Погашение долгов";
+
+    public static bool HasAny(IEnumerable<FinancialPlanEntry> entries) => entries.Any(e => e.IsFundBudget && !e.Excluded);
+
+    public static async Task EnsureNoConflictAsync(
+        IFinancialPlanRepository repository, FinancialPlan plan, DateOnly asOf, CancellationToken cancellationToken)
+    {
+        var months = plan.ResolveAll().Where(m => !FinancialPlan.IsClosed(m.Month, asOf) && m.Entries.Any(e => e.IsFundBudget)).ToList();
+        if (months.Count == 0)
+        {
+            return;
+        }
+
+        var others = (await repository.ListOpenAsync(plan.PeriodFrom, plan.PeriodTo, cancellationToken)).Where(p => p.Id != plan.Id).ToList();
+        foreach (var month in months)
+        {
+            var debt = month.Entries.Any(e => e.Kind == FinancialPlanItemKind.DebtRepayment && e.Amount > 0m);
+            var goals = month.Entries.Where(e => e.Kind == FinancialPlanItemKind.GoalSaving).Select(e => e.SourceId).ToHashSet();
+            foreach (var other in others.Where(o => o.CoversMonth(month.Month)))
+            {
+                var theirs = other.Resolve(month.Month).Entries;
+                if (debt && theirs.Any(e => e.Kind == FinancialPlanItemKind.DebtRepayment && e.Amount > 0m))
+                {
+                    throw new FinancialPlanFundBudgetConflictException(
+                        $"В {month.Month:yyyy-MM} погашение долгов уже запланировано в плане «{other.Name}» — очередь одних и тех же долгов задаётся в одном плане.");
+                }
+
+                if (theirs.FirstOrDefault(e => e.Kind is FinancialPlanItemKind.GoalSaving or FinancialPlanItemKind.Fund && goals.Contains(e.SourceId)) is not null)
+                {
+                    throw new FinancialPlanFundBudgetConflictException(
+                        $"В {month.Month:yyyy-MM} эта цель уже есть в плане «{other.Name}» — накопление на неё задаётся в одном плане.");
+                }
+            }
+        }
+    }
+}
+
 public sealed class FinancialPlanReferences(
     IPlannedTransactionRepository plannedTransactions,
     ILoanLinkLookup loanLookup,
@@ -172,7 +216,15 @@ public sealed class FinancialPlanReferences(
                 continue;
             }
 
-            if (known.Contains(entry.Key))
+            if (entry.IsFundBudget && entry.CurrencyId is { } budgetCurrency
+                && !plan.ResolveAll().SelectMany(m => m.Entries).Any(k => k.CurrencyId == budgetCurrency)
+                && budgetCurrency != plan.CurrencyId.Value
+                && await currencyLookup.GetAsync(new CurrencyId(budgetCurrency), cancellationToken) is null)
+            {
+                throw new FinancialPlanEntryInvalidException("Валюта статьи не найдена среди активных.");
+            }
+
+            if (known.Contains(entry.Key) || entry.Kind == FinancialPlanItemKind.DebtRepayment)
             {
                 continue;
             }
@@ -198,6 +250,21 @@ public sealed class FinancialPlanReferences(
                     if (!fund.IsActive)
                     {
                         throw new FinancialPlanEntryInvalidException($"Фонд «{fund.Name}» закрыт.");
+                    }
+
+                    break;
+                case FinancialPlanItemKind.GoalSaving:
+                    // #127: only an existing active Goal fund; the plan never creates or changes it.
+                    var goal = await fundLookup.GetAsync(new FundId(entry.SourceId), cancellationToken)
+                        ?? throw new FinancialPlanEntryInvalidException("Цель не найдена.");
+                    if (!goal.IsActive)
+                    {
+                        throw new FinancialPlanEntryInvalidException($"Фонд «{goal.Name}» закрыт.");
+                    }
+
+                    if (goal.Kind != "Goal")
+                    {
+                        throw new FinancialPlanEntryInvalidException($"Фонд «{goal.Name}» — не накопление: выберите цель с типом «Накопление».");
                     }
 
                     break;
@@ -262,6 +329,7 @@ public sealed class FinancialPlanReferences(
             return new FinancialPlanEntryView(
                 (FinancialPlanEntryKind)(int)e.Kind, e.SourceId, hasSource ? source.Name : e.Name, e.Amount, e.Types)
             {
+                CurrencyId = e.CurrencyId,
                 UnavailableReason = hasSource ? source.Unavailable : null,
                 Direction = e.Kind == FinancialPlanItemKind.PlannedTransaction
                     ? directions.GetValueOrDefault(e.SourceId) ?? historyDirections?.GetValueOrDefault(e.SourceId)
@@ -307,6 +375,10 @@ public sealed class FinancialPlanReferences(
         {
             sources[entry.Key] = entry.Kind switch
             {
+                FinancialPlanItemKind.DebtRepayment => (FinancialPlanFundBudgets.DebtRepaymentName, null),
+                FinancialPlanItemKind.GoalSaving => await fundLookup.GetAsync(new FundId(entry.SourceId), cancellationToken) is { } goal
+                    ? (goal.Name, !goal.IsActive ? "Фонд закрыт" : goal.Kind != "Goal" ? "Фонд больше не накопление" : null)
+                    : ("Цель", "Фонд удалён"),
                 FinancialPlanItemKind.PlannedTransaction => await PlannedAsync(entry.SourceId, directions, cancellationToken),
                 FinancialPlanItemKind.Loan => await loanLookup.GetAsync(new LoanId(entry.SourceId), cancellationToken) is { } loan
                     ? (loan.Name, loan.IsCancelled ? "Кредит отменён" : null)
@@ -536,14 +608,21 @@ public sealed class SetFinancialPlanTemplateCommandHandler(
     public async Task<SavedFinancialPlanDto> Handle(SetFinancialPlanTemplateCommand request, CancellationToken cancellationToken)
     {
         var clock = await businessDate.GetAsync(cancellationToken);
-        var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         var entries = request.Entries.Select(FinancialPlan.Normalize).ToList();
+        if (FinancialPlanFundBudgets.HasAny(entries))
+        {
+            // #126: one queue over the open plans — serialized by the key of plan periods (lock order: the key first, ADR-0024 §2).
+            await repository.AcquirePeriodLockAsync(cancellationToken);
+        }
+
+        var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         await references.EnsureEntriesAsync(plan, entries, cancellationToken);
         var editFrom = plan.EditFrom(clock.Today);
         var before = plan.WorkingTemplate(clock.Today);
         if (plan.SetTemplate(entries, clock.Today, clock.UtcNow))
         {
             await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
+            await FinancialPlanFundBudgets.EnsureNoConflictAsync(repository, plan, clock.Today, cancellationToken);
             await history.RecordAsync(plan, FinancialPlanChangeAction.TemplateChanged, clock, new JsonObject
             {
                 ["effectiveFrom"] = editFrom.ToString("yyyy-MM", CultureInfo.InvariantCulture),
@@ -571,13 +650,19 @@ public sealed class SetFinancialPlanMonthCommandHandler(
     public async Task<SavedFinancialPlanDto> Handle(SetFinancialPlanMonthCommand request, CancellationToken cancellationToken)
     {
         var clock = await businessDate.GetAsync(cancellationToken);
-        var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         var entries = request.Entries.Select(FinancialPlan.Normalize).ToList();
+        if (FinancialPlanFundBudgets.HasAny(entries))
+        {
+            await repository.AcquirePeriodLockAsync(cancellationToken);
+        }
+
+        var plan = await FinancialPlanLoad.ForUpdateAsync(repository, request.Id, request.Version, cancellationToken);
         await references.EnsureEntriesAsync(plan, entries, cancellationToken);
         var before = OverridesOf(plan, request.Month);
         if (plan.SetMonth(request.Month, entries, clock.Today, clock.UtcNow))
         {
             await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
+            await FinancialPlanFundBudgets.EnsureNoConflictAsync(repository, plan, clock.Today, cancellationToken);
             await history.RecordAsync(plan, FinancialPlanChangeAction.MonthChanged, clock, new JsonObject
             {
                 ["month"] = request.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture),

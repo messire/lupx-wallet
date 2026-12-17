@@ -133,6 +133,7 @@
 }
 
 <app-dialog
+  closeLabel="Закрыть окно"
   [open]="executeState() !== null"
   [titleText]="executeState()?.mode === 'reconcile' ? 'Сверить взнос' : 'Исполнить взнос'"
   size="sm"

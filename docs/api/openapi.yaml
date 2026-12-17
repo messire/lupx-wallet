@@ -2449,14 +2449,18 @@ paths:
           description: >
             Нет version или entries; источник указан дважды; поля суммы/названия/типов у ссылки; у Everyday нет названия,
             суммы > 0 или типов; тип не расход или в архиве; новый источник не найден или недоступен; excluded в шаблоне;
-            пересечение назначений по типам.
+            пересечение назначений по типам. #126/#127: у DebtRepayment/GoalSaving нет currencyId или сумма < 0; две
+            DebtRepayment в одном месяце; GoalSaving не на активную цель (kind Goal); GoalSaving и Fund одного фонда в одном месяце.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Версия устарела; план в архиве; все месяцы закрыты.
+          description: >
+            Версия устарела; план в архиве; все месяцы закрыты. #126/#127 (тип `financial-plan-fund-budget-conflict`, не конфликт версии): другой открытый
+            план (другой области) уже содержит в общем месяце DebtRepayment с суммой > 0 или GoalSaving той же цели — очередь
+            не учитывается дважды.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -2496,7 +2500,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Версия устарела; план в архиве; месяц закрыт.
+          description: Версия устарела; план в архиве; месяц закрыт; конфликт статей погашения/накопления с другим открытым планом (#126/#127).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3671,6 +3675,10 @@ paths:
           in: query
           description: Включать закрытые фонды. По умолчанию — только активные.
           schema: { type: boolean, default: false }
+        - name: kind
+          in: query
+          description: "#125: только фонды этого типа (Unclassified — фонды без выбранного типа); без параметра — все. Иное значение — 400."
+          schema: { type: string, enum: [Goal, Debt, Unclassified] }
       responses:
         "200":
           description: OK
@@ -3682,12 +3690,13 @@ paths:
       summary: Создать фонд
       operationId: createFund
       description: >
-        Фонд в одной валюте (ADR-0010, В6); валюта — активная (GET /currencies). Фонд — это и
-        накопление, и долг (ADR-0010 В13): необязательные creditorName (кому должны, свободный
-        текст) и startDate (дата начала). Связь с кредитом необязательна; кредит должен
-        существовать, быть в валюте фонда и не быть отменённым. Платёж по связанному кредиту
-        сам снимает резерв фонда по кошельку платежа (ADR-0010, В9); расход по самому фонду —
-        POST /funds/{fundId}/spendings.
+        Фонд в одной валюте (ADR-0010, В6); валюта — активная (GET /currencies). #125 (ADR-0027, заменяет
+        «фонд — и накопление, и долг» ADR-0010 В13): явный тип kind — Goal (накопление) или Debt
+        (беспроцентный долг частному лицу, необязательный creditorName — только у Debt); без kind —
+        Unclassified (клиент старого API). Дата начала — бизнес-дата создания (startDate запроса не
+        используется). Новая связь с кредитом не создаётся (linkedLoanId ≠ null — 400); legacy-связи
+        существующих фондов сохраняются, платёж по такому кредиту по-прежнему снимает резерв фонда
+        (ADR-0010, В9). Расход по фонду (в том числе возврат долга) — POST /funds/{fundId}/spendings.
       requestBody:
         required: true
         content:
@@ -3702,13 +3711,8 @@ paths:
         "400":
           description: >
             Пустое или длиннее 200 символов название, целевая сумма не указана или не больше нуля,
-            creditorName длиннее 200 символов, валюта не активна, связанный кредит не найден
-            или в другой валюте.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-        "409":
-          description: Связанный кредит отменён.
+            creditorName длиннее 200 символов, валюта не активна; #125: kind не Goal/Debt, кредитор у Goal,
+            linkedLoanId задан.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3743,7 +3747,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
-          description: Те же проверки, что при создании.
+          description: >
+            Те же проверки, что при создании; #125: linkedLoanId не null и не текущая legacy-связь; kind Debt у фонда с
+            legacy-связью; kind Unclassified у фонда с выбранным типом.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -3751,7 +3757,7 @@ paths:
         "409":
           description: >
             Фонд закрыт; смена валюты фонда, по которому уже были резервы (даже снятые) или
-            есть расходы (hasSpendings); новая связь с отменённым кредитом; параллельное изменение фонда;
+            есть расходы (hasSpendings); параллельное изменение фонда;
             Переход с Manual на автоматическую стратегию не блокируется несверенным взносом legacy-плана на дату перехода:
             он остаётся записью со статусом NeedsReconciliation под исходным ключом (release blocker #97, ADR-0023 §6).
           content:
@@ -6067,9 +6073,12 @@ components:
         взноса до конца горизонта (to; если сохранённый план, применимый в последнем месяце периода (#114), кончается позже
         to — до конца этого плана; соседний план горизонт не продлевает, пересечение месяца — до to), по приоритету (#95).
         Покрытая часть может быть освобождена более поздним связанным платежом фонда на том же счёте.
+        #126/#127 (ADR-0027): в месяце со статьёй DebtRepayment/GoalSaving собственные взносы её фондов (с исходной датой в
+        этом месяце) не прогнозируются — бюджет статьи распределяется в начале месяца (asOf в текущем) как наступления
+        strategy PlanBudget, status Estimated, без счёта (accountId null): уменьшают free, но не cash.
       required: [reservePlanId, fundId, fundName, accountId, walletId, date, amount, reserved, shortfall, status, revision, originalDate, strategy, priority, occurrenceStatus]
       properties:
-        reservePlanId: { type: string, format: uuid, description: "Id расписания ключа наступления: план резервирования или сам фонд (стратегия)." }
+        reservePlanId: { type: string, format: uuid, description: "Id расписания ключа наступления: план резервирования, сам фонд (стратегия) или статья плана (PlanBudget)." }
         fundId: { type: string, format: uuid }
         fundName: { type: string }
         accountId: { type: [string, "null"], format: uuid, description: "Счёт; null — у кошелька стратегии нет активного счёта этой валюты." }
@@ -6080,14 +6089,15 @@ components:
         shortfall: { $ref: "#/components/schemas/NullableMoney", description: "Дефицит: не хватает свободных денег на счёте или счёт недоступен; в валюте расчёта." }
         status:
           type: string
-          enum: [Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable, NoSurplus]
+          enum: [Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable, NoSurplus, Estimated]
           description: >
+            Estimated — месячная оценка взноса статьи плана без счёта (#126/#127), дефицита нет;
             TargetReached — фонду уже нечего откладывать, непокрытое дефицитом не считается;
             AccountUnavailable — счёт удалён, архивный или не найден, вся сумма — дефицит (резервы и free — Partial);
             NoSurplus — Surplus: после обязательств и необходимых бюджетов свободных денег нет, взнос 0.
         revision: { type: integer, minimum: 1, description: "Ревизия расписания (ключ наступления)." }
         originalDate: { type: string, format: date, description: "Исходная дата наступления (ключ)." }
-        strategy: { type: string, enum: [Manual, Fixed, Deadline, Surplus] }
+        strategy: { type: string, enum: [Manual, Fixed, Deadline, Surplus, PlanBudget], description: "PlanBudget — доля статьи DebtRepayment/GoalSaving (#126/#127)." }
         priority: { type: integer, minimum: 0, maximum: 100 }
         occurrenceStatus:
           type: string
@@ -6216,7 +6226,7 @@ components:
     FinancialPlan:
       type: object
       description: GET /reporting/financial-plan — read model FinancialPlanProjection (ADR-0017).
-      required: [asOf, from, to, timeframe, currencyId, scope, position, totals, months, scheduled, actual, forecast, reserves, budgets, reconciliation, exclusions, latestRatesAsOfDate, rateSource, rates, assumptions, typeBranches]
+      required: [asOf, from, to, timeframe, currencyId, scope, position, totals, months, scheduled, actual, forecast, reserves, budgets, reconciliation, exclusions, latestRatesAsOfDate, rateSource, rates, assumptions, typeBranches, debtQueue]
       properties:
         asOf: { type: string, format: date, description: "Бизнес-дата (сегодня в часовом поясе пользователя, ADR-0020 §1) — одна дата на весь расчёт." }
         from: { type: string, format: date }
@@ -6249,6 +6259,31 @@ components:
             (months[].rows с groupKind = OperationType, база Latest, валюта расчёта), без платежей по кредитам и без
             операций без курса. Только узлы с ненулевым branch; архивные типы входят в историю. Узлы — по текущему
             справочнику (переименование и перенос меняют группировку, но не факты).
+        debtQueue:
+          type: array
+          items: { $ref: "#/components/schemas/FinancialPlanDebtForecast" }
+          description: "#126: очередь беспроцентных долгов с прогнозом покрытия; пусто, если в расчёте нет статьи DebtRepayment."
+    FinancialPlanDebtForecast:
+      type: object
+      description: >
+        #126 (ADR-0027): прогноз одного долга очереди (порядок — priority, больше раньше, затем id фонда). Суммы — decimal-строки
+        в валюте фонда. Дата фактического возврата не прогнозируется (у долга нет графика) — только месяц, к концу которого
+        запланированные взносы покрывают остаток.
+      required: [fundId, name, priority, currencyId, remaining, leftToProvide, coveredMonth, beyondHorizon, rateMissing, targetDate, overdue, overdueRisk, status]
+      properties:
+        fundId: { type: string, format: uuid }
+        name: { type: string }
+        priority: { type: integer, minimum: 0, maximum: 100 }
+        currencyId: { type: string, format: uuid }
+        remaining: { type: string, description: "Остаток долга: max(0, цель − возвращено)." }
+        leftToProvide: { type: string, description: "Осталось обеспечить сейчас: max(0, остаток − резерв)." }
+        coveredMonth: { type: [string, "null"], example: "2027-03", description: "Месяц покрытия; null — уже покрыт, за горизонтом или нет курса." }
+        beyondHorizon: { type: boolean, description: "Взносы периода не покрывают остаток." }
+        rateMissing: { type: boolean, description: "Нет курса валюты бюджета к валюте долга — покрытие неизвестно (не 0)." }
+        targetDate: { type: [string, "null"], format: date, description: "Срок возврата." }
+        overdue: { type: boolean, description: "Срок прошёл, долг не погашен." }
+        overdueRisk: { type: boolean, description: "Покрытие позже срока или срок в горизонте без покрытия." }
+        status: { type: string, enum: [Repaid, Covered, Forecast, BeyondHorizon, RateMissing] }
     FinancialPlanTypeBranch:
       type: object
       description: Факт периода по узлу дерева типов операций (ADR-0018 §2).
@@ -6899,7 +6934,7 @@ components:
     Fund:
       type: object
       description: >
-        Фонд — накопление и/или долг (ADR-0010 §4, В13). Учтённые расходы (spent) — расходы
+        Фонд — накопление или долг (ADR-0010 §4, В13; #125 — явный тип kind). Учтённые расходы (spent) — расходы
         фонда, операция которых не удалена и остаётся расходом (валюта операции может отличаться
         от валюты фонда — ADR-0012 М8). Резервы и расходы в других валютах пересчитываются в
         валюту фонда при чтении: аллокации — по текущему курсу, расходы — по ручному курсу
@@ -6909,9 +6944,24 @@ components:
         [id, name, currencyId, targetAmount, reserved, spent, progress, remaining, toReserve, deficit,
          isReached, creditorName, startDate, linkedLoanId, status, hasAllocationHistory, hasSpendings,
          allocations, spendings, ratesAsOfDate, missingRateCurrencyIds, createdAt, updatedAt, closedAt,
-         covered, targetDate, priority, strategy, contribution, nextContribution, scheduleDeficit]
+         covered, targetDate, priority, strategy, contribution, nextContribution, scheduleDeficit, kind, isOverdue, inDebtQueue]
       properties:
         id: { type: string, format: uuid, readOnly: true }
+        kind:
+          type: string
+          enum: [Unclassified, Goal, Debt]
+          description: >
+            #125: Goal — накопление на цель (без кредитора); Debt — беспроцентный долг частному лицу (кредитор, срок возврата —
+            targetDate). Unclassified — фонд, созданный до #125: тип не выбран, пользователь выбирает его явно (обратно в
+            Unclassified не возвращается). Банковский кредит — не фонд (модуль Debts).
+        isOverdue:
+          type: boolean
+          description: "#125: только Debt — срок возврата (targetDate) прошёл, а долг не погашен (remaining > 0)."
+        inDebtQueue:
+          type: boolean
+          description: >
+            #126: участвует в общей очереди погашения — активный Debt без legacy-связи с кредитом. Порядок очереди — priority
+            (больше раньше), затем id фонда.
         name: { type: string, maxLength: 200 }
         currencyId: { type: string, format: uuid }
         targetAmount: { $ref: "#/components/schemas/Money" }
@@ -6975,8 +7025,16 @@ components:
           type: [string, "null"]
           maxLength: 200
           description: Кому должны — свободный текст (не ссылка на справочник кредиторов).
-        startDate: { type: [string, "null"], format: date, description: Дата начала долга/накопления. }
-        linkedLoanId: { type: [string, "null"], format: uuid }
+        startDate:
+          type: [string, "null"]
+          format: date
+          readOnly: true
+          description: "Дата начала (#125: только чтение — бизнес-дата создания; у фондов до #125 — сохранённое значение)."
+        linkedLoanId:
+          type: [string, "null"]
+          format: uuid
+          readOnly: true
+          description: "Legacy-связь с кредитом (#125: новые связи не создаются, существующие сохраняются как есть)."
         status: { type: string, enum: [Active, Closed] }
         hasAllocationHistory:
           type: boolean
@@ -7178,9 +7236,17 @@ components:
         name: { type: string, maxLength: 200 }
         targetAmount: { type: string, format: decimal }
         currencyId: { type: string, format: uuid }
-        creditorName: { type: [string, "null"], maxLength: 200, description: "Пробелы по краям обрезаются; пустая строка — null." }
-        startDate: { type: [string, "null"], format: date }
-        linkedLoanId: { type: [string, "null"], format: uuid }
+        kind:
+          type: [string, "null"]
+          enum: [Goal, Debt, null]
+          description: "#125: тип фонда. null — Unclassified (запрос старого клиента без типа); Unclassified явно — 400."
+        creditorName: { type: [string, "null"], maxLength: 200, description: "Пробелы по краям обрезаются; пустая строка — null. #125: у Goal — 400." }
+        startDate: { type: [string, "null"], format: date, deprecated: true, description: "#125: не используется — дата начала = бизнес-дата создания." }
+        linkedLoanId:
+          type: [string, "null"]
+          format: uuid
+          deprecated: true
+          description: "#125: новая связь с кредитом не создаётся — любое значение, кроме null, — 400."
         targetDate: { type: [string, "null"], format: date, description: "R3: срок обеспечения; обязателен для Deadline." }
         priority: { type: [integer, "null"], minimum: 0, maximum: 100, description: "R3: по умолчанию 0." }
         strategy: { type: [string, "null"], enum: [Manual, Fixed, Deadline, Surplus, null], description: "R3: по умолчанию Manual." }
@@ -7192,15 +7258,22 @@ components:
       type: object
       required: [name, targetAmount, currencyId]
       description: >
-        Все поля передаются целиком; пропущенные creditorName, startDate и связь с кредитом снимаются; пропущенные поля R3 —
-        срок снимается, приоритет 0, стратегия Manual.
+        Все поля передаются целиком; пропущенный creditorName снимается; пропущенные поля R3 — срок снимается, приоритет 0,
+        стратегия Manual. #125: пропущенный kind сохраняет текущий тип; startDate только для чтения (сохраняется); legacy-связь с
+        кредитом сохраняется (null или то же значение), другая связь — 400. Debt не может иметь связь с кредитом (400), Goal —
+        кредитора (400), тип не возвращается в Unclassified (400).
       properties:
         name: { type: string, maxLength: 200 }
         targetAmount: { type: string, format: decimal }
         currencyId: { type: string, format: uuid }
+        kind: { type: [string, "null"], enum: [Goal, Debt, null], description: "#125: null — тип не меняется." }
         creditorName: { type: [string, "null"], maxLength: 200 }
-        startDate: { type: [string, "null"], format: date }
-        linkedLoanId: { type: [string, "null"], format: uuid }
+        startDate: { type: [string, "null"], format: date, deprecated: true, description: "#125: не используется — дата начала сохраняется." }
+        linkedLoanId:
+          type: [string, "null"]
+          format: uuid
+          deprecated: true
+          description: "#125: null или текущая legacy-связь — связь сохраняется; другое значение — 400."
         targetDate: { type: [string, "null"], format: date, description: "R3: срок обеспечения; обязателен для Deadline." }
         priority: { type: [integer, "null"], minimum: 0, maximum: 100, description: "R3: по умолчанию 0." }
         strategy: { type: [string, "null"], enum: [Manual, Fixed, Deadline, Surplus, null], description: "R3: по умолчанию Manual." }
@@ -7324,25 +7397,32 @@ components:
         Запись шаблона или месяца (ADR-0020 §5). Идентичность — kind + sourceId: id плановой операции, кредита, фонда,
         категории расходов или ключ повседневного назначения. Только у Everyday есть name, amount (валюта плана) и
         operationTypeIds (явные типы расходов, без наследования дерева). excluded — только в переопределении месяца.
-      required: [kind, sourceId, name, amount, operationTypeIds, excluded]
+        #126/#127 (ADR-0027): DebtRepayment — общий бюджет погашения беспроцентных долгов (sourceId — собственный стабильный
+        ключ статьи; одна на месяц), GoalSaving — взнос на цель (sourceId — id фонда-цели). У обоих amount (≥ 0; 0 — месяц
+        пропущен) и currencyId (валюта суммы); name и operationTypeIds не задаются.
+      required: [kind, sourceId, name, amount, operationTypeIds, excluded, currencyId]
       properties:
-        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId: { type: string, format: uuid }
         name: { type: [string, "null"] }
-        amount: { type: [string, "null"], description: "Decimal-строка; только Everyday." }
+        amount: { type: [string, "null"], description: "Decimal-строка; Everyday, DebtRepayment, GoalSaving." }
         operationTypeIds: { type: array, items: { type: string, format: uuid } }
         excluded: { type: boolean }
+        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: валюта суммы DebtRepayment/GoalSaving; у остальных null." }
     SavedFinancialPlanEntryWrite:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId:
           type: [string, "null"]
           format: uuid
-          description: Обязателен у ссылки; у Everyday — ключ существующего назначения (сохраняет его идентичность), без него — новое.
+          description: >
+            Обязателен у ссылки и GoalSaving (id фонда-цели); у Everyday и DebtRepayment — ключ существующей статьи
+            (сохраняет её идентичность), без него — новая.
         name: { type: [string, "null"], maxLength: 200 }
-        amount: { type: [string, "null"], description: "Everyday: сумма > 0, decimal-строка (число тоже принимается)." }
+        amount: { type: [string, "null"], description: "Everyday: сумма > 0; DebtRepayment/GoalSaving: сумма ≥ 0 (0 — пропуск месяца); decimal-строка (число тоже принимается)." }
+        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: обязательна у DebtRepayment/GoalSaving (активная валюта); у остальных — 400." }
         operationTypeIds: { type: [array, "null"], maxItems: 100, items: { type: string, format: uuid } }
         excluded: { type: [boolean, "null"], description: "Только в месяце: источник в этом месяце не участвует." }
     SavedFinancialPlanMonth:
@@ -7502,9 +7582,9 @@ components:
         Запись плана в записи истории (#116): поля SavedFinancialPlanEntry плюс контекст источника, сохранённый с записью.
         unavailableReason — почему источник был недоступен (null — доступен или не записан);
         direction — Income/Expense плановой операции (null — не записано или другой вид).
-      required: [kind, sourceId, name, amount, operationTypeIds, excluded, unavailableReason, direction]
+      required: [kind, sourceId, name, amount, operationTypeIds, excluded, unavailableReason, direction, currencyId]
       properties:
-        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId: { type: string, format: uuid }
         name: { type: [string, "null"] }
         amount: { type: [string, "null"] }
@@ -7512,6 +7592,7 @@ components:
         excluded: { type: boolean }
         unavailableReason: { type: [string, "null"] }
         direction: { type: [string, "null"], description: "Income | Expense." }
+        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: валюта суммы DebtRepayment/GoalSaving." }
     SavedFinancialPlanExpansion:
       type: object
       description: Развёртка плана по месяцам в валюте плана (rolling forecast или содержимое ревизии).
@@ -7547,7 +7628,7 @@ components:
         (взносы закрытого месяца); теперь взнос фонда = исполнено за наступления месяца + ещё ожидается в нём.
       required: [kind, sourceId, name, direction, amount, status, reason, includedIn]
       properties:
-        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId: { type: string, format: uuid }
         name: { type: string }
         direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
@@ -7573,7 +7654,7 @@ components:
       description: >
         Матрица план/факт сохранённого плана против его действующей версии (#115, ADR-0025 §1). Суммы — decimal-строки в валюте
         плана; null — неизвестно или неприменимо, причина — в unavailable. Baseline и выбора ревизии нет.
-      required: [planId, name, status, asOf, from, to, currencyId, scope, ratesAsOfDate, rateSource, isEmpty, coverage, months, totals, rows, applicability, mainPage]
+      required: [planId, name, status, asOf, from, to, currencyId, scope, ratesAsOfDate, rateSource, isEmpty, coverage, months, totals, rows, applicability, mainPage, debtQueue]
       properties:
         planId: { type: string, format: uuid }
         name: { type: string }
@@ -7592,6 +7673,10 @@ components:
         rows: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixRow" } }
         applicability: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixApplicability" } }
         mainPage: { $ref: "#/components/schemas/SavedFinancialPlanMatrixMainPage" }
+        debtQueue:
+          type: array
+          items: { $ref: "#/components/schemas/FinancialPlanDebtForecast" }
+          description: "#126: очередь долгов с прогнозом покрытия за период плана; пусто без статьи DebtRepayment."
     SavedFinancialPlanMatrixCoverage:
       type: object
       required: [status, reasons]
@@ -7752,7 +7837,7 @@ components:
         ожидается; доход и позиция внутри лимита — null).
       required: [kind, sourceId, name, direction, group, amounts, effectiveAssigned, status, reason, details, includedIn, hasOverride, excluded, closed]
       properties:
-        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId: { type: string, format: uuid }
         name: { type: string }
         direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
@@ -7770,6 +7855,42 @@ components:
         hasOverride: { type: boolean, description: "Запись месяца из переопределения (#116)." }
         excluded: { type: boolean, description: "Статья исключена в месяце: planned 0, status Excluded, её факт — во «Вне плана»." }
         closed: { type: boolean }
+        fundBudget:
+          description: "#126/#127: расшифровка статьи DebtRepayment/GoalSaving месяца; null у остальных видов."
+          oneOf:
+            - $ref: "#/components/schemas/SavedFinancialPlanMatrixFundBudget"
+            - type: "null"
+    SavedFinancialPlanMatrixFundBudget:
+      type: object
+      description: >
+        #126/#127 (ADR-0027): статья месяца в её валюте (currencyId). planned — сумма статьи; actual — фактические взносы месяца
+        в фонды статьи на счетах области плана (null — неизвестно); distributed — распределено прогнозом (будущий месяц —
+        planned, текущий — planned − actual, закрытый — ничего); unallocated — нераспределённый остаток (свободные деньги,
+        не накопление и не расход; null — нет курса); repaid — фактические возвраты долгов месяца в валюте плана (отдельно,
+        к взносам не прибавляются). allocations — доли фондов в порядке очереди.
+      required: [currencyId, planned, actual, distributed, unallocated, status, allocations, repaid, warnings]
+      properties:
+        currencyId: { type: string, format: uuid }
+        planned: { type: string }
+        actual: { type: [string, "null"] }
+        distributed: { type: [string, "null"] }
+        unallocated: { type: [string, "null"] }
+        status: { type: string, enum: [Ok, Closed, Skipped, NoTargets, RateMissing, OutsideRange] }
+        allocations: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixFundBudgetAllocation" } }
+        repaid: { type: [string, "null"] }
+        warnings: { type: array, items: { type: string } }
+    SavedFinancialPlanMatrixFundBudgetAllocation:
+      type: object
+      required: [fundId, name, priority, fundCurrencyId, amount, amountInFundCurrency, leftToProvide, status]
+      properties:
+        fundId: { type: string, format: uuid }
+        name: { type: string }
+        priority: { type: integer, minimum: 0, maximum: 100 }
+        fundCurrencyId: { type: string, format: uuid }
+        amount: { type: [string, "null"], description: "Доля в валюте статьи; null — нет курса." }
+        amountInFundCurrency: { type: [string, "null"] }
+        leftToProvide: { type: [string, "null"], description: "Осталось обеспечить после доли, в валюте фонда." }
+        status: { type: string, enum: [Allocated, Covered, AlreadyCovered, Repaid, NotReached, RateMissing] }
     SavedFinancialPlanMatrixDetail:
       type: object
       required: [type, date, amount, status, operationId, label]
@@ -7845,7 +7966,10 @@ components:
         валюте — изменить в источнике» и sourceCurrencyId (ревью S5, C3, 2026-12-16).
       required: [action, reason, sourceCurrencyId]
       properties:
-        action: { type: string, enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditBudgetLimit, CreateBudgetLimit, OpenSource, None] }
+        action:
+          type: string
+          enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditBudgetLimit, CreateBudgetLimit, EditItemAmount, OpenSource, None]
+          description: "EditItemAmount (#126/#127) — сумма DebtRepayment/GoalSaving: в шаблоне (с editFrom) или в месяце (переопределение; 0 — пропуск)."
         reason: { type: [string, "null"] }
         sourceCurrencyId:
           type: [string, "null"]
@@ -7856,7 +7980,7 @@ components:
       description: "Строка редактора (#116): одна на статью плана за период; правка суммы — существующей командой (editAction)."
       required: [kind, sourceId, name, group, direction, necessary, secondaryLabel, unavailableReason, template, editAction]
       properties:
-        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday] }
+        kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId: { type: string, format: uuid }
         name: { type: string }
         group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }

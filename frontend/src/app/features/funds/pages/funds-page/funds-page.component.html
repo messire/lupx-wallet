@@ -28,6 +28,11 @@
     [hidden]="activeTab() !== 'funds'"
   >
     <form class="toolbar" [formGroup]="filterForm">
+      <app-select class="toolbar__kind" formControlName="kind" ariaLabel="Тип фонда" data-testid="funds-kind-filter">
+        @for (option of kindFilters; track option.value) {
+          <app-select-option [value]="option.value" [label]="option.label" />
+        }
+      </app-select>
       <app-checkbox label="Показывать закрытые" formControlName="includeClosed" />
     </form>
 
@@ -137,6 +142,7 @@
 
   <!-- Форма фонда -->
   <app-dialog
+    closeLabel="Закрыть окно"
     [open]="formState() !== null"
     [titleText]="formState()?.fund ? 'Изменить фонд' : 'Новый фонд'"
     size="md"
@@ -146,9 +152,9 @@
     @if (formState(); as state) {
       <app-fund-form
         [currencies]="currencies()"
-        [linkOptions]="linkOptions()"
         [accountOptions]="contributionAccounts()"
         [fund]="state.fund"
+        [initialKind]="state.kind ?? null"
         [isSubmitting]="isSubmitting()"
         [errorMessage]="submitError()"
         (save)="saveFund($event)"
@@ -158,7 +164,7 @@
   </app-dialog>
 
   <!-- Действия строки -->
-  <app-dialog [open]="rowActionsFund() !== null" titleText="Действия с фондом" size="sm" (dismissRequested)="closeRowActions()" (closed)="onRowActionsClosed()">
+  <app-dialog closeLabel="Закрыть окно" [open]="rowActionsFund() !== null" titleText="Действия с фондом" size="sm" (dismissRequested)="closeRowActions()" (closed)="onRowActionsClosed()">
     @if (rowActionsFund(); as fund) {
       <div class="row-actions-list">
         @if (fund.status === 'Active') {
@@ -192,6 +198,7 @@
 
   <!-- Резерв / снятие -->
   <app-dialog
+    closeLabel="Закрыть окно"
     [open]="allocationState() !== null"
     [titleText]="allocationState()?.mode === 'release' ? 'Снять резерв' : 'Зарезервировать в фонде'"
     size="md"
@@ -217,7 +224,7 @@
   </app-dialog>
 
   <!-- Расход в счёт фонда -->
-  <app-dialog [open]="spendingFund() !== null" titleText="Расход в счёт фонда" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeSpending()">
+  <app-dialog closeLabel="Закрыть окно" [open]="spendingFund() !== null" titleText="Расход в счёт фонда" size="md" (dismissRequested)="onDismissRequested($event)" (closed)="closeSpending()">
     @if (spendingFund(); as fund) {
       <p class="metadata">Фонд «{{ fund.name }}»: потрачено {{ money(fund.spent) }} из {{ money(fund.targetAmount) }}, зарезервировано {{ money(fund.reserved) }}.</p>
       <app-spending-form
@@ -238,7 +245,7 @@
   </app-dialog>
 
   <!-- Деталь фонда -->
-  <app-dialog [open]="detailsFund() !== null" [titleText]="detailsFund()?.name ?? 'Фонд'" size="lg" (closed)="closeDetails()">
+  <app-dialog closeLabel="Закрыть окно" [open]="detailsFund() !== null" [titleText]="detailsFund()?.name ?? 'Фонд'" size="lg" (closed)="closeDetails()">
     @if (fundDetailVm(); as detailVm) {
       <lw-theme-slot name="funds.detail" [fallback]="fundDetailRenderer" [vm]="detailVm" (action)="onFundDetailAction($event)" />
     }
@@ -269,6 +276,7 @@
 
   <!-- План пополнения (поверх детали фонда) -->
   <app-dialog
+    closeLabel="Закрыть окно"
     [open]="reservePlanForm() !== null"
     [titleText]="reservePlanForm()?.plan ? 'Изменить план пополнения' : 'Новый план пополнения'"
     size="md"
@@ -288,6 +296,7 @@
   </app-dialog>
 
   <app-dialog
+    closeLabel="Закрыть окно"
     [open]="reservePlanToDelete() !== null"
     titleText="Удалить план пополнения?"
     size="sm"
@@ -308,6 +317,7 @@
 
   <!-- Подтверждение -->
   <app-dialog
+    closeLabel="Закрыть окно"
     [open]="confirmState() !== null"
     [titleText]="confirmState()?.action === 'close' ? 'Закрыть фонд?' : 'Удалить фонд?'"
     size="sm"

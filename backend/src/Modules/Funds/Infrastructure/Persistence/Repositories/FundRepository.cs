@@ -48,9 +48,14 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
             .ToListAsync(cancellationToken);
 
     public async Task<FundPageResult> ListAsync(
-        bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken)
+        bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken, FundKind? kind = null)
     {
         var query = WithChildren();
+        if (kind is { } only)
+        {
+            // #125: the list of one type (Unclassified — the funds that still need a choice).
+            query = query.Where(f => f.Kind == only);
+        }
 
         if (!includeClosed)
         {

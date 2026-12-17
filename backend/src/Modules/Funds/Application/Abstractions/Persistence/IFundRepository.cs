@@ -25,7 +25,7 @@ public interface IFundRepository
     Task<IReadOnlyList<Fund>> ListActiveAsync(CancellationToken cancellationToken);
 
     /// <summary>Page ordered by CreatedAt.</summary>
-    Task<FundPageResult> ListAsync(bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken);
+    Task<FundPageResult> ListAsync(bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken, FundKind? kind = null);
 
     /// <summary>Sum of the allocations of all active funds on the account, in the account currency, as stored.</summary>
     Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken);

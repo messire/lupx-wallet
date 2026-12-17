@@ -8,6 +8,7 @@ import {
   FundAllocationRequest,
   FundContributionExecution,
   FundContributionRequest,
+  FundKind,
   FundPage,
   FundReservePlan,
   FundReservePlanRequest,
@@ -24,10 +25,14 @@ export class FundsApiService {
   constructor(private readonly http: HttpClient) {}
 
   /** Closed funds are listed only with `includeClosed`. */
-  list(options: { includeClosed?: boolean } & CursorPageOptions = {}): Observable<FundPage> {
+  list(options: { includeClosed?: boolean; kind?: FundKind | null } & CursorPageOptions = {}): Observable<FundPage> {
     let params = toCursorParams(options);
     if (options.includeClosed) {
       params = params.set('includeClosed', 'true');
+    }
+    if (options.kind) {
+      // #125: one type only (Unclassified — the funds that still need a choice).
+      params = params.set('kind', options.kind);
     }
     return this.http.get<FundPage>(this.baseUrl, { params });
   }

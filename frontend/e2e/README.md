@@ -18,7 +18,7 @@ npx playwright install --with-deps chromium   # once
 npm run e2e
 ```
 
-Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`.
+Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`. Set `E2E_API_BASE_URL` (default `http://localhost:5086/api/v1`) if the API runs elsewhere — the helpers in `fixtures.ts` call it directly; the dev server's own API address is `src/environments/environment.development.ts`.
 
 **Network access to the real Frankfurter service is required** (`https://api.frankfurter.dev/v2/`). The
 list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled only by a rates
@@ -69,11 +69,18 @@ of about a minute between them.
   `premium-fintech` migrates to `indigo-glass` (storage rewritten, `link#lw-theme-css` → `theme-indigo-glass.css`), the
   header menu lists only the released themes of the registry, and the theme survives a reload and a logout. One form login of
   its own plus `login()`.
-- `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund with a free-text creditor
+- `funds.spec.ts` — stage 1 of the debt/fund merge (ADR-0010 В13–В16): creates a fund of the type «Долг» (#125) with a free-text creditor
   (EUR wallet, an expense operation type), reserves 200 of 500, records «Расход в счёт фонда» of 150 and checks that
   «Осталось» on the card is 350 and the server's `spent`/`remaining`/`reserved` and the wallet reservation (released
   from 200 to 50); the expense is listed in the fund detail. Closes the fund at the end so the wallet teardown can
   archive the wallet. One `login()`.
+- `fund-kinds-plan-items.spec.ts` — #125–#127 (ADR-0027): the fund form starts with the type («Накопление»/«Долг»), the creditor
+  only for a debt, no start date or loan link, the cross «Закрыть окно» closes it; a fund created without a type is «Тип не
+  выбран»; the list filter «Долги». A yearly plan 2027 gets «Накопление на цель» USD 100 (an existing goal) and «Погашение
+  долгов» USD 100 through the compact forms (no fund fields), March of the debt budget set to 0 (the template keeps 100); the
+  debt queue (A 300 p100, B 200 p99 due 2027-02-15) is covered in April / June, B «не успевает»; the goal is not in the queue;
+  every theme at 390 px without horizontal overflow. `E2E_SCREENSHOTS_DIR` saves screenshots at 1440 and 390. One `login()`;
+  archives the open plans of 2027, closes its funds at the end.
 - `fund-strategies.spec.ts` — R3 (issue #79, ADR-0020 §4, ADR-0023): an EUR wallet of 5000, a fund 400 with the
   «Фиксированный взнос» strategy of 150 on that account on the business date's day (created through the form); the detail
   shows the strategy, «Покрыто» and the nearest contribution; the «Взносы» tab (`?tab=contributions`) lists 150 / 150 /

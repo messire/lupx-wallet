@@ -9,7 +9,8 @@ export type EntryWhere = { scope: 'template' } | { scope: 'month'; month: string
 
 /** A source created by its own module (its real form and command) — kept until it is linked to the plan. */
 export interface CreatedSource {
-  kind: Exclude<SavedPlanEntryKind, 'Everyday'>;
+  // A created or linked record of a module (never a plan's own item: Everyday, a goal saving, the debt budget — #127).
+  kind: Exclude<SavedPlanEntryKind, 'Everyday' | 'DebtRepayment' | 'GoalSaving'>;
   id: string;
   name: string;
 }

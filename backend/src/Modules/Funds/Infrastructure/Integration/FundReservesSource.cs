@@ -15,9 +15,12 @@ public sealed class FundReservesSource(IFundRepository repository, FundReserveVi
     {
         // Always one query, also for an empty input: the number of queries of the plan does not depend on the data.
         var ids = operationIds.Distinct().ToList();
-        return await dbContext.FundSpendings.AsNoTracking()
-            .Where(s => ids.Contains(s.OperationId))
-            .Select(s => new FundSpendingLink(s.OperationId, s.FundId))
+        var rows = await (
+                from s in dbContext.FundSpendings.AsNoTracking()
+                join f in dbContext.Funds.AsNoTracking() on s.FundId equals f.Id
+                where ids.Contains(s.OperationId)
+                select new { s.OperationId, s.FundId, IsDebt = f.Kind == Domain.FundKind.Debt && f.LinkedLoanId == null })
             .ToListAsync(cancellationToken);
+        return rows.Select(r => new FundSpendingLink(r.OperationId, r.FundId) { IsDebt = r.IsDebt }).ToList();
     }
 }

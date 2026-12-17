@@ -15,6 +15,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
+import { FundBudgetBreakdownComponent } from '../fund-budget-breakdown/fund-budget-breakdown.component';
 import { auditLink, sourceLink } from '../../saved/saved-plan-cabinet.logic';
 import { BudgetTarget } from '../../saved/saved-plan-source-commands.service';
 import { SAVED_PLAN_ENTRY_KIND_LABELS, monthLabel } from '../../saved/saved-plans.logic';
@@ -80,7 +81,7 @@ const BUDGET_ACTIONS: readonly string[] = ['EditBudgetLimit', 'CreateBudgetLimit
 @Component({
   selector: 'app-saved-plan-item-dialog',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, AmountInputDirective, ButtonComponent, DialogComponent, FieldComponent, FieldControlDirective, OperationTypeTreePickerComponent],
+  imports: [ReactiveFormsModule, RouterLink, FundBudgetBreakdownComponent, AmountInputDirective, ButtonComponent, DialogComponent, FieldComponent, FieldControlDirective, OperationTypeTreePickerComponent],
   templateUrl: './saved-plan-item-dialog.component.html',
   styleUrl: './saved-plan-item-dialog.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -103,9 +104,12 @@ export class SavedPlanItemDialogComponent {
   readonly kindLabels = SAVED_PLAN_ENTRY_KIND_LABELS;
   readonly monthLabel = monthLabel;
 
+  /** The positive check is in submitAmount: a goal saving / debt budget takes 0 (the month skipped, #126/#127). */
   readonly amountForm = this.formBuilder.nonNullable.group({
-    amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
+    amount: ['', [Validators.required, amountValidator]],
   });
+  /** #126/#127: the amount of a goal saving / the debt repayment budget — 0 skips the month. */
+  readonly itemAmount = computed(() => this.context()?.action.action === 'EditItemAmount');
   readonly everydayForm = this.formBuilder.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(200)]],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
@@ -136,7 +140,7 @@ export class SavedPlanItemDialogComponent {
       const budget = this.budget();
       return budget?.status === 'one' || budget?.status === 'choose';
     }
-    return ['EditEverydayAmount', 'EditOccurrenceAmount', 'EditAmountFrom'].includes(context.action.action);
+    return ['EditEverydayAmount', 'EditOccurrenceAmount', 'EditAmountFrom', 'EditItemAmount'].includes(context.action.action);
   });
   /** The code next to the amount: the currency of the amount the command writes (the source's own, the budget's, the plan's). */
   readonly amountCode = computed(() => {
@@ -214,9 +218,12 @@ export class SavedPlanItemDialogComponent {
   }
 
   submitAmount(): void {
-    if (this.amountForm.invalid) {
+    const raw = this.amountForm.getRawValue().amount;
+    const parsed = parseAmountInput(raw);
+    const zeroAllowed = this.itemAmount();
+    if (this.amountForm.invalid || parsed === null || (zeroAllowed ? Number(parsed) < 0 : Number(parsed) <= 0)) {
       this.amountForm.markAllAsTouched();
-      this.localError.set('Укажите сумму больше нуля');
+      this.localError.set(zeroAllowed ? 'Укажите сумму (0 — пропуск месяца)' : 'Укажите сумму больше нуля');
       return;
     }
     const budget = this.budget();

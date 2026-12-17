@@ -1,3 +1,4 @@
+import { safeReturnUrl } from '@shared/operation-types/operation-types-editor-link';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
@@ -13,6 +14,7 @@ import {
   Fund,
   FundAllocation,
   FundAllocationRequest,
+  FundKind,
   FundReservePlan,
   FundReservePlanRequest,
   FundSpending,
@@ -31,13 +33,15 @@ import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
-import { FUND_STRATEGY_LABELS, FundContributionAccountOption, FundFormComponent, FundLinkOption } from '../../components/fund-form/fund-form.component';
+import { FUND_KIND_LABELS, FUND_STRATEGY_LABELS, FundContributionAccountOption, FundFormComponent } from '../../components/fund-form/fund-form.component';
 import { FundContributionsComponent } from '../../components/fund-contributions/fund-contributions.component';
 import { SPENDING_FORM_DRAFT_KEY, SPENDING_FORM_DRAFT_PARAM, SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { ReservePlanAccountOption, ReservePlanFormComponent } from '../../components/reserve-plan-form/reserve-plan-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
+import { SelectComponent } from '@shared/ui/select/select.component';
+import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { DialogComponent } from '@shared/ui/dialog/dialog.component';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
@@ -91,6 +95,8 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
     ReservePlanFormComponent,
     ButtonComponent,
     CheckboxComponent,
+    SelectComponent,
+    SelectOptionDirective,
     DialogComponent,
     EmptyStateComponent,
     ErrorStateComponent,
@@ -144,11 +150,19 @@ export class FundsComponent implements OnInit {
   readonly hasMore = signal(false);
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
-  readonly filterForm = this.formBuilder.nonNullable.group({ includeClosed: [false] });
+  readonly filterForm = this.formBuilder.nonNullable.group({ includeClosed: [false], kind: ['' as FundKind | ''] });
+
+  /** #125: the list by type (server filter `kind`). */
+  readonly kindFilters: ReadonlyArray<{ value: FundKind | ''; label: string }> = [
+    { value: '', label: 'Все типы' },
+    { value: 'Goal', label: 'Накопления' },
+    { value: 'Debt', label: 'Долги' },
+    { value: 'Unclassified', label: 'Тип не выбран' },
+  ];
 
   readonly successMessage = signal<string | null>(null);
 
-  readonly formState = signal<{ fund: Fund | null } | null>(null);
+  readonly formState = signal<{ fund: Fund | null; kind?: 'Goal' | 'Debt' | null; returnTo?: string | null } | null>(null);
   readonly allocationState = signal<{ mode: 'reserve' | 'release'; fund: Fund } | null>(null);
   readonly spendingFund = signal<Fund | null>(null);
   /** The spending form reopened from the reference editor restores its draft (issue #65 §6). */
@@ -206,14 +220,6 @@ export class FundsComponent implements OnInit {
         )
         .map((account) => ({ walletId: wallet.id, currencyId: account.currencyId, label: this.accountLabel(wallet.id, account.currencyId) })),
     );
-  });
-
-  /** Active loans to link with, plus the currently linked one of the edited fund. */
-  readonly linkOptions = computed<FundLinkOption[]>(() => {
-    const fund = this.formState()?.fund;
-    return this.loans()
-      .filter((loan) => loan.status === 'Active' || loan.id === fund?.linkedLoanId)
-      .map((loan) => ({ value: loan.id, label: loan.name }));
   });
 
   /** Non-archived wallets of any currency (ADR-0012 М8), with their accounts and the fund's reserve on each in the fund currency. */
@@ -298,7 +304,7 @@ export class FundsComponent implements OnInit {
   );
 
   constructor() {
-    this.filterForm.controls.includeClosed.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadFunds());
+    this.filterForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadFunds());
     this.subscribeReservePlanLoads();
   }
 
@@ -321,6 +327,7 @@ export class FundsComponent implements OnInit {
       this.activeTab.set(tab);
     }
     this.reopenSpendingFromDraft();
+    this.openCreateFromLink();
     const fundId = query.get('fundId');
     if (fundId) {
       const fromDebt = query.get('from') === 'debt';
@@ -334,6 +341,26 @@ export class FundsComponent implements OnInit {
           ),
       });
     }
+  }
+
+  /**
+   * #127: `?create=Goal|Debt&returnTo=<in-app path>` (the plan editor's «Создать цель») opens the create form with the type
+   * preselected; after the fund is created the user goes back to `returnTo`. The query is dropped so a reload does not reopen it.
+   */
+  private openCreateFromLink(): void {
+    const query = this.route.snapshot.queryParamMap;
+    const create = query.get('create');
+    if (create !== 'Goal' && create !== 'Debt') {
+      return;
+    }
+    this.submitError.set(null);
+    this.formState.set({ fund: null, kind: create, returnTo: safeReturnUrl(query.get('returnTo')) });
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { create: null, returnTo: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   /** Back from the reference editor (`?draft=fund-spending&spendFundId=<id>`): the fund's spending form with the draft. */
@@ -526,10 +553,15 @@ export class FundsComponent implements OnInit {
     });
   }
 
+  private listFilter(): { includeClosed: boolean; kind: FundKind | null } {
+    const { includeClosed, kind } = this.filterForm.getRawValue();
+    return { includeClosed, kind: kind || null };
+  }
+
   loadFunds(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
-    this.fundsService.list({ includeClosed: this.filterForm.getRawValue().includeClosed }).subscribe({
+    this.fundsService.list(this.listFilter()).subscribe({
       next: (page) => {
         this.funds.set(page.data);
         this.nextCursor.set(page.pagination.nextCursor);
@@ -549,7 +581,7 @@ export class FundsComponent implements OnInit {
       return;
     }
     this.isLoading.set(true);
-    this.fundsService.list({ includeClosed: this.filterForm.getRawValue().includeClosed, cursor }).subscribe({
+    this.fundsService.list({ ...this.listFilter(), cursor }).subscribe({
       next: (page) => {
         const result = appendPage(this.funds(), page);
         this.funds.set(result.items);
@@ -601,17 +633,15 @@ export class FundsComponent implements OnInit {
       'Не удалось сохранить фонд.',
       (saved) => {
         this.formState.set(null);
+        if (!state.fund && state.returnTo) {
+          void this.router.navigateByUrl(state.returnTo);
+          return;
+        }
         this.successMessage.set(state.fund ? 'Фонд сохранён' : 'Фонд создан');
         // A lowered target can make the goal reached by the expenses already made (ADR-0015 §5 milestone).
         this.publishGoalReached(state.fund, saved as Fund | null);
       },
-      (error) => {
-        const mapped = fundSaveErrorMessage(error, request);
-        if (mapped.reloadLinks) {
-          this.loadLookups();
-        }
-        return mapped.message;
-      },
+      (error) => fundSaveErrorMessage(error),
     );
   }
 
@@ -795,6 +825,9 @@ export class FundsComponent implements OnInit {
     return {
       id: fund.id,
       name: fund.name,
+      kind: fund.kind ?? 'Unclassified',
+      kindLabel: FUND_KIND_LABELS[fund.kind ?? 'Unclassified'],
+      overdue: fund.isOverdue === true,
       active: fund.status === 'Active',
       reached: this.isGoalReached(fund),
       creditorName: fund.creditorName || null,
@@ -827,6 +860,9 @@ export class FundsComponent implements OnInit {
       percentText: this.percent(fund),
       progress: this.progressValue(fund),
       creditorName: fund.creditorName || null,
+      kindLabel: FUND_KIND_LABELS[fund.kind ?? 'Unclassified'],
+      isDebt: fund.kind === 'Debt',
+      overdue: fund.isOverdue === true,
       startDateText: fund.startDate ? this.formatDate(fund.startDate) : null,
       targetText: this.money(fund.targetAmount),
       spentText: this.money(fund.spent),

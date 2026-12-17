@@ -63,14 +63,11 @@
   }
   <dt>Дефицит обеспечения</dt>
   <dd class="money" [class.tone-negative]="fund.deficitText !== null">{{ fund.deficitText ?? 'нет' }}</dd>
-  <dt>Кредит</dt>
-  <dd>
-    @if (fund.link; as link) {
-      <a class="text-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a>
-    } @else {
-      <span class="metadata">нет</span>
-    }
-  </dd>
+  @if (fund.link; as link) {
+    <!-- #125: only a legacy fund keeps its loan link; new links are not created, so «Кредит: нет» is not shown. -->
+    <dt>Кредит</dt>
+    <dd><a class="text-link" [routerLink]="link.target.path" [queryParams]="link.target.query">{{ link.label }}</a></dd>
+  }
 </dl>
 @if (fund.ratesNote; as note) {
   <p class="metadata" [class.tone-negative]="note.missing">{{ note.text }}</p>

@@ -555,4 +555,8 @@ public sealed record FundContributionsResponse(
     DateOnly AsOf,
     DateOnly To,
     IReadOnlyList<FundContributionResponse> Items,
-    FinancialPlanMetricCoverageResponse Coverage);
+    FinancialPlanMetricCoverageResponse Coverage,
+    IReadOnlyList<FundPlanBudgetMonthResponse> PlanBudgetMonths);
+
+/// <summary>Critic M7: a month (yyyy-MM) where a budget item of a saved plan is authoritative for the fund — its own occurrences are superseded.</summary>
+public sealed record FundPlanBudgetMonthResponse(Guid FundId, string Month, Guid PlanId, string PlanName, string Kind);

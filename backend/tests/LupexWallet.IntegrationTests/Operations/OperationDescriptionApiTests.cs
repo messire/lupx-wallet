@@ -332,6 +332,60 @@ public sealed class OperationDescriptionApiTests(ApiTestFixture fixture) : Integ
         missingType.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// Critic N8: «Расход в счёт фонда» records an expense with a category — it takes the optional description like POST /operations
+    /// (trimmed, kept on the operation, suggested later in the category); a too long one is a 400 and nothing is recorded.
+    /// </summary>
+    [Fact]
+    public async Task FundSpending_TakesTheOptionalDescriptionOfItsExpense()
+    {
+        var (world, wallet) = await ArrangeAsync();
+        var fund = await LupexWallet.IntegrationTests.Funds.FundsTestHelpers.CreateFundAsync(Client, world.Eur, 500m, name: "Отпуск");
+        async Task<HttpResponseMessage> SpendAsync(string? description) => await Client.PostAsync($"/api/v1/funds/{fund.Id}/spendings", Json(new JsonObject
+        {
+            ["walletId"] = wallet.Id,
+            ["operationTypeId"] = world.ExpenseTypeId,
+            ["amount"] = "20",
+            ["spendingDate"] = Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["description"] = description,
+        }));
+
+        (await SpendAsync("  Билеты в Белград ")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await SpendAsync(new string('ж', 256))).StatusCode.Should().Be(HttpStatusCode.BadRequest, "too long — never cut silently");
+
+        var spendings = (await LupexWallet.IntegrationTests.Funds.FundsTestHelpers.GetFundAsync(Client, fund.Id)).Spendings;
+        spendings.Should().ContainSingle("the rejected spending recorded nothing");
+        DescriptionOf(await GetAsync(spendings[0].OperationId)).Should().Be("Билеты в Белград");
+        var suggestions = await ReadAsync<Suggestions>(
+            await Client.GetAsync($"/api/v1/operations/description-suggestions?operationTypeId={world.ExpenseTypeId}&query=Бел"), HttpStatusCode.OK);
+        suggestions.Data.Should().Equal("Билеты в Белград");
+    }
+
+    /// <summary>
+    /// Critic M5: a stored description with the LIKE wildcards or the escape character is suggested by its literal text — «Скидка 50%»
+    /// for «50%», «a_b» for «a_b» (never «axb»), «C:\temp» for «\»; the wildcards never match other characters.
+    /// </summary>
+    [Fact]
+    public async Task Suggestions_MatchPercentUnderscoreAndBackslashLiterally()
+    {
+        var (world, wallet) = await ArrangeAsync();
+        var typeId = await Client.CreateOperationTypeIdAsync("Expense", "Покупки");
+        await CreateAsync(With(OperationBody(wallet.Id, typeId, world.Eur, 4m, Today.AddDays(-3)), "Скидка 50%"));
+        await CreateAsync(With(OperationBody(wallet.Id, typeId, world.Eur, 4m, Today.AddDays(-2)), "a_b"));
+        await CreateAsync(With(OperationBody(wallet.Id, typeId, world.Eur, 4m, Today.AddDays(-1)), "axb"));
+        await CreateAsync(With(OperationBody(wallet.Id, typeId, world.Eur, 4m), "C:\\temp"));
+
+        async Task<List<string>> SuggestAsync(string query) =>
+            (await ReadAsync<Suggestions>(await Client.GetAsync(
+                $"/api/v1/operations/description-suggestions?operationTypeId={typeId}&query={Uri.EscapeDataString(query)}"), HttpStatusCode.OK)).Data;
+
+        (await SuggestAsync("50%")).Should().Equal("Скидка 50%");
+        (await SuggestAsync("%")).Should().Equal("Скидка 50%");
+        (await SuggestAsync("a_b")).Should().Equal(new[] { "a_b" }, "_ is not a wildcard");
+        (await SuggestAsync("_")).Should().Equal("a_b");
+        (await SuggestAsync("\\")).Should().Equal("C:\\temp");
+    }
+
     [Fact]
     public async Task Descriptions_DoNotChangeCategoryTotalsOrReports()
     {

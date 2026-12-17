@@ -29,6 +29,12 @@ public sealed class FundReserveEntry
     public Guid? OperationId { get; private set; }
     public DateTimeOffset RecordedAt { get; private set; }
 
+    /// <summary>
+    /// #125/#126 (critic C2): the type of the fund when the line was written — the actual of a debt repayment item is attributed by the
+    /// type in effect at the time of the fact, so a later change of the type never rewrites closed months.
+    /// </summary>
+    public FundKind FundKind { get; private set; }
+
     private FundReserveEntry()
     {
         // EF Core only.
@@ -36,9 +42,10 @@ public sealed class FundReserveEntry
 
     public static FundReserveEntry Create(
         FundId fundId, WalletId walletId, AccountId accountId, CurrencyId currencyId, decimal amount, DateOnly businessDate, string reason,
-        Guid? operationId, DateTimeOffset recordedAt) => new()
+        Guid? operationId, DateTimeOffset recordedAt, FundKind fundKind = FundKind.Unclassified) => new()
     {
         Id = Guid.NewGuid(),
+        FundKind = fundKind,
         FundId = fundId,
         WalletId = walletId,
         AccountId = accountId,
@@ -50,7 +57,13 @@ public sealed class FundReserveEntry
         RecordedAt = recordedAt,
     };
 
-    /// <summary>The reasons that are a contribution (or its undo) — not a repayment, a closing or a restored release.</summary>
-    public static bool IsContribution(string reason) =>
-        reason is "Reserve:Manual" or "Reserve:Contribution" or "Release:Manual" or "Release:ContributionUndone";
+    /// <summary>
+    /// #126 (critic C1): the reasons that are a contribution (or the undo of an executed occurrence) — not a repayment, a closing, a
+    /// restored release, and not a manual release: a withdrawal of the reserve is not «a contribution made», it only raises what is
+    /// left to provide, so it never enlarges the budget of the month.
+    /// </summary>
+    public static readonly string[] ContributionReasons = ["Reserve:Manual", "Reserve:Contribution", "Release:ContributionUndone"];
+
+    /// <summary>Whether <paramref name="reason"/> is one of <see cref="ContributionReasons"/>.</summary>
+    public static bool IsContribution(string reason) => Array.IndexOf(ContributionReasons, reason) >= 0;
 }

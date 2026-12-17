@@ -32,6 +32,15 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
 
     private Task<HttpResponseMessage> PatchAsync(Guid id, object body) => Client.PatchAsJsonAsync($"/api/v1/funds/{id}", body);
 
+    /// <summary>
+    /// Critic N3: a user zone whose date differs from the UTC date right now (UTC−11 before 11:00 UTC, UTC+14 after) — the migration must
+    /// date the journal start by the business date of that zone, not by the date of the database server.
+    /// </summary>
+    private static readonly string FarZone = DateTime.UtcNow.Hour < 11 ? "Pacific/Pago_Pago" : "Pacific/Kiritimati";
+
+    private static DateOnly BusinessToday() =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(FarZone)).DateTime);
+
     private async Task MigrateFundsAsync(string? target = null)
     {
         using var scope = Fixture.Factory.Services.CreateScope();
@@ -292,13 +301,24 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
             Entries = new object[] { new { Kind = "Fund", SourceId = plain.Id }, new { Kind = "Fund", SourceId = linked.Id } },
         })).EnsureSuccessStatusCode();
 
-        // The database as before #125, with these funds, reserves, a fund expense and the plan in it; then the migration.
+        // The database as before #125, with these funds, reserves, a fund expense and the plan in it (no journal existed then: its lines of
+        // the arrange are removed — with a line Down refuses, critic N7); then the migration.
+        await using (var arrange = await Fixture.OpenConnectionAsync())
+        await using (var clear = arrange.CreateCommand())
+        {
+            clear.CommandText = "DELETE FROM funds.fund_reserve_entries";
+            await clear.ExecuteNonQueryAsync();
+        }
+
+        (await Client.PatchAsJsonAsync("/api/v1/settings", new { TimeZoneId = FarZone })).EnsureSuccessStatusCode();
         await MigrateFundsAsync(FundsPrevious);
         await MigrateFundsAsync();
 
         await using var connection = await Fixture.OpenConnectionAsync();
-        (await connection.CountAsync("SELECT count(*) FROM funds.funds WHERE kind = 'Unclassified' AND reserve_journal_from = CURRENT_DATE"))
-            .Should().Be(3, "a type is never guessed from the name, the creditor or a loan link");
+        (await connection.CountAsync("SELECT count(*) FROM funds.funds WHERE kind = 'Unclassified' AND reserve_journal_from = @today", ("today", BusinessToday())))
+            .Should().Be(3, "a type is never guessed from the name, the creditor or a loan link; the journal starts on the business date (critic N3)");
+        (await connection.CountAsync("SELECT count(*) FROM funds.fund_spendings WHERE fund_kind = 'Unclassified'"))
+            .Should().Be(1, "a spending recorded before the types keeps no type (critic C2)");
         (await connection.CountAsync("SELECT count(*) FROM funds.fund_reserve_entries")).Should().Be(0, "the earlier reserves have no date");
         var reloaded = await Client.GetFundAsync(linked.Id);
         (reloaded.Kind, reloaded.LinkedLoanId, reloaded.InDebtQueue).Should().Be(("Unclassified", (Guid?)loan.Id, false));
@@ -330,5 +350,85 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         thrown.Should().NotBeNull();
         thrown!.ToString().Should().Contain("FundKindAndReserveJournal cannot be reverted");
         (await connection.CountAsync("SELECT count(*) FROM funds.funds WHERE kind = 'Debt'")).Should().Be(1, "nothing was lost");
+    }
+
+    /// <summary>
+    /// Critic N7: like AddOperationDescription, Down refuses while there is data it would lose — here a dated line of the reserve journal
+    /// of a fund without a chosen type (earlier the journal was dropped silently); nothing is changed.
+    /// </summary>
+    [Fact]
+    public async Task Down_refuses_while_the_reserve_journal_has_a_line_and_loses_nothing()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var fund = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Без типа");
+        await Client.ReserveFundAsync(fund.Id, wallet.Id, 100m);
+
+        Exception? thrown = null;
+        try
+        {
+            await MigrateFundsAsync(FundsPrevious);
+        }
+        catch (Exception e)
+        {
+            thrown = e;
+        }
+        finally
+        {
+            await MigrateFundsAsync();
+        }
+
+        thrown.Should().NotBeNull();
+        thrown!.ToString().Should().Contain("the dated reserve journal would be lost");
+        await using var connection = await Fixture.OpenConnectionAsync();
+        (await connection.CountAsync("SELECT count(*) FROM funds.fund_reserve_entries WHERE fund_id = @f", ("f", fund.Id))).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Critic M8: PATCH keeps what is absent — a debt with priority 50, a Fixed schedule, a return date and a creditor, patched with only
+    /// name/target/currency, keeps all four; an explicit null clears the field (priority null — 0, strategy null — Manual).
+    /// </summary>
+    [Fact]
+    public async Task Patch_keeps_absent_fields_and_clears_explicit_nulls()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
+        var currency = wallet.CurrencyId;
+        var created = await PostFundAsync(new
+        {
+            Name = "Ивану", TargetAmount = "1000", CurrencyId = currency, Kind = "Debt", CreditorName = "Иван", Priority = 50,
+            TargetDate = new DateOnly(2027, 6, 30), Strategy = "Fixed",
+            Contribution = new { WalletId = wallet.Id, CurrencyId = currency, Day = 10, Amount = "50" },
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var id = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+
+        async Task<System.Text.Json.JsonElement> PatchOkAsync(object body)
+        {
+            var response = await PatchAsync(id, body);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).Clone();
+        }
+
+        var kept = await PatchOkAsync(new { Name = "Ивану Петровичу", TargetAmount = "900", CurrencyId = currency });
+        kept.GetProperty("name").GetString().Should().Be("Ивану Петровичу");
+        kept.GetProperty("priority").GetInt32().Should().Be(50, "an absent priority is kept — the debt stays in its queue place");
+        kept.GetProperty("strategy").GetString().Should().Be("Fixed", "an absent strategy keeps the schedule");
+        kept.GetProperty("contribution").GetProperty("day").GetInt32().Should().Be(10);
+        kept.GetProperty("contribution").GetProperty("amount").GetProperty("amount").GetString().Should().Be("50");
+        kept.GetProperty("targetDate").GetString().Should().Be("2027-06-30", "an absent return date is kept");
+        kept.GetProperty("creditorName").GetString().Should().Be("Иван", "an absent creditor is kept");
+
+        var cleared = await PatchOkAsync(new
+        {
+            Name = "Ивану", TargetAmount = "900", CurrencyId = currency, Priority = (int?)null, TargetDate = (DateOnly?)null,
+            CreditorName = (string?)null, Strategy = (string?)null,
+        });
+        cleared.GetProperty("priority").GetInt32().Should().Be(0);
+        cleared.GetProperty("targetDate").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        cleared.GetProperty("creditorName").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        cleared.GetProperty("strategy").GetString().Should().Be("Manual");
+        (await PatchAsync(id, new { Name = "Ивану", TargetAmount = "900", CurrencyId = currency, Priority = "много" }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "a wrong type is still a 400");
     }
 }

@@ -1038,7 +1038,7 @@ public static class FinancialPlanMatrixBuilder
         /// <summary>#126: the actual returns of the debts in the month (their spendings, plan currency) — never added to the contributions.</summary>
         private decimal? Repaid()
         {
-            var facts = result.Actual.Where(a => InMonth(a.OperationDate) && a.Kind == PlanDirection.Expense && a.FundId is { } f && result.DebtFundIds.Contains(f)).ToList();
+            var facts = result.Actual.Where(a => InMonth(a.OperationDate) && a.Kind == PlanDirection.Expense && result.DebtReturnOperationIds.Contains(a.OperationId)).ToList();
             return facts.Any(f => f.Amount.ConvertedAmount is null) ? null : facts.Sum(f => f.Amount.ConvertedAmount!.Value);
         }
 
@@ -1079,6 +1079,16 @@ public static class FinancialPlanMatrixBuilder
             if (row.Entry.Kind == FinancialPlanEntryKind.BudgetCategory && row.Assignment is null && !Closed)
             {
                 return ("NoBudget", "Нет лимита категории в бюджетах месяца");
+            }
+
+            // Critic N9: a legacy «Fund» link of a fund the month's «Погашение долгов» / «Накопление на цель» item distributes to — the
+            // fund's own schedule of the month is replaced by the item (its plan here is 0), said explicitly, never silently.
+            if (row.Entry.Kind == FinancialPlanEntryKind.Fund && !Closed
+                && result.FundBudgets.FirstOrDefault(b => b.Month == month.Month && b.Allocations.Any(x => x.FundId.Value == row.Entry.SourceId)) is { } item)
+            {
+                return ("Ok", item.Kind == PlanFundBudgetKind.DebtRepayment
+                    ? "график заменён статьёй «Погашение долгов»"
+                    : "график заменён статьёй «Накопление на цель»");
             }
 
             return planned.Reason switch

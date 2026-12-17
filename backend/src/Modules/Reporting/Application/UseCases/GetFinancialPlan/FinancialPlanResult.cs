@@ -577,7 +577,7 @@ public sealed record PlanDebtForecast(
     int Priority,
     CurrencyId CurrencyId,
     decimal Remaining,
-    decimal LeftToProvide,
+    decimal? LeftToProvide,
     DateOnly? CoveredMonth,
     bool BeyondHorizon,
     bool RateMissing,
@@ -653,8 +653,8 @@ public sealed record FinancialPlanResult(
     /// <summary>#126: the queued debts with their coverage forecast (only when a debt repayment item applies in the projection).</summary>
     public IReadOnlyList<PlanDebtForecast> DebtQueue { get; init; } = [];
 
-    /// <summary>#126: the funds of the actual spendings that are debts — their spendings are actual returns. Not part of the API.</summary>
-    public IReadOnlySet<FundId> DebtFundIds { get; init; } = new HashSet<FundId>();
+    /// <summary>#126: the actual spendings that are debt returns (by the fund type when recorded, critic C2). Not part of the API.</summary>
+    public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
 }
 
 /// <summary>State of an assignment of a month in the projection (R4).</summary>

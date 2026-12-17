@@ -70,7 +70,7 @@ public sealed record FinancialPlanDebtForecastResponse(
     int Priority,
     Guid CurrencyId,
     string Remaining,
-    string LeftToProvide,
+    string? LeftToProvide,
     string? CoveredMonth,
     bool BeyondHorizon,
     bool RateMissing,
@@ -287,6 +287,6 @@ internal static class FinancialPlanMatrixResponseMapper
 
     public static IReadOnlyList<FinancialPlanDebtForecastResponse> DebtQueue(IEnumerable<PlanDebtForecast> queue) =>
         queue.Select(d => new FinancialPlanDebtForecastResponse(
-            d.FundId.Value, d.Name, d.Priority, d.CurrencyId.Value, S(d.Remaining), S(d.LeftToProvide),
+            d.FundId.Value, d.Name, d.Priority, d.CurrencyId.Value, S(d.Remaining), N(d.LeftToProvide),
             d.CoveredMonth is { } month ? M(month) : null, d.BeyondHorizon, d.RateMissing, d.TargetDate, d.Overdue, d.OverdueRisk, d.Status)).ToList();
 }

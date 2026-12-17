@@ -180,7 +180,7 @@ public static class FinancialPlanCalculator
                 AppliedPlans = _appliedPlans,
                 FundBudgets = _fundBudgets.Concat(UndistributedBudgets()).OrderBy(b => b.Month).ThenBy(b => b.Kind).ToList(),
                 DebtQueue = DebtQueue(),
-                DebtFundIds = input.DebtFundIds,
+                DebtReturnOperationIds = input.DebtReturnOperationIds,
                 LoanExpenseTypes = input.Loans
                     .Where(l => l.ExpenseOperationTypeId is not null)
                     .ToDictionary(l => l.LoanId, l => l.ExpenseOperationTypeId!.Value),
@@ -754,7 +754,7 @@ public static class FinancialPlanCalculator
             var scopeReserve = new Dictionary<FundId, decimal>();
             foreach (var fund in input.FundList.OrderBy(f => f.CreatedAt))
             {
-                var reserved = FundReservedInFundCurrency(fund);
+                var reserved = FundReservedInFundCurrency(fund) ?? KnownReservedInFundCurrency(fund);
                 var inScope = 0m;
                 var inScopeMissing = false;
                 foreach (var allocation in input.FundAllocations.Where(a => a.FundId == fund.FundId))
@@ -829,8 +829,28 @@ public static class FinancialPlanCalculator
                 _reserveNotReleased);
         }
 
-        /// <summary>All allocations of the fund (any wallet) in the fund currency by the Latest rates; an allocation without a rate is left out.</summary>
-        private decimal FundReservedInFundCurrency(PlanFundInput fund) =>
+        /// <summary>
+        /// All allocations of the fund (any wallet) in the fund currency by the Latest rates; null — an allocation has no rate (critic M1:
+        /// the reserve and so the capacity of the fund are unknown, never 0).
+        /// </summary>
+        private decimal? FundReservedInFundCurrency(PlanFundInput fund)
+        {
+            var total = 0m;
+            foreach (var a in input.FundAllocations.Where(a => a.FundId == fund.FundId && _accounts.ContainsKey(a.AccountId)))
+            {
+                if (ToBudgetCurrency(a.Amount, _accounts[a.AccountId].CurrencyId, fund.CurrencyId) is not { } converted)
+                {
+                    return null;
+                }
+
+                total += converted;
+            }
+
+            return total;
+        }
+
+        /// <summary>The known part of the reserve (an allocation without a rate left out) — the reserves block only, never a capacity.</summary>
+        private decimal KnownReservedInFundCurrency(PlanFundInput fund) =>
             input.FundAllocations
                 .Where(a => a.FundId == fund.FundId && _accounts.ContainsKey(a.AccountId))
                 .Sum(a => ToBudgetCurrency(a.Amount, _accounts[a.AccountId].CurrencyId, fund.CurrencyId) ?? 0m);
@@ -946,7 +966,8 @@ public static class FinancialPlanCalculator
                             : null;
                         coveredCap = fixedAmount.Covered;
                     }
-                    else if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount)
+                    else if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount
+                             && !(funds.TryGetValue(o.FundId, out var surplusFund) && LeftInFundCurrency(surplusFund, leftToSetAside) is null))
                     {
                         requested = Math.Min(inAccount, LeftToSetAside(o, funds, leftToSetAside) ?? inAccount);
                     }
@@ -977,8 +998,9 @@ public static class FinancialPlanCalculator
                     var left = 0m;
                     if (fund is not null)
                     {
-                        left = LeftInFundCurrency(fund, leftToSetAside);
-                        cap = ToBudgetCurrency(left, fund.CurrencyId, account.CurrencyId);
+                        // Critic M1: an unknown reserve of the fund — the cap and so the reserve are unknown (outside the trajectory).
+                        left = LeftInFundCurrency(fund, leftToSetAside) ?? 0m;
+                        cap = LeftInFundCurrency(fund, leftToSetAside) is null ? null : ToBudgetCurrency(left, fund.CurrencyId, account.CurrencyId);
                         setAsideKnown = cap is not null;
                     }
 
@@ -1086,10 +1108,20 @@ public static class FinancialPlanCalculator
             var monthEnd = MonthEndOf(b.Month);
             var lines = input.FundContributions.Where(c => c.Date >= monthStart && c.Date <= monthEnd
                                                            && (b.Kind == PlanFundBudgetKind.DebtRepayment ? c.IsDebt : c.FundId == b.GoalFundId)).ToList();
+            // Critic M3: a closed month is history — each contribution at the historical rate of its own date (as the actual operations
+            // of the calculator), so today's rate never rewrites it; an open month is distributed by Latest (one basis with its plan).
+            var closed = monthEnd < _asOf;
             decimal? actual = 0m;
+            decimal? actualConverted = 0m;
             foreach (var line in lines)
             {
-                actual = actual is { } sum && ToBudgetCurrency(line.Amount, line.CurrencyId, b.CurrencyId) is { } converted ? sum + converted : null;
+                var converted = closed
+                    ? ToCurrencyAt(line.Amount, line.CurrencyId, b.CurrencyId, line.Date)
+                    : ToBudgetCurrency(line.Amount, line.CurrencyId, b.CurrencyId);
+                actual = actual is { } sum && converted is { } c ? sum + c : null;
+                actualConverted = actualConverted is { } total && ToCurrencyAt(line.Amount, line.CurrencyId, valuation.TargetCurrencyId, line.Date) is { } t
+                    ? total + t
+                    : null;
             }
 
             var targets = b.Kind == PlanFundBudgetKind.DebtRepayment
@@ -1099,6 +1131,7 @@ public static class FinancialPlanCalculator
             {
                 Actual = monthStart > _asOf ? 0m : actual,
                 ActualIncomplete = monthStart <= _asOf && targets.Any(f => f.ReserveJournalFrom is { } journalFrom && journalFrom > monthStart),
+                ClosedActualConverted = closed ? actualConverted : null,
             };
         }).ToList();
         private readonly Dictionary<FundId, DateOnly> _fundCoveredOn = [];
@@ -1147,7 +1180,11 @@ public static class FinancialPlanCalculator
                 }
 
                 var current = monthStart <= _asOf;
-                var distributable = current && budget.Actual is { } actual ? Math.Max(0m, budget.Amount - actual) : budget.Amount;
+                // Critic C1: the actual only lowers what is still distributed (never below 0, never above the planned amount) — an
+                // undo of the month (net negative actual) never enlarges the budget of the item.
+                var distributable = current && budget.Actual is { } actual
+                    ? Math.Clamp(budget.Amount - Math.Max(0m, actual), 0m, budget.Amount)
+                    : budget.Amount;
                 events.Add((date, budget, distributable));
             }
 
@@ -1171,10 +1208,28 @@ public static class FinancialPlanCalculator
             var blocked = false;
             foreach (var fund in targets)
             {
-                var left = LeftInFundCurrency(fund, leftToSetAside);
+                var knownLeft = LeftInFundCurrency(fund, leftToSetAside);
                 if (blocked)
                 {
-                    allocations.Add(new PlanFundBudgetAllocation(fund.FundId, fund.Name, fund.Priority, fund.CurrencyId, null, null, left, PlanFundBudgetAllocationStatus.RateMissing));
+                    allocations.Add(new PlanFundBudgetAllocation(fund.FundId, fund.Name, fund.Priority, fund.CurrencyId, null, null, knownLeft, PlanFundBudgetAllocationStatus.RateMissing));
+                    continue;
+                }
+
+                if (knownLeft is not { } left)
+                {
+                    // Critic M1: a reserve of the fund without a rate — its capacity is unknown: the distribution stops here (as a
+                    // missing rate of the debt currency), the rest is never silently given to the next fund.
+                    blocked = true;
+                    _fundRateMissing.Add(fund.FundId);
+                    warnings.Add($"Нет курса для резерва «{fund.Name}» — распределение дальше неизвестно");
+                    if (available > 0m)
+                    {
+                        valuation.Exclude(
+                            PlanItemRef.FundReservePlan(budget.EntryId, fund.FundId, null, null, date), available, budget.CurrencyId,
+                            PlanRateBasis.Latest, null, PlanMetric.ReservedBalance, PlanMetric.FreeBalance);
+                    }
+
+                    allocations.Add(new PlanFundBudgetAllocation(fund.FundId, fund.Name, fund.Priority, fund.CurrencyId, null, null, null, PlanFundBudgetAllocationStatus.RateMissing));
                     continue;
                 }
 
@@ -1255,9 +1310,40 @@ public static class FinancialPlanCalculator
         private IEnumerable<PlanFundBudgetResult> UndistributedBudgets() =>
             Budgets
                 .Where(b => !_fundBudgets.Any(r => r.EntryId == b.EntryId && r.Month == MonthStartOf(b.Month) && r.PlanId == b.PlanId))
-                .Select(b => WithConverted(new PlanFundBudgetResult(
-                    b.PlanId, MonthStartOf(b.Month), b.Kind, b.EntryId, b.GoalFundId, b.CurrencyId, b.Amount, b.Actual, b.ActualIncomplete,
-                    null, null, MonthEndOf(b.Month) < _asOf ? "Closed" : "OutsideRange", [], [])));
+                .Select(b => MonthEndOf(b.Month) < _asOf
+                    ? ClosedConverted(new PlanFundBudgetResult(
+                        b.PlanId, MonthStartOf(b.Month), b.Kind, b.EntryId, b.GoalFundId, b.CurrencyId, b.Amount, b.Actual, b.ActualIncomplete,
+                        null, null, "Closed", [], []), b.ClosedActualConverted)
+                    : WithConverted(new PlanFundBudgetResult(
+                        b.PlanId, MonthStartOf(b.Month), b.Kind, b.EntryId, b.GoalFundId, b.CurrencyId, b.Amount, b.Actual, b.ActualIncomplete,
+                        null, null, "OutsideRange", [], [])));
+
+        /// <summary>
+        /// Critic M3: a closed month in the calculation currency by the historical policy of the facts — the planned amount at the rate of
+        /// the month end, the actual as the sum of its contributions at the rates of their dates; null — no rate (never Latest).
+        /// </summary>
+        private PlanFundBudgetResult ClosedConverted(PlanFundBudgetResult b, decimal? actualConverted) => b with
+        {
+            PlannedConverted = ToCurrencyAt(b.Planned, b.CurrencyId, valuation.TargetCurrencyId, MonthEndOf(b.Month)),
+            ActualConverted = actualConverted,
+            AllocatedConverted = 0m,
+            ForecastConverted = actualConverted,
+        };
+
+        /// <summary>An amount in another currency at the historical rates of <paramref name="date"/>; null without a rate (never 1:1).</summary>
+        private decimal? ToCurrencyAt(decimal amount, CurrencyId from, CurrencyId to, DateOnly date)
+        {
+            if (from == to)
+            {
+                return amount;
+            }
+
+            return valuation.TryRate(from, PlanRateBasis.Historical, date, out var fromRate, out _)
+                   && valuation.TryRate(to, PlanRateBasis.Historical, date, out var toRate, out _)
+                   && toRate != 0m
+                ? amount * fromRate / toRate
+                : null;
+        }
 
         /// <summary>The amounts of a budget item in the calculation currency (Latest).</summary>
         private PlanFundBudgetResult WithConverted(PlanFundBudgetResult b)
@@ -1290,13 +1376,18 @@ public static class FinancialPlanCalculator
             var result = new List<PlanDebtForecast>(queue.Count);
             foreach (var fund in queue)
             {
-                var leftNow = Math.Max(0m, fund.RemainingToTarget - FundReservedInFundCurrency(fund));
+                // Critic M1: a reserve without a rate — what is left to provide now is unknown (null), never the whole remainder.
+                decimal? leftNow = FundReservedInFundCurrency(fund) is { } reserved ? Math.Max(0m, fund.RemainingToTarget - reserved) : null;
                 var overdue = fund.TargetDate is { } due && due < _asOf && fund.RemainingToTarget > 0m;
-                DateOnly? coveredMonth = leftNow == 0m ? null : _fundCoveredOn.TryGetValue(fund.FundId, out var on) ? MonthStartOf(on) : null;
-                var rateMissing = _fundRateMissing.Contains(fund.FundId) && coveredMonth is null && leftNow > 0m;
+                DateOnly? coveredOn = leftNow == 0m ? null : _fundCoveredOn.TryGetValue(fund.FundId, out var on) ? on : null;
+                DateOnly? coveredMonth = coveredOn is { } d ? MonthStartOf(d) : null;
+                var rateMissing = (leftNow is null || _fundRateMissing.Contains(fund.FundId)) && coveredMonth is null && leftNow != 0m
+                                  && fund.RemainingToTarget > 0m;
                 var beyond = leftNow > 0m && coveredMonth is null && !rateMissing;
+                // Critic M2: the exact coverage date (a future part is dated the 1st of its month) against the return date — covered
+                // on 1 January is in time for 15 January.
                 var risk = fund.TargetDate is { } limit && fund.RemainingToTarget > 0m && !overdue
-                           && ((coveredMonth is { } month && MonthEndOf(month) > limit) || (beyond && limit <= input.To));
+                           && ((coveredOn is { } covered && covered > limit) || (beyond && limit <= input.To));
                 var status = fund.RemainingToTarget <= 0m ? "Repaid"
                     : leftNow == 0m ? "Covered"
                     : rateMissing ? "RateMissing"
@@ -1310,22 +1401,30 @@ public static class FinancialPlanCalculator
             return result;
         }
 
-        /// <summary>What is left to set aside for the fund now (fund currency), after the planned reserves covered so far.</summary>
-        private decimal LeftInFundCurrency(PlanFundInput fund, Dictionary<FundId, decimal> leftToSetAside)
+        /// <summary>
+        /// What is left to set aside for the fund now (fund currency), after the planned reserves covered so far; null — its reserve has
+        /// an allocation without a rate (critic M1: unknown, never treated as 0).
+        /// </summary>
+        private decimal? LeftInFundCurrency(PlanFundInput fund, Dictionary<FundId, decimal> leftToSetAside)
         {
             if (!leftToSetAside.TryGetValue(fund.FundId, out var left))
             {
-                left = Math.Max(0m, fund.RemainingToTarget - FundReservedInFundCurrency(fund));
+                if (FundReservedInFundCurrency(fund) is not { } reserved)
+                {
+                    return null;
+                }
+
+                left = Math.Max(0m, fund.RemainingToTarget - reserved);
                 leftToSetAside[fund.FundId] = left;
             }
 
             return left;
         }
 
-        /// <summary>What is left to set aside for the occurrence's fund, in the account currency; null — unknown fund or rate.</summary>
+        /// <summary>What is left to set aside for the occurrence's fund, in the account currency; null — unknown fund, reserve or rate.</summary>
         private decimal? LeftToSetAside(PlanReserveOccurrenceInput o, Dictionary<FundId, PlanFundInput> funds, Dictionary<FundId, decimal> leftToSetAside) =>
-            funds.TryGetValue(o.FundId, out var fund)
-                ? ToBudgetCurrency(LeftInFundCurrency(fund, leftToSetAside), fund.CurrencyId, o.CurrencyId)
+            funds.TryGetValue(o.FundId, out var fund) && LeftInFundCurrency(fund, leftToSetAside) is { } left
+                ? ToBudgetCurrency(left, fund.CurrencyId, o.CurrencyId)
                 : null;
 
         /// <summary>

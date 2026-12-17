@@ -232,6 +232,9 @@ public sealed record PlanFundBudgetInput(
 
     /// <summary>The month starts before the reserve journal of a target fund is complete: its actual cannot be reconstructed in full.</summary>
     public bool ActualIncomplete { get; init; }
+
+    /// <summary>Critic M3: a closed month — the actual in the calculation currency at the historical rates of the lines; null — unknown.</summary>
+    public decimal? ClosedActualConverted { get; init; }
 }
 
 /// <summary>An allocation of an active fund on an account, in the account currency (port IFundReservesSource).</summary>
@@ -400,11 +403,14 @@ public sealed record FinancialPlanInput(
     /// <summary>#126/#127: the dated contributions of the funds (journal of Funds) on the scope accounts in the budget months.</summary>
     public IReadOnlyList<PlanFundContributionInput> FundContributions { get; init; } = [];
 
-    /// <summary>#126: the funds of the actual spendings that are debts (an actual return of a debt, any status of the fund).</summary>
-    public IReadOnlySet<FundId> DebtFundIds { get; init; } = new HashSet<FundId>();
+    /// <summary>
+    /// #126: the actual spendings that are debt returns — recorded while their fund was a Debt (critic C2: by the type at the time of
+    /// the fact; any status of the fund).
+    /// </summary>
+    public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
 }
 
-/// <summary>#126: a dated contribution (or its undo, negative) of a fund, account currency; IsDebt — the fund is a queued-kind debt.</summary>
+/// <summary>#126: a dated contribution (or its undo, negative) of a fund, account currency; IsDebt — the fund was a Debt at the time of the line (critic C2).</summary>
 public sealed record PlanFundContributionInput(FundId FundId, CurrencyId CurrencyId, DateOnly Date, decimal Amount, bool IsDebt);
 
 /// <summary>

@@ -239,7 +239,8 @@ public sealed class GetFinancialPlanQueryHandler(
         var fundLinks = spendingLinks
             .GroupBy(l => l.OperationId)
             .ToDictionary(g => g.Key, g => g.First().FundId);
-        var debtFundIds = spendingLinks.Where(l => l.IsDebt).Select(l => l.FundId).ToHashSet();
+        // Critic C2: a debt return by the fund type when the spending was recorded (per operation, never by the current fund type).
+        var debtReturnOperationIds = spendingLinks.Where(l => l.IsDebt).Select(l => l.OperationId).ToHashSet();
         var occurrences = schedule.Concat(outstanding).Select(o => ToOccurrence(o, ledgerById)).ToList();
         // Связи «факт → план» — из порта Planning по операциям журнала (один запрос), а не только по наступлениям
         // расписания и просрочки: операция периода может исполнять наступление вне периода (ревью #58, R2).
@@ -300,7 +301,7 @@ public sealed class GetFinancialPlanQueryHandler(
             PlanConflicts = planConflicts,
             FundBudgets = fundBudgets,
             FundContributions = fundContributions,
-            DebtFundIds = debtFundIds,
+            DebtReturnOperationIds = debtReturnOperationIds,
         };
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
@@ -328,6 +329,19 @@ public sealed class GetFinancialPlanQueryHandler(
             {
                 historicalDates.Add((currency, from.AddDays(-1)));
                 historicalDates.Add((currency, actualTo));
+            }
+        }
+
+        // Critic M3: a closed month of a budget item is valued historically — the planned amount at the month end, each contribution
+        // (into the item currency and the plan currency) at its own date.
+        foreach (var budget in fundBudgets.Where(b => b.Month.AddMonths(1).AddDays(-1) < asOf))
+        {
+            var monthEnd = budget.Month.AddMonths(1).AddDays(-1);
+            historicalDates.Add((budget.CurrencyId, monthEnd));
+            foreach (var line in fundContributions.Where(c => c.Date >= budget.Month && c.Date <= monthEnd))
+            {
+                historicalDates.Add((line.CurrencyId, line.Date));
+                historicalDates.Add((budget.CurrencyId, line.Date));
             }
         }
 

@@ -36,18 +36,16 @@ public sealed class FundReservePlansSource(
     public async Task<IReadOnlyList<FundContributionLine>> ListContributionLinesAsync(
         DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
-        var reasons = new[] { "Reserve:Manual", "Reserve:Contribution", "Release:Manual", "Release:ContributionUndone" };
-        var rows = await (
-                from e in dbContext.FundReserveEntries.AsNoTracking()
-                join f in dbContext.Funds.AsNoTracking() on e.FundId equals f.Id into joined
-                from f in joined.DefaultIfEmpty()
-                where e.BusinessDate >= @from && e.BusinessDate <= to && reasons.Contains(e.Reason)
-                orderby e.BusinessDate, e.RecordedAt
-                select new { Entry = e, IsDebt = f != null && f.Kind == Domain.FundKind.Debt && f.LinkedLoanId == null })
+        var reasons = FundReserveEntry.ContributionReasons;
+        // Critic C2: a line is a debt contribution by the type of the fund at the time of the line (a Debt never has a loan link,
+        // CHECK ck_funds_kind_debt_no_loan) — never by the current type, so a later type change does not rewrite closed months.
+        var rows = await dbContext.FundReserveEntries.AsNoTracking()
+            .Where(e => e.BusinessDate >= @from && e.BusinessDate <= to && reasons.Contains(e.Reason))
+            .OrderBy(e => e.BusinessDate).ThenBy(e => e.RecordedAt)
             .ToListAsync(cancellationToken);
-        return rows.Select(r => new FundContributionLine(r.Entry.FundId, r.Entry.AccountId, r.Entry.CurrencyId, r.Entry.BusinessDate, r.Entry.Amount)
+        return rows.Select(e => new FundContributionLine(e.FundId, e.AccountId, e.CurrencyId, e.BusinessDate, e.Amount)
         {
-            IsDebt = r.IsDebt,
+            IsDebt = e.FundKind == FundKind.Debt,
         }).ToList();
     }
 

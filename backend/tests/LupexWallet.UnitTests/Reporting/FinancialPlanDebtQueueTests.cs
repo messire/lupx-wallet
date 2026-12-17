@@ -52,16 +52,22 @@ public sealed class FinancialPlanDebtQueueTests
         IEnumerable<PlanFundAllocationInput>? allocations = null,
         IEnumerable<PlanReserveOccurrenceInput>? reserves = null,
         IEnumerable<PlanFundContributionInput>? contributions = null,
-        DateOnly? to = null)
+        DateOnly? to = null,
+        IEnumerable<PlanAccountInput>? extraAccounts = null,
+        Func<PlanRateTable.Builder, PlanRateTable.Builder>? rates = null,
+        DateOnly? from = null)
     {
-        var from = M(2026, 12);
+        var start = from ?? M(2026, 12);
         var end = to ?? new DateOnly(2027, 6, 30);
-        var closings = FinancialPlanCalculator.RequiredClosingDates(from, end, AsOf)
-            .ToDictionary(d => new PlanAccountDate(Cash, d), _ => balance);
+        var accounts = new List<PlanAccountInput> { new(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1), false) };
+        accounts.AddRange(extraAccounts ?? []);
+        var closings = FinancialPlanCalculator.RequiredClosingDates(start, end, AsOf)
+            .SelectMany(d => accounts.Select(a => (Key: new PlanAccountDate(a.AccountId, d), a.CurrentBalance)))
+            .ToDictionary(x => x.Key, x => x.CurrentBalance);
         var input = new FinancialPlanInput(
-            AsOf, from, end,
+            AsOf, start, end,
             new PlanScopeInput(PlanScopeKind.IncludedInTotal, new HashSet<WalletId> { Main }, new HashSet<WalletId>()),
-            [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1), false)], closings, [], [], [],
+            accounts, closings, [], [], [],
             (allocations ?? []).ToList(),
             Funds: funds.ToList(),
             ReserveOccurrences: (reserves ?? []).ToList())
@@ -69,8 +75,8 @@ public sealed class FinancialPlanDebtQueueTests
             FundBudgets = budgets.ToList(),
             FundContributions = (contributions ?? []).ToList(),
         };
-        var rates = new PlanRateTable.Builder(Usd, AsOf).WithLatest(Eur, 1.10m, AsOf).Build();
-        return FinancialPlanCalculator.Calculate(input, rates);
+        var builder = new PlanRateTable.Builder(Usd, AsOf).WithLatest(Eur, 1.10m, AsOf);
+        return FinancialPlanCalculator.Calculate(input, (rates?.Invoke(builder) ?? builder).Build());
     }
 
     private static PlanFundBudgetResult Budget(FinancialPlanResult result, DateOnly month) =>
@@ -267,12 +273,18 @@ public sealed class FinancialPlanDebtQueueTests
     [Fact]
     public void Current_month_distributes_the_planned_minus_the_contributions_already_made()
     {
+        // Critic N11: the contribution of 3 December is a reserve too — it lowers what is left to provide (1000 − 60 = 940) and the
+        // actual (60) lowers what is still distributed in the month (100 − 60 = 40).
         var debt = Debt("Иван", 1000m);
         var contribution = new PlanFundContributionInput(debt.FundId, Usd, new DateOnly(2026, 12, 3), 60m, IsDebt: true);
 
-        var december = Budget(Calculate([debt], [DebtBudget(M(2026, 12), 100m)], contributions: [contribution]), M(2026, 12));
+        var december = Budget(
+            Calculate([debt], [DebtBudget(M(2026, 12), 100m)], contributions: [contribution],
+                allocations: [new PlanFundAllocationInput(debt.FundId, Cash, 60m, null)]),
+            M(2026, 12));
 
         (december.Actual, december.Distributed, Part(december, debt).Amount).Should().Be(((decimal?)60m, (decimal?)40m, (decimal?)40m));
+        Part(december, debt).LeftToProvide.Should().Be(900m, "1000 − reserve 60 − part 40");
         december.ActualIncomplete.Should().BeFalse();
     }
 
@@ -284,6 +296,91 @@ public sealed class FinancialPlanDebtQueueTests
         var december = Budget(Calculate([debt], [DebtBudget(M(2026, 12), 100m)]), M(2026, 12));
 
         december.ActualIncomplete.Should().BeTrue("the contributions before the journal start are not reconstructed");
+    }
+
+    /// <summary>
+    /// Critic C1: an undo/withdrawal in the month of the item never enlarges its budget — budget 100, the month's contribution lines
+    /// net −50 (a November reserve taken back on 5 December): the distribution is at most the planned 100, never 150.
+    /// </summary>
+    [Fact]
+    public void A_negative_actual_of_the_month_never_distributes_more_than_the_planned_amount()
+    {
+        var debt = Debt("Иван", 1000m);
+        var undo = new PlanFundContributionInput(debt.FundId, Usd, new DateOnly(2026, 12, 5), -50m, IsDebt: true);
+
+        var result = Calculate([debt], [DebtBudget(M(2026, 12), 100m)], contributions: [undo], to: new DateOnly(2026, 12, 31));
+
+        var december = Budget(result, M(2026, 12));
+        december.Distributed.Should().Be(100m);
+        Part(december, debt).Amount.Should().Be(100m);
+        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Sum(p => p.Required).Should().Be(100m);
+    }
+
+    /// <summary>
+    /// Critic M1: a reserve on an account without a rate is unknown, never 0 — debts A (priority 10) and B 100 USD each, budget 130,
+    /// A has a reserve of 80 on a GBP account without a GBP rate: A's capacity is unknown, the distribution stops (RateMissing), B is
+    /// not given the money silently, nothing is reserved twice.
+    /// </summary>
+    [Fact]
+    public void A_reserve_without_a_rate_makes_the_capacity_unknown_and_stops_the_distribution()
+    {
+        var gbpAccount = AccountId.New();
+        var a = Debt("A", 100m, priority: 10);
+        var b = Debt("B", 100m, priority: 1);
+
+        var result = Calculate(
+            [a, b], [DebtBudget(M(2026, 12), 130m)],
+            allocations: [new PlanFundAllocationInput(a.FundId, gbpAccount, 80m, null)],
+            extraAccounts: [new PlanAccountInput(gbpAccount, Main, Gbp, 500m, 0m, new DateOnly(2020, 1, 1), false)],
+            to: new DateOnly(2026, 12, 31));
+
+        var december = Budget(result, M(2026, 12));
+        december.Status.Should().Be("RateMissing");
+        december.Unallocated.Should().BeNull();
+        Part(december, a).Status.Should().Be(PlanFundBudgetAllocationStatus.RateMissing);
+        Part(december, a).Amount.Should().BeNull();
+        Part(december, b).Status.Should().Be(PlanFundBudgetAllocationStatus.RateMissing);
+        Forecast(result, a).Should().Match<PlanDebtForecast>(d => d.Status == "RateMissing" && d.RateMissing && d.LeftToProvide == null);
+        result.Reserves.PlannedReserves.Where(p => p.FundId == a.FundId || p.FundId == b.FundId).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Critic M2: covered in the month of the return date but before the date is no risk — debt 200, due 2027-01-15, 100 a month
+    /// from December: covered 2027-01-01.
+    /// </summary>
+    [Fact]
+    public void Covered_in_the_month_of_the_return_date_before_the_date_is_no_risk()
+    {
+        var debt = Debt("Иван", 200m, targetDate: new DateOnly(2027, 1, 15));
+
+        var forecast = Forecast(Calculate([debt], Monthly(100m, M(2026, 12), 3)), debt);
+
+        (forecast.CoveredMonth, forecast.OverdueRisk).Should().Be(((DateOnly?)M(2027, 1), false));
+        var bigger = Debt("Пётр", 300m, targetDate: new DateOnly(2027, 1, 15));
+        Forecast(Calculate([bigger], Monthly(100m, M(2026, 12), 3)), bigger).OverdueRisk.Should().BeTrue("covered 2027-02-01, after the date");
+    }
+
+    /// <summary>
+    /// Critic M3: a closed month is valued by the historical rates, as every other fact of the calculator — the item «Погашение долгов»
+    /// 100 EUR of November (plan in USD): planned at the rate of the month end (1 EUR = 1.20 USD → 120), the contribution of 80 EUR made on
+    /// 10 November at the rate of its date (1.25 → 100); today's rate (1.10) never rewrites the closed month.
+    /// </summary>
+    [Fact]
+    public void A_closed_month_is_valued_by_the_historical_rates_not_by_today()
+    {
+        var debt = Debt("Иван", 1000m);
+        var november = DebtBudget(M(2026, 11), 100m, Eur);
+        var contribution = new PlanFundContributionInput(debt.FundId, Eur, new DateOnly(2026, 11, 10), 80m, IsDebt: true);
+
+        var result = Calculate(
+            [debt], [november], contributions: [contribution], from: M(2026, 11), to: new DateOnly(2026, 12, 31),
+            rates: b => b.WithHistorical(Eur, new DateOnly(2026, 11, 10), 1.25m).WithHistorical(Eur, new DateOnly(2026, 11, 30), 1.20m));
+
+        var closed = result.FundBudgets.Single(b => b.Month == M(2026, 11));
+        closed.Status.Should().Be("Closed");
+        (closed.Planned, closed.Actual).Should().Be((100m, (decimal?)80m), "the item currency keeps the entered amounts");
+        closed.PlannedConverted.Should().Be(120m, "the month-end rate of November, not today's 1.10");
+        closed.ActualConverted.Should().Be(100m, "the contribution at the rate of its own date");
     }
 
     [Fact]

@@ -24,6 +24,8 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
         OperationTypeId operationTypeId, string? query, int limit, CancellationToken cancellationToken)
     {
         var typeId = operationTypeId.Value;
+        // Critic M5: the pattern is escaped with a backslash — the same escape character as the list search (ESCAPE '\'), never ESCAPE ''
+        // (that turns escaping off, so «50%» or «a_b» were never suggested).
         var escaped = EscapeLike(query ?? string.Empty);
         var contains = $"%{escaped}%";
         var prefix = $"{escaped}%";
@@ -36,10 +38,10 @@ public sealed class OperationRepository(OperationsDbContext dbContext) : IOperat
                     WHERE t.operation_type_id = {typeId}
                       AND t.description IS NOT NULL
                       AND t.deleted_at IS NULL
-                      AND t.description ILIKE {contains} ESCAPE ''
+                      AND t.description ILIKE {contains} ESCAPE '\'
                     ORDER BY lower(t.description), t.operation_date DESC, t.created_at DESC
                 ) d
-                ORDER BY (d.description ILIKE {prefix} ESCAPE '') DESC, d.operation_date DESC, d.created_at DESC, d.description
+                ORDER BY (d.description ILIKE {prefix} ESCAPE '\') DESC, d.operation_date DESC, d.created_at DESC, d.description
                 LIMIT {limit}
                 """)
             .ToListAsync(cancellationToken);

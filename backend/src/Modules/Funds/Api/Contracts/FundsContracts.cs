@@ -160,7 +160,8 @@ public sealed record FundSpendingCreateRequest(
     DateOnly? SpendingDate,
     Guid? CurrencyId = null,
     decimal? ManualRate = null,
-    IReadOnlyList<OperationPartRequest>? Parts = null);
+    IReadOnlyList<OperationPartRequest>? Parts = null,
+    string? Description = null);
 
 /// <summary>OperationPartRequest of openapi.yaml: Amount in the account currency, CoveredAmount in the operation currency.</summary>
 public sealed record OperationPartRequest(Guid? AccountId, decimal? Amount, decimal? CoveredAmount);

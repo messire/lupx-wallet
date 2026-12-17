@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
 using LupexWallet.Operations.Application;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 
 namespace LupexWallet.Funds.Api;
 
@@ -98,9 +100,37 @@ public static class FundsEndpointsExtensions
             })
             .WithName("getFund");
 
-        group.MapPatch("/{fundId:guid}", (Guid fundId, [FromBody] FundUpdateRequest request, ISender sender, CancellationToken ct) =>
+        // Critic M8: PATCH keeps what is absent — the body is read as JSON so that an absent field (unchanged) differs from an
+        // explicit null (cleared) for targetDate, priority, strategy, contribution and creditorName (#125 DoD «без случайного обнуления»).
+        group.MapPatch("/{fundId:guid}", (
+                Guid fundId,
+                [FromBody] JsonElement body,
+                IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
+                ISender sender,
+                CancellationToken ct) =>
                 ExecuteAsync(async () =>
                 {
+                    if (body.ValueKind != JsonValueKind.Object)
+                    {
+                        return Validation("Тело запроса — JSON-объект.");
+                    }
+
+                    FundUpdateRequest? request;
+                    try
+                    {
+                        request = body.Deserialize<FundUpdateRequest>(json.Value.SerializerOptions);
+                    }
+                    catch (JsonException)
+                    {
+                        return Validation("Некорректное значение поля в теле запроса.");
+                    }
+
+                    if (request is null)
+                    {
+                        return Validation("Тело запроса — JSON-объект.");
+                    }
+
+                    var present = body.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     if (request.TargetAmount is not { } target)
                     {
                         return Validation("Укажите целевую сумму фонда.");
@@ -123,6 +153,12 @@ public static class FundsEndpointsExtensions
                         {
                             Planning = planning,
                             Kind = kind,
+                            Omitted = new FundUpdateOmissions(
+                                TargetDate: !present.Contains("targetDate"),
+                                Priority: !present.Contains("priority"),
+                                Strategy: !present.Contains("strategy"),
+                                Contribution: !present.Contains("contribution"),
+                                CreditorName: !present.Contains("creditorName")),
                         },
                         ct);
                     return Results.Ok(ToResponse(dto));
@@ -180,6 +216,7 @@ public static class FundsEndpointsExtensions
                             Parts = request.Parts?
                                 .Select(p => new OperationPartInput(new AccountId(p.AccountId!.Value), p.Amount!.Value, p.CoveredAmount!.Value))
                                 .ToList(),
+                            Description = request.Description,
                         },
                         ct);
                     return Results.Created($"/api/v1/funds/{fundId}", ToResponse(dto));

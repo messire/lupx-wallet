@@ -27,7 +27,7 @@ public interface IFundReservesSource
 /// <summary>An operation linked to a fund as its spending (one operation is a spending of at most one fund).</summary>
 public sealed record FundSpendingLink(OperationId OperationId, FundId FundId)
 {
-    /// <summary>#126: the fund is (now) a Debt without a loan link — the spending is an actual debt return.</summary>
+    /// <summary>#126: the fund was a Debt when the spending was recorded (critic C2: never by the current type) — an actual debt return.</summary>
     public bool IsDebt { get; init; }
 }
 

@@ -37,10 +37,13 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
     /// </summary>
     private async Task AppendReserveJournalAsync(CancellationToken cancellationToken)
     {
-        var events = dbContext.ChangeTracker.Entries<Fund>()
-            .SelectMany(e => e.Entity.DomainEvents)
+        var funds = dbContext.ChangeTracker.Entries<Fund>().Select(e => e.Entity).ToList();
+        var events = funds
+            .SelectMany(f => f.DomainEvents)
             .Where(e => e is FundReserved or FundReleased)
             .ToList();
+        // Critic C2: the line keeps the fund type at the time of the fact (a later type change never rewrites closed months).
+        var kindOf = funds.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Kind);
         if (events.Count == 0)
         {
             return;
@@ -53,9 +56,11 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
             var entry = e switch
             {
                 FundReserved r when r.Amount != 0m => FundReserveEntry.Create(
-                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, r.Amount, today, $"Reserve:{r.Reason}", r.OperationId?.Value, now),
+                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, r.Amount, today, $"Reserve:{r.Reason}", r.OperationId?.Value, now,
+                    kindOf.GetValueOrDefault(r.FundId)),
                 FundReleased r when r.Amount != 0m => FundReserveEntry.Create(
-                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, -r.Amount, today, $"Release:{r.Reason}", r.OperationId?.Value, now),
+                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, -r.Amount, today, $"Release:{r.Reason}", r.OperationId?.Value, now,
+                    kindOf.GetValueOrDefault(r.FundId)),
                 _ => null,
             };
             if (entry is not null && !dbContext.ChangeTracker.Entries<FundReserveEntry>().Any(x => x.Entity.Id == entry.Id))

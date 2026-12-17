@@ -639,7 +639,7 @@ public sealed class Fund : AggregateRoot<FundId>
         EnsureCanAcceptSpending(convertedAmount, countedSpent);
 
         var now = DateTimeOffset.UtcNow;
-        var spending = FundSpending.Create(Id, operationId, manualRate, amount.CurrencyId, now);
+        var spending = FundSpending.Create(Id, operationId, manualRate, amount.CurrencyId, now, Kind);
         _spendings.Add(spending);
         UpdatedAt = now;
 

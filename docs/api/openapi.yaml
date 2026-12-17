@@ -6276,7 +6276,7 @@ components:
         priority: { type: integer, minimum: 0, maximum: 100 }
         currencyId: { type: string, format: uuid }
         remaining: { type: string, description: "Остаток долга: max(0, цель − возвращено)." }
-        leftToProvide: { type: string, description: "Осталось обеспечить сейчас: max(0, остаток − резерв)." }
+        leftToProvide: { type: [string, "null"], description: "Осталось обеспечить сейчас: max(0, остаток − резерв); null — у резерва долга есть счёт без курса (ёмкость неизвестна, не 0; статус RateMissing)." }
         coveredMonth: { type: [string, "null"], example: "2027-03", description: "Месяц покрытия; null — уже покрыт, за горизонтом или нет курса." }
         beyondHorizon: { type: boolean, description: "Взносы периода не покрывают остаток." }
         rateMissing: { type: boolean, description: "Нет курса валюты бюджета к валюте долга — покрытие неизвестно (не 0)." }
@@ -7161,7 +7161,7 @@ components:
         needsReconciliation: { type: boolean }
     FundContributions:
       type: object
-      required: [asOf, to, items, coverage]
+      required: [asOf, to, items, coverage, planBudgetMonths]
       properties:
         asOf: { type: string, format: date }
         to: { type: string, format: date }
@@ -7169,6 +7169,23 @@ components:
           type: array
           items: { $ref: "#/components/schemas/FundContribution" }
         coverage: { $ref: "#/components/schemas/FinancialPlanMetricCoverage", description: "Полнота free траектории: Partial при несверенном взносе, недоступном счёте или без курса." }
+        planBudgetMonths:
+          type: array
+          description: >
+            #126/#127 (критик M7): месяцы [месяц asOf, to], в которых у фонда действует статья открытого сохранённого плана
+            («Погашение долгов» — для долгов очереди, «Накопление на цель» — для её цели; сумма 0 — пропуск месяца). В этом месяце
+            сумма статьи авторитетна: собственные наступления графика фонда этого месяца замещены статьёй и к исполнению не
+            предлагаются (клиент не показывает «Исполнить»). Наступления других месяцев — как прежде.
+          items: { $ref: "#/components/schemas/FundPlanBudgetMonth" }
+    FundPlanBudgetMonth:
+      type: object
+      required: [fundId, month, planId, planName, kind]
+      properties:
+        fundId: { type: string, format: uuid }
+        month: { type: string, example: "2026-12", description: "yyyy-MM." }
+        planId: { type: string, format: uuid }
+        planName: { type: string }
+        kind: { type: string, enum: [DebtRepayment, GoalSaving] }
     FundAllocation:
       type: object
       required: [walletId, accountId, amount, convertedAmount, deficit]
@@ -7229,6 +7246,11 @@ components:
           type: [array, "null"]
           description: Явные части с других счетов, как в OperationCreateRequest.
           items: { $ref: "#/components/schemas/OperationPartRequest" }
+        description:
+          type: [string, "null"]
+          description: >
+            #130 (критик N8): необязательное описание расхода — те же правила, что в OperationCreateRequest (обрезка пробелов,
+            ≤ 255 символов, пусто — без описания; длиннее — 400). Записывается в созданную операцию расхода.
     FundCreateRequest:
       type: object
       required: [name, targetAmount, currencyId]
@@ -7258,8 +7280,9 @@ components:
       type: object
       required: [name, targetAmount, currencyId]
       description: >
-        Все поля передаются целиком; пропущенный creditorName снимается; пропущенные поля R3 — срок снимается, приоритет 0,
-        стратегия Manual. #125: пропущенный kind сохраняет текущий тип; startDate только для чтения (сохраняется); legacy-связь с
+        name, targetAmount, currencyId обязательны. Отсутствующее в теле поле не меняется, явный null — сбрасывает (критик M8,
+        #125 «без случайного обнуления»): creditorName (null — снять; отсутствующий снимается только при смене типа на Goal — у цели нет кредитора), targetDate (null — снять), priority (null — 0), strategy
+        (null — Manual), contribution (null — без расписания). #125: пропущенный kind сохраняет текущий тип; startDate только для чтения (сохраняется); legacy-связь с
         кредитом сохраняется (null или то же значение), другая связь — 400. Debt не может иметь связь с кредитом (400), Goal —
         кредитора (400), тип не возвращается в Unclassified (400).
       properties:

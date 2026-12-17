@@ -10,7 +10,11 @@ public sealed class FundReserveEntryConfiguration : IEntityTypeConfiguration<Fun
 {
     public void Configure(EntityTypeBuilder<FundReserveEntry> builder)
     {
-        builder.ToTable("fund_reserve_entries", table => table.HasCheckConstraint("ck_fund_reserve_entries_amount", "amount <> 0"));
+        builder.ToTable("fund_reserve_entries", table =>
+        {
+            table.HasCheckConstraint("ck_fund_reserve_entries_amount", "amount <> 0");
+            table.HasCheckConstraint("ck_fund_reserve_entries_fund_kind", "fund_kind IN ('Unclassified', 'Goal', 'Debt')");
+        });
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(e => e.FundId).HasConversion(id => id.Value, value => new FundId(value)).HasColumnName("fund_id").IsRequired();
@@ -22,6 +26,9 @@ public sealed class FundReserveEntryConfiguration : IEntityTypeConfiguration<Fun
         builder.Property(e => e.Reason).HasColumnName("reason").HasMaxLength(48).IsRequired();
         builder.Property(e => e.OperationId).HasColumnName("operation_id");
         builder.Property(e => e.RecordedAt).HasColumnName("recorded_at").IsRequired();
+        // Critic C2: the fund type at the time of the line (the actual of a plan item is attributed by it).
+        builder.Property(e => e.FundKind).HasColumnName("fund_kind").HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(FundKind.Unclassified).HasSentinel(FundKind.Unclassified).IsRequired();
         builder.HasIndex(e => e.BusinessDate).HasDatabaseName("ix_fund_reserve_entries_date");
         builder.HasIndex(e => e.FundId).HasDatabaseName("ix_fund_reserve_entries_fund");
     }

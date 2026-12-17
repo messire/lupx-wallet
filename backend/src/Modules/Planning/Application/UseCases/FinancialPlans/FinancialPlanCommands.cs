@@ -130,19 +130,28 @@ public sealed record SavedFinancialPlanRevisionDto(
 /// </summary>
 /// <summary>
 /// #126/#127: one queue of the same debts and one saving per goal over all open plans — the plans of the other scope covering the same
-/// months must not have a debt repayment item (or a saving for the same goal) in a month where <paramref name="plan"/> has one (409).
-/// The plans of the same scope never overlap (ADR-0024 §2). Called under the period lock.
+/// months must not have a debt repayment item (or a saving for the same goal) in a month where the plan has one (409). Symmetric
+/// (critic M4): a legacy «Fund» link of a goal is checked against the savings of the other plans too, whichever was saved first. An item
+/// of 0 skips its month (ADR-0027 §5) and is no conflict — for debts and goals alike. The plans of the same scope never overlap
+/// (ADR-0024 §2). Called under the period lock.
 /// </summary>
 public static class FinancialPlanFundBudgets
 {
     public const string DebtRepaymentName = "Погашение долгов";
 
-    public static bool HasAny(IEnumerable<FinancialPlanEntry> entries) => entries.Any(e => e.IsFundBudget && !e.Excluded);
+    /// <summary>Whether saving <paramref name="entries"/> needs the cross-plan check (and so the period lock): a budget item or a fund link.</summary>
+    public static bool HasAny(IEnumerable<FinancialPlanEntry> entries) =>
+        entries.Any(e => (e.IsFundBudget || e.Kind == FinancialPlanItemKind.Fund) && !e.Excluded);
+
+    /// <summary>A debt repayment / goal saving that plans something this month (0 — skipped, critic M4).</summary>
+    private static bool Plans(FinancialPlanEntry e) => e.IsFundBudget && !e.Excluded && e.Amount > 0m;
 
     public static async Task EnsureNoConflictAsync(
         IFinancialPlanRepository repository, FinancialPlan plan, DateOnly asOf, CancellationToken cancellationToken)
     {
-        var months = plan.ResolveAll().Where(m => !FinancialPlan.IsClosed(m.Month, asOf) && m.Entries.Any(e => e.IsFundBudget)).ToList();
+        var months = plan.ResolveAll()
+            .Where(m => !FinancialPlan.IsClosed(m.Month, asOf) && m.Entries.Any(e => e.IsFundBudget || e.Kind == FinancialPlanItemKind.Fund))
+            .ToList();
         if (months.Count == 0)
         {
             return;
@@ -151,18 +160,21 @@ public static class FinancialPlanFundBudgets
         var others = (await repository.ListOpenAsync(plan.PeriodFrom, plan.PeriodTo, cancellationToken)).Where(p => p.Id != plan.Id).ToList();
         foreach (var month in months)
         {
-            var debt = month.Entries.Any(e => e.Kind == FinancialPlanItemKind.DebtRepayment && e.Amount > 0m);
-            var goals = month.Entries.Where(e => e.Kind == FinancialPlanItemKind.GoalSaving).Select(e => e.SourceId).ToHashSet();
+            var debt = month.Entries.Any(e => e.Kind == FinancialPlanItemKind.DebtRepayment && Plans(e));
+            var savings = month.Entries.Where(e => e.Kind == FinancialPlanItemKind.GoalSaving && Plans(e)).Select(e => e.SourceId).ToHashSet();
+            var links = month.Entries.Where(e => e.Kind == FinancialPlanItemKind.Fund && !e.Excluded).Select(e => e.SourceId).ToHashSet();
             foreach (var other in others.Where(o => o.CoversMonth(month.Month)))
             {
                 var theirs = other.Resolve(month.Month).Entries;
-                if (debt && theirs.Any(e => e.Kind == FinancialPlanItemKind.DebtRepayment && e.Amount > 0m))
+                if (debt && theirs.Any(e => e.Kind == FinancialPlanItemKind.DebtRepayment && Plans(e)))
                 {
                     throw new FinancialPlanFundBudgetConflictException(
                         $"В {month.Month:yyyy-MM} погашение долгов уже запланировано в плане «{other.Name}» — очередь одних и тех же долгов задаётся в одном плане.");
                 }
 
-                if (theirs.FirstOrDefault(e => e.Kind is FinancialPlanItemKind.GoalSaving or FinancialPlanItemKind.Fund && goals.Contains(e.SourceId)) is not null)
+                // Our saving against their saving or legacy link; our legacy link against their saving (either order, critic M4).
+                if (theirs.Any(e => !e.Excluded && ((e.Kind == FinancialPlanItemKind.GoalSaving && Plans(e) && (savings.Contains(e.SourceId) || links.Contains(e.SourceId)))
+                                                    || (e.Kind == FinancialPlanItemKind.Fund && savings.Contains(e.SourceId)))))
                 {
                     throw new FinancialPlanFundBudgetConflictException(
                         $"В {month.Month:yyyy-MM} эта цель уже есть в плане «{other.Name}» — накопление на неё задаётся в одном плане.");
@@ -578,6 +590,12 @@ public sealed class UpdateFinancialPlanCommandHandler(
             }
 
             await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
+            if (before.PeriodFrom != plan.PeriodFrom || before.PeriodTo != plan.PeriodTo || before.Scope != plan.Scope)
+            {
+                // Critic M4: a wider period or another scope may meet the budget items of another plan (the period lock is held).
+                await FinancialPlanFundBudgets.EnsureNoConflictAsync(repository, plan, clock.Today, cancellationToken);
+            }
+
             await history.RecordAsync(plan, FinancialPlanChangeAction.ParametersChanged, clock, FinancialPlanHistory.ParameterChanges(
             [
                 ("name", before.Name, plan.Name),

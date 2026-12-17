@@ -200,7 +200,7 @@ test('#125–#127: fund types, plan items «Накопление на цель»
     await page.reload();
     const queue = page.locator('[data-editor-debt-queue]');
     await expect(queue.locator(`[data-debt="${debtA}"]`)).toContainText('покрытие: апрель 2027');
-    await expect(queue.locator(`[data-debt="${debtB}"]`)).toContainText('не успевает к 2027-02-15');
+    await expect(queue.locator(`[data-debt="${debtB}"]`)).toContainText('не успевает к 15.02.2027');
     await shot(page, '127-editor-items-queue-1440');
 
     // The breakdown of a month: the debt budget in queue order.

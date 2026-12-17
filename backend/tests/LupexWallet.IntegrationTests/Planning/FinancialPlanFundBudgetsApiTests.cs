@@ -362,6 +362,30 @@ public sealed class FinancialPlanFundBudgetsApiTests(ApiTestFixture fixture) : I
     }
 
     /// <summary>
+    /// Critic R2-M1: no double attribution after a type change within the month — «Ивану» is a Debt when 60 is contributed on
+    /// 12 December, then becomes a Goal and gets its own «Накопление на цель» 100 next to «Погашение долгов» 100: the 60 is the
+    /// actual of the debt repayment only (the type at the time of the line), the goal saving's actual is 0 and it distributes 100.
+    /// </summary>
+    [Fact]
+    public async Task A_contribution_made_while_a_debt_is_never_the_goal_saving_actual_after_the_type_change()
+    {
+        var w = await ArrangeAsync();
+        var plan = await PlanAsync(await PutTemplateAsync(await CreatePlanAsync(w), Debts(100m, w.Usd)));
+        await Client.ReserveFundAsync(w.First, w.WalletId, 60m);
+        (await Client.PatchAsJsonAsync($"/api/v1/funds/{w.First}", new { Name = "Ивану", TargetAmount = "300", CurrencyId = w.Usd, Kind = "Goal" }))
+            .EnsureSuccessStatusCode();
+        plan = await PlanAsync(await PutTemplateAsync(plan, Debts(100m, w.Usd), Saving(w.First, 100m, w.Usd)));
+
+        var matrix = await MatrixAsync(Id(plan));
+
+        var debts = Item(matrix, "2026-12", "DebtRepayment").GetProperty("fundBudget");
+        var saving = Item(matrix, "2026-12", "GoalSaving").GetProperty("fundBudget");
+        Dec(debts.GetProperty("actual")).Should().Be(60m, "the line was recorded while the fund was a Debt");
+        Dec(saving.GetProperty("actual")).Should().Be(0m, "the same 60 is never attributed to the goal saving as well");
+        Dec(saving.GetProperty("distributed")).Should().Be(100m);
+    }
+
+    /// <summary>
     /// Critic M4: the cross-plan check is symmetric — a goal saved as «Накопление на цель» in one plan and linked as a legacy «Fund» in a plan
     /// of the other scope is a 409 in either order; a saving of 0 (a skipped month) is no conflict, as for debts.
     /// </summary>

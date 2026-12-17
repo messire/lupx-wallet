@@ -33,10 +33,10 @@ public sealed class FinancialPlanDebtQueueTests
             Kind = "Debt", InDebtQueue = true, Priority = priority, TargetDate = targetDate, ReserveJournalFrom = journalFrom,
         };
 
-    private static PlanFundInput Goal(string name, decimal remaining) =>
+    private static PlanFundInput Goal(string name, decimal remaining, DateOnly? journalFrom = null) =>
         new(FundId.New(), name, Usd, remaining, remaining, null, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
         {
-            Kind = "Goal",
+            Kind = "Goal", ReserveJournalFrom = journalFrom,
         };
 
     private static PlanFundBudgetInput DebtBudget(DateOnly month, decimal amount, CurrencyId? currency = null) =>
@@ -288,14 +288,47 @@ public sealed class FinancialPlanDebtQueueTests
         december.ActualIncomplete.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Critic R2-N1: the incompleteness follows the attribution rule of the actual (the fund kind at the time of the line). The lines
+    /// missing before the journal start predate the fund kinds — their kind is <c>Unclassified</c>: they belong to the goal saving
+    /// of the fund (its actual is incomplete) and never to the debt repayment (its actual is complete, even for a fund that is a
+    /// queued debt today).
+    /// </summary>
     [Fact]
-    public void A_month_before_the_reserve_journal_is_complete_has_an_incomplete_actual()
+    public void A_month_before_the_reserve_journal_is_complete_has_an_incomplete_goal_actual_and_a_complete_debt_actual()
     {
-        var debt = Debt("Иван", 1000m, journalFrom: new DateOnly(2026, 12, 10));
+        var journalFrom = new DateOnly(2026, 12, 10);
+        var debt = Debt("Иван", 1000m, journalFrom: journalFrom);
+        var goal = Goal("Отпуск", 1000m, journalFrom: journalFrom);
+        var goalBudget = new PlanFundBudgetInput(PlanId, M(2026, 12), PlanFundBudgetKind.GoalSaving, goal.FundId.Value, goal.FundId, 100m, Usd);
 
-        var december = Budget(Calculate([debt], [DebtBudget(M(2026, 12), 100m)]), M(2026, 12));
+        var result = Calculate([debt, goal], [DebtBudget(M(2026, 12), 100m), goalBudget]);
 
-        december.ActualIncomplete.Should().BeTrue("the contributions before the journal start are not reconstructed");
+        result.FundBudgets.Single(b => b.Kind == PlanFundBudgetKind.GoalSaving).ActualIncomplete
+            .Should().BeTrue("the contributions before the journal start are not reconstructed and would count for the goal");
+        Budget(result, M(2026, 12)).ActualIncomplete
+            .Should().BeFalse("a line before the journal start was never recorded while the fund was a Debt");
+    }
+
+    /// <summary>
+    /// Critic R2-M1: one contribution is attributed once — both items in December, fund F was a Debt when 60 was contributed on
+    /// 3 December, then F became a Goal: the 60 is the actual of the debt repayment (the kind at the time), not of the goal saving.
+    /// </summary>
+    [Fact]
+    public void A_contribution_made_while_the_fund_was_a_debt_is_never_the_actual_of_its_goal_saving_after_a_type_change()
+    {
+        var fund = Goal("Бывший долг", 1000m);
+        var contribution = new PlanFundContributionInput(fund.FundId, Usd, new DateOnly(2026, 12, 3), 60m, IsDebt: true);
+        var goalBudget = new PlanFundBudgetInput(PlanId, M(2026, 12), PlanFundBudgetKind.GoalSaving, fund.FundId.Value, fund.FundId, 100m, Usd);
+
+        var result = Calculate([fund], [DebtBudget(M(2026, 12), 100m), goalBudget], contributions: [contribution],
+            allocations: [new PlanFundAllocationInput(fund.FundId, Cash, 60m, null)], to: new DateOnly(2026, 12, 31));
+
+        var debtItem = Budget(result, M(2026, 12));
+        var goalItem = result.FundBudgets.Single(b => b.Kind == PlanFundBudgetKind.GoalSaving);
+        debtItem.Actual.Should().Be(60m);
+        goalItem.Actual.Should().Be(0m, "the 60 was recorded while the fund was a Debt and is already the debt repayment's actual");
+        goalItem.Distributed.Should().Be(100m);
     }
 
     /// <summary>

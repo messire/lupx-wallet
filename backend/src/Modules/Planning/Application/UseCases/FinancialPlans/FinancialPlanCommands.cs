@@ -590,11 +590,8 @@ public sealed class UpdateFinancialPlanCommandHandler(
             }
 
             await references.EnsureNoOverlapAsync(plan, clock.Today, cancellationToken);
-            if (before.PeriodFrom != plan.PeriodFrom || before.PeriodTo != plan.PeriodTo || before.Scope != plan.Scope)
-            {
-                // Critic M4: a wider period or another scope may meet the budget items of another plan (the period lock is held).
-                await FinancialPlanFundBudgets.EnsureNoConflictAsync(repository, plan, clock.Today, cancellationToken);
-            }
+            // No budget-item conflict check here (critic R2-N2): the period and scope change only for an empty plan
+            // (ParametersEditable), which has no «Погашение долгов»/«Накопление на цель» item to conflict.
 
             await history.RecordAsync(plan, FinancialPlanChangeAction.ParametersChanged, clock, FinancialPlanHistory.ParameterChanges(
             [

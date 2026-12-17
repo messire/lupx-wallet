@@ -1098,16 +1098,19 @@ public static class FinancialPlanCalculator
         private IReadOnlyList<PlanFundBudgetInput>? _budgets;
 
         /// <summary>
-        /// The budget items with their actual: the contributions of the month to the item's funds (any debt now classified as a
-        /// queued debt, or the goal), converted into the budget currency by Latest (a contribution without a rate — unknown, never 0);
-        /// incomplete when the month starts before the reserve journal of one of the funds is complete.
+        /// The budget items with their actual: the contributions of the month attributed by the fund kind at the time of the line
+        /// (critic C2, R2-M1) — the debt repayment takes the lines of any fund that was a Debt then, the goal saving the lines of its
+        /// goal fund that was not a Debt then (Goal or Unclassified), so one line is never the actual of both items after a type
+        /// change. Converted into the budget currency (open month — Latest, closed — the rate of the line's date; a contribution
+        /// without a rate — unknown, never 0). Incomplete by the same rule (critic R2-N1): the lines missing before the journal start
+        /// predate the fund kinds (Unclassified), so only a goal saving whose fund's journal starts after the month start is incomplete.
         /// </summary>
         private IReadOnlyList<PlanFundBudgetInput> Budgets => _budgets ??= input.FundBudgets.Select(b =>
         {
             var monthStart = MonthStartOf(b.Month);
             var monthEnd = MonthEndOf(b.Month);
             var lines = input.FundContributions.Where(c => c.Date >= monthStart && c.Date <= monthEnd
-                                                           && (b.Kind == PlanFundBudgetKind.DebtRepayment ? c.IsDebt : c.FundId == b.GoalFundId)).ToList();
+                                                           && (b.Kind == PlanFundBudgetKind.DebtRepayment ? c.IsDebt : c.FundId == b.GoalFundId && !c.IsDebt)).ToList();
             // Critic M3: a closed month is history — each contribution at the historical rate of its own date (as the actual operations
             // of the calculator), so today's rate never rewrites it; an open month is distributed by Latest (one basis with its plan).
             var closed = monthEnd < _asOf;
@@ -1124,13 +1127,14 @@ public static class FinancialPlanCalculator
                     : null;
             }
 
-            var targets = b.Kind == PlanFundBudgetKind.DebtRepayment
-                ? input.FundList.Where(f => f.InDebtQueue)
-                : input.FundList.Where(f => f.FundId == b.GoalFundId);
+            // Critic R2-N1: a line missing before the journal start was recorded before the fund kinds existed (the migration that
+            // starts the journal classifies every existing fund as Unclassified), so it never counts for the debt repayment.
+            var incomplete = b.Kind == PlanFundBudgetKind.GoalSaving
+                             && input.FundList.Any(f => f.FundId == b.GoalFundId && f.ReserveJournalFrom is { } journalFrom && journalFrom > monthStart);
             return b with
             {
                 Actual = monthStart > _asOf ? 0m : actual,
-                ActualIncomplete = monthStart <= _asOf && targets.Any(f => f.ReserveJournalFrom is { } journalFrom && journalFrom > monthStart),
+                ActualIncomplete = monthStart <= _asOf && incomplete,
                 ClosedActualConverted = closed ? actualConverted : null,
             };
         }).ToList();

@@ -1,8 +1,16 @@
 # Прогресс проекта
 
+## Единый PR #125–#128, #130: проверка (2026-12-17)
+
+- Ветка `claude/project-thread-t72kzs` от `staging` 14d2be4 (после PR #129). Пять issues реализованы тремя исполнителями и сведены в одну ветку.
+- Независимая проверка: критик, раунд 1 (C1, C2, M1–M8, N1–N11) → исправления; критик, раунд 2 (R2-M1, R2-N1–N3) → исправления; судья — **APPROVED** по каждому issue и в целом.
+- Итоговые прогоны судьи на HEAD 447e79f: backend unit 1859/1859, integration 854/854, frontend `ng test` 195 файлов / 2669, `ng build` OK, `check:boundaries` OK.
+- **e2e (Playwright) исключены из объёма решением владельца 2026-12-16 23:43 UTC.** Спеки, написанные до этого решения (`wallet-drag-transfer`, `operation-description`, `fund-kinds-plan-items`), в ветке остаются; после правок критиков e2e не запускались.
+- Открыто: N5 — скрипт `backend/scripts/issue125-legacy-fund-links-inventory.sql` на копии production не запускался; N6 — `POST /funds` без `kind` создаёт «Тип не выбран», `startDate` старого клиента игнорируется; N10 — нет отдельного теста повтора создания статьи после сбоя (дубль запрещает домен). #128 — ручная проверка на staging перед релизом.
+
 ## Issue #128 — drag-and-drop перевода между карточками кошельков (2026-12-16)
 
-Ветка `wt-dnd` (от `staging` 14d2be4); не влита. UC-16 «Способ запуска на странице „Кошельки“» дополнен описанием жеста во всех темах; новых API, форм и изменений финансовой модели нет.
+Ветка `claude/project-thread-t72kzs` (от `staging` 14d2be4), единый PR с #125–#127 и #130. UC-16 «Способ запуска на странице „Кошельки“» дополнен описанием жеста во всех темах; новых API, форм и изменений финансовой модели нет.
 
 ### Воспроизведение (до исправления, коммит 14d2be4)
 
@@ -43,7 +51,7 @@
 
 ## Issue #130 — описание дохода и расхода, поиск и подсказки (2026-12-16)
 
-Ветка `wt-desc` (от `origin/staging` 14d2be4); не влита. Сценарий — [UC-14a](requirements/user-scenarios.md); контракт — `docs/api/openapi.yaml` (`Operation.description`, `search`, `GET /operations/description-suggestions`), [api-design.md](api/api-design.md) «Описание операции, поиск и подсказки»; БД — [schema.md](database/schema.md) (`operations.transactions.description`).
+Ветка `claude/project-thread-t72kzs` (от `staging` 14d2be4), единый PR с #125–#128. Сценарий — [UC-14a](requirements/user-scenarios.md); контракт — `docs/api/openapi.yaml` (`Operation.description`, `search`, `GET /operations/description-suggestions`), [api-design.md](api/api-design.md) «Описание операции, поиск и подсказки»; БД — [schema.md](database/schema.md) (`operations.transactions.description`).
 
 **ADR не заводится:** это аддитивное информационное поле агрегата `Operation` в рамках [ADR-0014](architecture/adr/0014-unified-transaction-with-postings.md) — проводки, виды транзакций, границы модулей и расчёты не меняются; новый read-endpoint подсказок живёт в модуле Operations по уже принятым правилам.
 
@@ -96,7 +104,7 @@
 
 ## Issues #125–#127 — накопления и беспроцентные долги, общий бюджет погашения, статьи плана (2026-12-16)
 
-Ветка `wt-funds` (от `staging` 14d2be4, с PR #129). Решение владельца 16.12.2026 заменяет ADR-0010 В13 (у фонда нет видов) и ADR-0020 §4 (срок — только дата обеспечения): у фонда явный тип Goal/Debt. Банковские кредиты (Loan, #121) и комиссия перевода (#120) — вне объёма, совместимость сохраняется. Правила — [ADR-0027](architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) (заменённые места помечены в ADR-0010/0020/0022/0023/0024/0025); сценарии — UC-29, UC-56 и строка «Изменений исходных требований» ([user-scenarios.md](requirements/user-scenarios.md)); контракт — `openapi.yaml`, `api-design.md` («Тип фонда», «Статьи „Погашение долгов“ и „Накопление на цель“»); модель — `ddd-model.md` §2.9. Статус: **реализовано**, отчёт с командами и числами — `/mnt/project-files/issues125-130/report-funds.md`.
+Ветка `claude/project-thread-t72kzs` (от `staging` 14d2be4, с PR #129; единый PR с #128 и #130). Решение владельца 16.12.2026 заменяет ADR-0010 В13 (у фонда нет видов) и ADR-0020 §4 (срок — только дата обеспечения): у фонда явный тип Goal/Debt. Банковские кредиты (Loan, #121) и комиссия перевода (#120) — вне объёма, совместимость сохраняется. Правила — [ADR-0027](architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) (заменённые места помечены в ADR-0010/0020/0022/0023/0024/0025); сценарии — UC-29, UC-56 и строка «Изменений исходных требований» ([user-scenarios.md](requirements/user-scenarios.md)); контракт — `openapi.yaml`, `api-design.md` («Тип фонда», «Статьи „Погашение долгов“ и „Накопление на цель“»); модель — `ddd-model.md` §2.9. Статус: **реализовано**, отчёт с командами и числами — `/mnt/project-files/issues125-130/report-funds.md`.
 
 ### Матрица «требование → реализация → тест»
 
@@ -114,7 +122,7 @@
 | 125-R8 | Документы | ADR-0027 + пометки в ADR-0010/0020/0022/0023/0024/0025, `ddd-model.md`, `openapi.yaml`, `api-design.md`, `user-scenarios.md` | — | ✅ |
 | 125-D1 | Unit/integration: тип, миграция legacy, loan-linked, PATCH, 1000/400/100, аудит | см. выше; журнал резервов — `Reserve_and_release_are_journaled_with_the_business_date` | U `FundKindTests` (9), I `FundKindsApiTests` (11), в т. ч. `Debt_partial_returns_in_two_currencies_cancel_release_and_a_type_change_keep_the_amounts_separate` (частичные возвраты USD и EUR по курсу, отмена возврата, снятие резерва, смена типа после истории) | ✅ |
 | 125-D2 | UI/e2e: оба типа, нужные поля, крестик, 1440/390, темы; без регрессий | `fund-kinds-plan-items.spec.ts`, `funds.spec.ts` (выбор «Долг») | E 1/1, `funds.spec` 1/1, регрессия — см. отчёт | ✅ |
-| 125-D3 | Не выпускать отдельно от #126/#127 | одна ветка `wt-funds` | — | ✅ |
+| 125-D3 | Не выпускать отдельно от #126/#127 | одна ветка и один PR с #128 и #130 | — | ✅ |
 | 126-R1 | Статья «Погашение долгов»: стабильный ID, валюта, сумма/мес, шаблон + override, 0 = пропуск; одна в месяце; без дублей между планами (409) | `FinancialPlanItemKind.DebtRepayment`, `EnsureFundBudgetsUnique`, проверка под блокировкой периода → `409 financial-plan-fund-budget-conflict` | U `FinancialPlanFundBudgetEntriesTests`; I `Invalid_items_are_400`, `The_same_debts_in_two_open_plans_…_409_…` | ✅ |
 | 126-R2 | Источник — активные Debt без кредита; priority DESC, FundId | `FundDto.InDebtQueue` → `PlanFundInput.InDebtQueue`, `FinancialPlanCalculator.BudgetTargets` | U `Equal_priority_is_ordered_by_the_fund_id`, `A_priority_change_reorders_the_queue`, `Goal_saving_reserves_only_its_goal_…` | ✅ |
 | 126-R3 | Последовательное распределение по ёмкости; без повторного резерва; избыток — следующему; без долгов — свободно | `FinancialPlanCalculator` (распределение статей) | U `Budget_130_…`, `Reserve_80_…`, `Without_queued_debts_…`; I `Debt_budget_200_a_month_…` | ✅ |
@@ -160,7 +168,7 @@
 ### Баги, найденные и исправленные
 
 - Контрактный тест падал (нет `debtQueue` в схеме) — схемы дополнены; тест «каждое поле» получил сценарий с очередью.
-- `Stage2DownGuardsTests` падал: `Down` отказывал при строках журнала — теперь только при выбранном типе, журнал удаляется.
+- `Stage2DownGuardsTests` падал: `Down` отказывал при строках журнала. Позже (критик N7) правило снова ужесточено: `Down` отказывает и при строках журнала, тест очищает журнал перед `Down`.
 - `ActualIncomplete` ошибочно для фондов, созданных в середине месяца — `reserve_journal_from` стал nullable (`null` — журнал полон с начала фонда).
 - (повторный прогон) e2e `fund-kinds-plan-items.spec.ts` падал на чистой БД: редактору нужен основной кошелёк, а оставшиеся от прерванного прогона долги вставали в очередь раньше новых — спецификация создаёт основной кошелёк при его отсутствии и закрывает свои остатки до проверки очереди.
 - Детали фонда показывали строку «Кредит: нет» у каждого фонда, хотя новые связи с кредитом не создаются — строка выводится только у legacy-фонда со связью.

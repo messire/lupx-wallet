@@ -2,10 +2,10 @@
 
 ## Статус
 
-**Принято и реализовано — 2026-12-16, до релиза** (issues [#125](https://github.com/messire/lupx-wallet/issues/125), [#126](https://github.com/messire/lupx-wallet/issues/126), [#127](https://github.com/messire/lupx-wallet/issues/127); решение владельца от 16.12.2026). Выпускается одной веткой (`wt-funds`), без частичного релиза. Итог, допущения и ограничения — [PROGRESS.md](../../PROGRESS.md), «Issues #125–#127».
+**Принято и реализовано — 2026-12-16, до релиза** (issues [#125](https://github.com/messire/lupx-wallet/issues/125), [#126](https://github.com/messire/lupx-wallet/issues/126), [#127](https://github.com/messire/lupx-wallet/issues/127); решение владельца от 16.12.2026). Выпускается одной веткой (`claude/project-thread-t72kzs`, единый PR с #128 и #130), без частичного релиза. Итог, допущения и ограничения — [PROGRESS.md](../../PROGRESS.md), «Issues #125–#127».
 
 Заменяет точечно (заменённые места помечены в самих ADR):
-- [ADR-0010](./0010-loans-and-funds.md) В13 — «у фонда нет видов»: у фонда явный тип (§1).
+- [ADR-0010](./0010-financial-planning.md) В13 — «у фонда нет видов»: у фонда явный тип (§1).
 - [ADR-0020](./0020-integrated-financial-planning.md) §4 — «В13 сохраняется: нет видов фонда, срок всегда означает дату обеспечения»: у долга срок — дата возврата (§3); «оплата любой цели — отдельная PlannedTransaction» остаётся, бюджет погашения ничего не проводит (§5).
 - [ADR-0022](./0022-r1b-explicit-links-and-budget-choice.md) / [ADR-0023](./0023-r3-fund-strategies-and-contribution-execution.md) в части формы фонда: «Дата начала» и связь «На погашение кредита» больше не задаются (§2).
 - [ADR-0024](./0024-r4-saved-financial-plan.md) §5 — «сумма, название и типы — только у повседневного назначения, у ссылки берутся из источника»: два новых вида статей со своей суммой и валютой (§4).

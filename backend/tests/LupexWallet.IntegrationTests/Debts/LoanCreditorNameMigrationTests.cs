@@ -243,5 +243,64 @@ public sealed class LoanCreditorNameMigrationTests(ApiTestFixture fixture) : Int
         (await Client.GetLoanAsync(other.Id)).CreditorName.Should().Be("Магазин");
     }
 
+    /// <summary>
+    /// Review of #140: Down with a legacy debt — its creditor comes back with the old id and the copied name, a loan of the same
+    /// name reuses it, fk_debts_creditor is restored and the copy column is removed; the next Up keeps every name.
+    /// </summary>
+    [Fact]
+    public async Task Down_WithALegacyDebt_RestoresItsCreditorWithTheOldId_AndTheLoanReusesIt()
+    {
+        await AuthenticateAsync();
+        var currency = Guid.NewGuid();
+        var (legacyCreditor, bank) = (Guid.NewGuid(), Guid.NewGuid());
+        var (loanOfLegacy, loanOfBank, debtId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await using var connection = await Fixture.OpenConnectionAsync();
+
+        await MigrateDebtsAsync(DebtsPrevious);
+        try
+        {
+            await InsertCreditorAsync(connection, legacyCreditor, "Альфа-Банк", isActive: false);
+            await InsertCreditorAsync(connection, bank, "Сбербанк", isActive: true);
+            await InsertLoanAsync(connection, loanOfLegacy, legacyCreditor, "Рассрочка", currency, 200m, 1, null, 1);
+            await InsertLoanAsync(connection, loanOfBank, bank, "Ипотека", currency, 300m, 2, null, 2);
+            await ExecAsync(connection,
+                """
+                INSERT INTO debts.debts (id, creditor_id, name, currency_id, original_amount, start_date, created_at, updated_at)
+                VALUES (@id, @creditor, 'Старый долг', @currency, 700, '2026-01-01', @t, @t)
+                """,
+                ("id", debtId), ("creditor", legacyCreditor), ("currency", currency), ("t", T0));
+            var before = await LoanDataAsync(connection);
+
+            await MigrateDebtsAsync();
+            await MigrateDebtsAsync(DebtsPrevious);
+
+            (await LoanDataAsync(connection)).Should().Be(before, "Up and Down touch only the creditor of a loan");
+            (await TextAsync(connection, "SELECT name FROM debts.creditors WHERE id = @id".Replace("@id", $"'{legacyCreditor}'")))
+                .Should().Be("Альфа-Банк", "the creditor of the legacy debt keeps its id");
+            (await TextAsync(connection,
+                """
+                SELECT string_agg(l.name || ':' || c.name || ':' || (c.id = l.creditor_id), ',' ORDER BY l.created_at)
+                FROM debts.loans l JOIN debts.creditors c ON c.id = l.creditor_id
+                """)).Should().Be("Рассрочка:Альфа-Банк:true,Ипотека:Сбербанк:true");
+            (await TextAsync(connection, $"SELECT creditor_id::text FROM debts.loans WHERE id = '{loanOfLegacy}'"))
+                .Should().Be(legacyCreditor.ToString(), "a loan with the name of the legacy debt's creditor reuses that creditor");
+            (await TextAsync(connection, "SELECT count(*)::text FROM debts.creditors")).Should().Be("2");
+            (await TextAsync(connection, $"SELECT creditor_id::text FROM debts.debts WHERE id = '{debtId}'")).Should().Be(legacyCreditor.ToString());
+            (await ColumnExistsAsync(connection, "debts", "creditor_name")).Should().BeFalse();
+            (await ColumnExistsAsync(connection, "loans", "creditor_name")).Should().BeFalse();
+            (await TextAsync(connection,
+                "SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint WHERE conname IN ('fk_debts_creditor', 'fk_loans_creditor')"))
+                .Should().Be("fk_debts_creditor,fk_loans_creditor");
+        }
+        finally
+        {
+            await MigrateDebtsAsync();
+        }
+
+        (await TextAsync(connection, "SELECT string_agg(name || ':' || creditor_name, ',' ORDER BY created_at) FROM debts.loans"))
+            .Should().Be("Рассрочка:Альфа-Банк,Ипотека:Сбербанк");
+        (await TextAsync(connection, $"SELECT creditor_name FROM debts.debts WHERE id = '{debtId}'")).Should().Be("Альфа-Банк");
+    }
+
     private sealed record CreditorNames(List<string> Data);
 }

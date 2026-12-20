@@ -27,9 +27,12 @@ public sealed class LoanRepository(DebtsDbContext dbContext) : ILoanRepository
         var query = dbContext.Loans.AsNoTracking().AsSplitQuery();
         if (!string.IsNullOrWhiteSpace(creditorName))
         {
-            // Stored names are trimmed (ck_loans_creditor_name); the filter ignores case (issue #140).
-            var lowered = creditorName.Trim().ToLower();
-            query = query.Where(x => x.CreditorName.ToLower() == lowered);
+            // Stored names are trimmed (ck_loans_creditor_name); the filter ignores case (issue #140). The exact name is
+            // compared as well: lower() of the database follows its LC_CTYPE (with "C" it leaves non-ASCII letters as they
+            // are), so a name picked from the suggestions is found whatever the database locale is.
+            var trimmed = creditorName.Trim();
+            var lowered = trimmed.ToLower();
+            query = query.Where(x => x.CreditorName == trimmed || x.CreditorName.ToLower() == lowered);
         }
 
         if (afterCreatedAt is { } after)

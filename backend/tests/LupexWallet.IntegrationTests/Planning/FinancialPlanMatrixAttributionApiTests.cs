@@ -1,3 +1,4 @@
+using LupexWallet.IntegrationTests.Funds;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -85,8 +86,7 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         var grocery = await PlannedAsync(foodType, usd, wallet.Id, new DateOnly(2026, 12, 10), 200m);
         var fund = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
         {
-            Name = "Отпуск", TargetAmount = "100000", CurrencyId = usd, Priority = 0, Strategy = "Fixed",
-            Contribution = new { WalletId = wallet.Id, CurrencyId = usd, Day = 12, Amount = "100" },
+            Name = "Отпуск", TargetAmount = "100000", CurrencyId = usd, Kind = "Goal",
         }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
         return new Setup(usd, wallet.Id, salary, grocery, fund, foodType, salaryType);
     }
@@ -99,7 +99,9 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         }), HttpStatusCode.Created);
         var entries = new List<object>
         {
-            Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Grocery), Link("Fund", setup.Fund),
+            Link("PlannedTransaction", setup.Salary), Link("PlannedTransaction", setup.Grocery),
+            // #139: the contribution of 100 a month is a goal saving item (a fund has no schedule of its own).
+            new { Kind = "GoalSaving", SourceId = setup.Fund, Amount = "100", CurrencyId = setup.Usd },
             new { Kind = "Everyday", Name = "Еда", Amount = "500", OperationTypeIds = new[] { setup.FoodType } },
         };
         entries.AddRange(extra);
@@ -128,17 +130,9 @@ public sealed class FinancialPlanMatrixAttributionApiTests(ApiTestFixture fixtur
         var unallocatedBefore = Amount(before.GetProperty("unallocated"));
         unallocatedBefore.Should().Be(-600m, "no salary in December: 0 − 600");
 
-        // The grocery of 10.12 is paid today, and the contribution of 12.12 is executed.
+        // The grocery of 10.12 is paid today, and 100 is reserved for the goal by hand (#139).
         (await Client.PostAsync($"/api/v1/planned-transactions/{setup.Grocery}/occurrences/2026-12-10/execute", null)).EnsureSuccessStatusCode();
-        var due = (await ReadAsync(await Client.GetAsync("/api/v1/reporting/fund-contributions"), HttpStatusCode.OK))
-            .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("fundId").GetGuid() == setup.Fund && i.GetProperty("date").GetString() == "2026-12-12");
-        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/funds/{setup.Fund}/contributions/execute", new
-        {
-            ScheduleId = due.GetProperty("scheduleId").GetGuid(),
-            Revision = due.GetProperty("revision").GetInt32(),
-            OriginalDate = due.GetProperty("originalDate").GetString(),
-            ExecutedAmount = "100",
-        }), HttpStatusCode.OK);
+        await Client.ReserveFundAsync(setup.Fund, setup.WalletId, 100m);
 
         var matrix = await MatrixAsync(Id(plan));
         var december = Month(matrix, "2026-12");

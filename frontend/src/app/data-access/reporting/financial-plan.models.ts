@@ -331,26 +331,16 @@ export interface FinancialPlanUncertainRelease {
   potentialRelease: Money;
 }
 
-export type FinancialPlanPlannedReserveStatus =
-  | 'Covered'
-  | 'PartiallyCovered'
-  | 'NotCovered'
-  | 'TargetReached'
-  | 'AccountUnavailable'
-  | 'NoSurplus';
+/** #126/#127: a monthly estimate of a plan item contribution without an account. #139: the only status (no fund schedules). */
+export type FinancialPlanPlannedReserveStatus = 'Estimated';
 
-/** R3: the fund's strategy (ADR-0020 §4). */
-export type FundStrategyName = 'Manual' | 'Fixed' | 'Deadline' | 'Surplus';
-
-/** R3: state of an open occurrence. */
-export type FundOccurrenceStatus = 'Planned' | 'NeedsReconciliation' | 'PartiallyExecuted';
-
+/** A contribution of a budget item of a saved plan (DebtRepayment/GoalSaving) in the forecast — #139: the only planned reserve. */
 export interface FinancialPlanPlannedReserve {
-  /** Schedule id of the occurrence key: a reserve plan or the fund itself (strategy). */
+  /** The plan item id. */
   reservePlanId: string;
   fundId: string;
   fundName: string;
-  /** null — the strategy's wallet has no active account of that currency. */
+  /** Always null — a monthly estimate without an account. */
   accountId: string | null;
   walletId: string | null;
   date: string;
@@ -358,11 +348,9 @@ export interface FinancialPlanPlannedReserve {
   reserved: Money | null;
   shortfall: Money | null;
   status: FinancialPlanPlannedReserveStatus;
-  revision: number;
   originalDate: string;
-  strategy: FundStrategyName;
+  strategy: 'PlanBudget';
   priority: number;
-  occurrenceStatus: FundOccurrenceStatus;
 }
 
 export interface FinancialPlanReserves {

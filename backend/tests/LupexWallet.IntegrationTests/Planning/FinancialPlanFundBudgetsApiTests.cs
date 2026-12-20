@@ -221,61 +221,6 @@ public sealed class FinancialPlanFundBudgetsApiTests(ApiTestFixture fixture) : I
         (await Client.GetFundAsync(w.First)).Reserved.Value().Should().Be(50m);
     }
 
-    /// <summary>
-    /// #126: in a month of the budget item the debt's own fixed schedule is not added; an open occurrence of an earlier month — here
-    /// partially executed (20 of 50) — keeps its open rest and its execution; outside the item months the own schedule works.
-    /// </summary>
-    [Fact]
-    public async Task Own_fixed_schedule_is_not_added_in_the_item_month_an_earlier_partly_executed_occurrence_keeps_its_rest()
-    {
-        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero));
-        await AuthenticateAsync();
-        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
-        var wallet = await Client.CreateWalletAsync(10_000m, new DateOnly(2025, 1, 1), "Основной", currencyId: usd);
-        var debt = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
-        {
-            Name = "Ивану", TargetAmount = "1000", CurrencyId = usd, Kind = "Debt", Priority = 1, Strategy = "Fixed",
-            Contribution = new { WalletId = wallet.Id, CurrencyId = usd, Day = 12, Amount = "50" },
-        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
-        var due = (await ReadAsync(await Client.GetAsync("/api/v1/reporting/fund-contributions"), HttpStatusCode.OK))
-            .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("fundId").GetGuid() == debt && i.GetProperty("date").GetString() == "2026-11-12");
-        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/funds/{debt}/contributions/execute", new
-        {
-            ScheduleId = due.GetProperty("scheduleId").GetGuid(),
-            Revision = due.GetProperty("revision").GetInt32(),
-            OriginalDate = "2026-11-12",
-            ExecutedAmount = "20",
-        }), HttpStatusCode.OK);
-
-        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero));
-        var plan = await PlanAsync(await Client.PostAsJsonAsync("/api/v1/financial-plans", new
-        {
-            Name = "План", From = new DateOnly(2026, 12, 1), To = new DateOnly(2027, 1, 31), CurrencyId = usd, Scope = "SpendableIncluded",
-        }), HttpStatusCode.Created);
-        plan = await PlanAsync(await PutTemplateAsync(plan, Debts(200m, usd)));
-
-        var main = await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK);
-        var reserves = main.GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
-            .Where(p => p.GetProperty("fundId").GetGuid() == debt).ToList();
-        reserves.Where(p => p.GetProperty("strategy").GetString() == "Fixed").Select(p => p.GetProperty("originalDate").GetString())
-            .Should().NotContain("2026-12-12", "the item is authoritative in December: the own schedule of the debt is not added");
-        var november = reserves.Where(p => p.GetProperty("strategy").GetString() == "Fixed" && p.GetProperty("originalDate").GetString() == "2026-11-12").ToList();
-        november.Should().ContainSingle("the open rest of the earlier occurrence stays");
-        november.Single().GetProperty("occurrenceStatus").GetString().Should().Be("PartiallyExecuted");
-        Dec(november.Single().GetProperty("amount").GetProperty("amount")).Should().Be(30m, "50 planned − 20 executed");
-        var budgetPart = reserves.Where(p => p.GetProperty("strategy").GetString() != "Fixed").Sum(p => Dec(p.GetProperty("amount").GetProperty("amount")) ?? 0m);
-        budgetPart.Should().Be(200m, "the budget goes to the debt once, not plus the own 50");
-        (await Client.GetFundAsync(debt)).Reserved.Value().Should().Be(20m, "the partial execution is kept");
-
-        // Without the item the own schedule of the debt works as before.
-        plan = await PlanAsync(await PutTemplateAsync(plan));
-        var withoutItem = (await ReadAsync(await Client.GetAsync("/api/v1/reporting/financial-plan?scope=SpendableIncluded"), HttpStatusCode.OK))
-            .GetProperty("reserves").GetProperty("plannedReserves").EnumerateArray()
-            .Where(p => p.GetProperty("fundId").GetGuid() == debt && p.GetProperty("strategy").GetString() == "Fixed")
-            .Select(p => p.GetProperty("originalDate").GetString()).ToList();
-        withoutItem.Should().Contain("2026-12-12", "outside the item months the own schedule works as before");
-    }
-
     /// <summary>#127 acceptance 2: a stale version of the plan is the ordinary version conflict and changes nothing.</summary>
     [Fact]
     public async Task A_stale_version_is_the_version_conflict_and_changes_nothing()
@@ -407,38 +352,11 @@ public sealed class FinancialPlanFundBudgetsApiTests(ApiTestFixture fixture) : I
         (await PutTemplateAsync(first, Saving(w.Goal, 0m, w.Usd))).StatusCode.Should().Be(HttpStatusCode.OK, "0 skips the month — no conflict");
     }
     /// <summary>
-    /// Critic M7: in a month of the item the debt's own schedule is superseded everywhere — the contributions list names the month as
-    /// governed by the plan item (the client offers no «Исполнить» there), the other months stay the fund's own.
+    /// #139 (former critic N9): a legacy «Fund» link of a queued debt in a month of «Погашение долгов» — the fund has no schedule to be
+    /// replaced any more: the link has no planned amount of its own and no «replaced by the item» reason.
     /// </summary>
     [Fact]
-    public async Task The_contributions_list_marks_the_months_where_the_plan_item_supersedes_the_own_schedule()
-    {
-        var w = await ArrangeAsync();
-        var debt = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/funds", new
-        {
-            Name = "Сидору", TargetAmount = "1000", CurrencyId = w.Usd, Kind = "Debt", Priority = 1, Strategy = "Fixed",
-            Contribution = new { WalletId = w.WalletId, CurrencyId = w.Usd, Day = 20, Amount = "50" },
-        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
-        var plan = await PlanAsync(await Client.PostAsJsonAsync("/api/v1/financial-plans", new
-        {
-            Name = "Декабрь", From = new DateOnly(2026, 12, 1), To = new DateOnly(2026, 12, 31), CurrencyId = w.Usd, Scope = "SpendableIncluded",
-        }), HttpStatusCode.Created);
-        await PlanAsync(await PutTemplateAsync(plan, Debts(200m, w.Usd)));
-
-        var list = await ReadAsync(await Client.GetAsync($"/api/v1/reporting/fund-contributions?fundId={debt}"), HttpStatusCode.OK);
-
-        var months = list.GetProperty("planBudgetMonths").EnumerateArray().ToList();
-        months.Should().ContainSingle();
-        (months[0].GetProperty("fundId").GetGuid(), months[0].GetProperty("month").GetString(), months[0].GetProperty("planId").GetGuid(),
-                months[0].GetProperty("kind").GetString())
-            .Should().Be((debt, "2026-12", Id(plan), "DebtRepayment"));
-        list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("originalDate").GetString()![..7])
-            .Should().Contain("2027-01", "January has no item — the own schedule is offered as before");
-    }
-
-    /// <summary>Critic N9: a legacy «Fund» link of a queued debt in a month of «Погашение долгов» says that the item replaces its schedule.</summary>
-    [Fact]
-    public async Task A_legacy_fund_link_of_a_queued_debt_in_an_item_month_says_the_item_replaces_its_schedule()
+    public async Task A_legacy_fund_link_of_a_queued_debt_in_an_item_month_has_no_planned_amount_of_its_own()
     {
         var w = await ArrangeAsync();
         var plan = await PlanAsync(await PutTemplateAsync(await CreatePlanAsync(w), Debts(200m, w.Usd), new { Kind = "Fund", SourceId = w.First }));
@@ -446,6 +364,8 @@ public sealed class FinancialPlanFundBudgetsApiTests(ApiTestFixture fixture) : I
         var fund = (await MatrixAsync(Id(plan))).GetProperty("months").EnumerateArray().Single(m => m.GetProperty("month").GetString() == "2026-12")
             .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("kind").GetString() == "Fund");
 
-        fund.GetProperty("reason").GetString().Should().Contain("Погашение долгов");
+        fund.GetProperty("amounts").GetProperty("planned").ValueKind.Should().Be(JsonValueKind.Null);
+        fund.GetProperty("amounts").GetProperty("unavailable").GetProperty("planned").GetString().Should().Be("NoPlannedAmount");
+        (fund.GetProperty("reason").GetString() ?? string.Empty).Should().NotContain("Погашение долгов");
     }
 }

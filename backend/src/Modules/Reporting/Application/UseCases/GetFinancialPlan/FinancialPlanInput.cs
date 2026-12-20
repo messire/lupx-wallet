@@ -246,43 +246,6 @@ public sealed record PlanFundBudgetInput(
 /// <summary>An allocation of an active fund on an account, in the account currency (port IFundReservesSource).</summary>
 public sealed record PlanFundAllocationInput(FundId FundId, AccountId AccountId, decimal Amount, LoanId? LinkedLoanId);
 
-/// <summary>
-/// An open occurrence of a reserve schedule of an active fund (port IFundReservePlansSource, ADR-0017 §14; ADR-0020 §4 —
-/// R3): the amount is what is still expected, in the account currency (null — a Surplus occurrence, computed here, or an
-/// automatic amount without a rate). <paramref name="AccountId"/> is null when a strategy has no usable account;
-/// <paramref name="WalletId"/> is null when the account was deleted.
-/// </summary>
-public sealed record PlanReserveOccurrenceInput(
-    Guid ReservePlanId,
-    FundId FundId,
-    AccountId? AccountId,
-    WalletId? WalletId,
-    CurrencyId CurrencyId,
-    DateOnly Date,
-    decimal? Amount,
-    DateTimeOffset PlanCreatedAt)
-{
-    /// <summary>R3 key: (<see cref="ReservePlanId"/>, revision, original date); original date defaults to <see cref="Date"/>.</summary>
-    public int Revision { get; init; } = 1;
-
-    public DateOnly? OriginalDate { get; init; }
-
-    public bool IsStrategy { get; init; }
-
-    public string Strategy { get; init; } = "Manual";
-
-    /// <summary>Higher first among the occurrences of a date (then the fund id, then the schedule id).</summary>
-    public int Priority { get; init; }
-
-    public bool IsSurplus { get; init; }
-
-    public bool NeedsReconciliation { get; init; }
-
-    public decimal ExecutedAmount { get; init; }
-
-    public string Status { get; init; } = "Planned";
-}
-
 /// <summary>A limit of a budget category with its actual of the whole month (port IBudgetAnalyticsSource, ADR-0017 §13).</summary>
 /// <param name="Actual">Actual of the category in the budget currency, as GET /budgets/{id}/execution (all wallets, historical rate).</param>
 /// <param name="OperationTypeIds">Operation types of the category — its still expected planned expenses are subtracted.</param>
@@ -351,7 +314,6 @@ public sealed record FinancialPlanInput(
     IReadOnlyList<PlanBudgetInput>? Budgets = null,
     IReadOnlyList<PlanOccurrenceInput>? BudgetTailOccurrences = null,
     IReadOnlyList<PlanFundInput>? Funds = null,
-    IReadOnlyList<PlanReserveOccurrenceInput>? ReserveOccurrences = null,
     IReadOnlyList<PlanBudgetSelectionInput>? BudgetSelections = null)
 {
     /// <summary>
@@ -373,12 +335,6 @@ public sealed record FinancialPlanInput(
     public IReadOnlyList<PlanFundInput> FundList => Funds ?? [];
 
     /// <summary>
-    /// Occurrences of the reserve plans dated within [asOf, To] (ADR-0017 §14); earlier ones are ignored — a reserve
-    /// already made is in the current allocations.
-    /// </summary>
-    public IReadOnlyList<PlanReserveOccurrenceInput> ReserveOccurrenceList => ReserveOccurrences ?? [];
-
-    /// <summary>
     /// #114 (ADR-0024 §3): the saved plans applied to this projection, each with only the months it applies to (the single open
     /// plan of the request scope covering the month, or the plan being expanded — all its months); empty — no plan, everything
     /// as before R4. Never two plans for one month.
@@ -392,21 +348,15 @@ public sealed record FinancialPlanInput(
     public IReadOnlyList<PlanMonthApplicability> PlanConflicts { get; init; } = [];
 
     /// <summary>
-    /// Owner's decision 2026-12-13 (R5 open question, option A): the amounts of the Surplus contributions (account currency,
-    /// key — reserve plan and date) already calculated with the payments up to the end of the applied saved plan, when that end
-    /// is later than <see cref="To"/>; such an occurrence takes this amount instead of the free money of the shorter window, so
-    /// the main page (month) and the plan matrix (whole plan) plan and cover the same. Null or no key — the window ends at To.
-    /// </summary>
-    public IReadOnlyDictionary<(Guid ReservePlanId, DateOnly Date), SurplusWindowAmount>? SurplusAmounts { get; init; }
-
-    /// <summary>
     /// #126/#127: the debt repayment and goal saving items of the applied saved plans, month by month. In such a month the item is
-    /// authoritative for its funds: their own schedule occurrences of the month are not added (an open remainder of an earlier
-    /// occurrence is kept), the item's amount is distributed instead (debts by priority, then the fund id).
+    /// the item's amount distributed to its funds (debts by priority, then the fund id) — #139: the only planned reserves.
     /// </summary>
     public IReadOnlyList<PlanFundBudgetInput> FundBudgets { get; init; } = [];
 
-    /// <summary>#126/#127: the dated contributions of the funds (journal of Funds) on the scope accounts in the budget months.</summary>
+    /// <summary>
+    /// #126/#127, #139: the dated reserve movements of the funds (journal of Funds: reserves, legacy executions and their undo, releases
+    /// by the user) on the scope accounts in the budget months; netted per fund and month, never below 0.
+    /// </summary>
     public IReadOnlyList<PlanFundContributionInput> FundContributions { get; init; } = [];
 
     /// <summary>
@@ -416,15 +366,8 @@ public sealed record FinancialPlanInput(
     public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
 }
 
-/// <summary>#126: a dated contribution (or its undo, negative) of a fund, account currency; IsDebt — the fund was a Debt at the time of the line (critic C2).</summary>
+/// <summary>#126, #139: a dated reserve movement of a fund (signed), account currency; IsDebt — the fund was a Debt at the time of the line (critic C2).</summary>
 public sealed record PlanFundContributionInput(FundId FundId, CurrencyId CurrencyId, DateOnly Date, decimal Amount, bool IsDebt);
-
-/// <summary>
-/// A Surplus occurrence of the longer projection (up to the end of the saved plan), account currency: the requested amount and
-/// the part its account covered there — the account keeps money for its later mandatory reserves of that longer window too.
-/// Null — unknown (no rate).
-/// </summary>
-public sealed record SurplusWindowAmount(decimal? Required, decimal? Covered);
 
 /// <summary>Kind of a plan assignment in the projection (R4): an own everyday limit or the link to a budget category limit.</summary>
 public enum PlanAssignmentKind

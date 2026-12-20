@@ -56,24 +56,6 @@
   </div>
 
   <div
-    [id]="tabsRef.panelElementId('contributions')"
-    role="tabpanel"
-    tabindex="0"
-    [attr.aria-labelledby]="tabsRef.tabElementId('contributions')"
-    [hidden]="activeTab() !== 'contributions'"
-  >
-    @if (activeTab() === 'contributions') {
-      <app-fund-contributions
-        [wallets]="wallets()"
-        [currencies]="currencies()"
-        [funds]="funds()"
-        [refreshToken]="contributionsRefresh()"
-        (changed)="onContributionChanged($event)"
-      />
-    }
-  </div>
-
-  <div
     [id]="tabsRef.panelElementId('wallets')"
     role="tabpanel"
     tabindex="0"
@@ -152,7 +134,6 @@
     @if (formState(); as state) {
       <app-fund-form
         [currencies]="currencies()"
-        [accountOptions]="contributionAccounts()"
         [fund]="state.fund"
         [initialKind]="state.kind ?? null"
         [isSubmitting]="isSubmitting()"
@@ -271,47 +252,6 @@
         <app-button class="detail-more" variant="ghost" [iconOnly]="true" [ariaLabel]="'Действия с фондом: ' + detailVm.name" (click)="onFundDetailAction({ type: 'more' })">···</app-button>
       }
       <app-button variant="ghost" (click)="onFundDetailAction({ type: 'dismiss' })">Закрыть</app-button>
-    </div>
-  </app-dialog>
-
-  <!-- План пополнения (поверх детали фонда) -->
-  <app-dialog
-    closeLabel="Закрыть окно"
-    [open]="reservePlanForm() !== null"
-    [titleText]="reservePlanForm()?.plan ? 'Изменить план пополнения' : 'Новый план пополнения'"
-    size="md"
-    (dismissRequested)="onDismissRequested($event)"
-    (closed)="closeReservePlanForm()"
-  >
-    @if (reservePlanForm(); as state) {
-      <app-reserve-plan-form
-        [accounts]="reservePlanAccounts()"
-        [plan]="state.plan"
-        [isSubmitting]="isSubmitting()"
-        [errorMessage]="submitError()"
-        (save)="saveReservePlan($event)"
-        (cancel)="closeReservePlanForm()"
-      />
-    }
-  </app-dialog>
-
-  <app-dialog
-    closeLabel="Закрыть окно"
-    [open]="reservePlanToDelete() !== null"
-    titleText="Удалить план пополнения?"
-    size="sm"
-    (dismissRequested)="onDismissRequested($event)"
-    (closed)="closeReservePlanDelete()"
-  >
-    @if (reservePlanToDelete(); as state) {
-      <p>План на {{ money(state.plan.amount) }} будет удалён. Резервы фонда не изменятся.</p>
-    }
-    @if (submitError()) {
-      <p class="form-error" role="alert">{{ submitError() }}</p>
-    }
-    <div dialogActions>
-      <app-button variant="secondary" [disabled]="isSubmitting()" (click)="closeReservePlanDelete()">Не сейчас</app-button>
-      <app-button variant="danger" [loading]="isSubmitting()" loadingText="Удаление…" (click)="deleteReservePlan()">Удалить</app-button>
     </div>
   </app-dialog>
 

@@ -67,8 +67,7 @@ public sealed class FinancialPlanLinksTests
         IEnumerable<PlanBudgetSelectionInput>? selections = null,
         IEnumerable<PlanLedgerOperationInput>? ledger = null,
         DateOnly? from = null,
-        DateOnly? to = null,
-        IEnumerable<PlanReserveOccurrenceInput>? reserveOccurrences = null)
+        DateOnly? to = null)
     {
         var accountList = (accounts ?? [Account(10000m)]).ToList();
         var f = from ?? D(12, 1);
@@ -83,8 +82,7 @@ public sealed class FinancialPlanLinksTests
             (allocations ?? []).ToList(),
             Budgets: (budgets ?? []).ToList(),
             Funds: (funds ?? []).ToList(),
-            BudgetSelections: (selections ?? []).ToList(),
-            ReserveOccurrences: (reserveOccurrences ?? []).ToList());
+            BudgetSelections: (selections ?? []).ToList());
         var rates = new PlanRateTable.Builder(Usd, AsOf).WithCode(NoRate, "XTS").WithLatest(Eur, 1.10m, AsOf).Build();
         return FinancialPlanCalculator.Calculate(input, rates);
     }
@@ -238,26 +236,6 @@ public sealed class FinancialPlanLinksTests
         var balances = result.Totals.Balances;
         (balances.CashEnd, balances.ReservedEnd, balances.FreeEnd).Should().Be((600m, 0m, 600m));
         result.Reserves.UncertainReleases.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void Loan_payment_from_the_default_wallet_is_debited_before_a_later_reserve_plan_of_the_account()
-    {
-        // Balance 1000, reserve 400 for the loan; the payment 400 on the 20th releases it, so 600 is left on the account.
-        // A reserve plan of 800 for another fund on the 25th is covered by 600 only, the rest is a shortfall.
-        var loanId = LoanId.New();
-        var loanFund = Fund("На ипотеку", loanId);
-        var holiday = Fund("Отпуск", createdDay: 2);
-        var result = Calculate(
-            accounts: [Account(1000m)],
-            loans: [Loan(loanId, D(12, 20), 400m, defaultWallet: Main)],
-            funds: [loanFund, holiday],
-            allocations: [new PlanFundAllocationInput(loanFund.FundId, Cash, 400m, loanId)],
-            reserveOccurrences: [new PlanReserveOccurrenceInput(Guid.NewGuid(), holiday.FundId, Cash, Main, Usd, D(12, 25), 800m,
-                new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero))]);
-
-        var planned = result.Reserves.PlannedReserves.Should().ContainSingle().Subject;
-        (planned.Reserved, planned.Shortfall).Should().Be((600m, 200m));
     }
 
     [Fact]

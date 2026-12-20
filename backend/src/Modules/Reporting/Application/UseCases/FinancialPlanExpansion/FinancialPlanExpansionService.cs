@@ -1,4 +1,3 @@
-using LupexWallet.Funds.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
@@ -13,7 +12,7 @@ namespace LupexWallet.Reporting.Application;
 /// capture (ADR-0024 §3, §5; <see cref="Capture"/>). Creates nothing.
 /// </summary>
 public sealed class FinancialPlanExpansionService(
-    ISender sender, IBusinessDateProvider businessDate, SavedPlanFundFacts fundFacts, IFundReservePlansSource fundPlans)
+    ISender sender, IBusinessDateProvider businessDate, SavedPlanFundFacts fundFacts)
     : IFinancialPlanExpansion
 {
     public async Task<FinancialPlanExpansionView> ExpandAsync(FinancialPlanDefinitionView plan, CancellationToken cancellationToken)
@@ -44,13 +43,7 @@ public sealed class FinancialPlanExpansionService(
                 $"Фиксация намерения плана {plan.Id} не выполнена: {(result.PrimaryWalletMissing ? "нет основного кошелька" : result.ValidationError ?? "прогноз недоступен")}");
         }
 
-        var monthStart = new DateOnly(asOf.Year, asOf.Month, 1);
-        var hasFunds = plan.Months.Any(m => m.Entries.Any(e => e.Kind == FinancialPlanEntryKind.Fund));
-        var records = hasFunds ? await fundFacts.ListRecordsAsync(plan, cancellationToken) : [];
-        var schedules = hasFunds
-            ? await fundPlans.ListSchedulesAsync(monthStart > plan.From ? monthStart : plan.From, plan.To, cancellationToken)
-            : [];
-        return Capture(plan, view.Plan, records, schedules);
+        return Capture(plan, view.Plan);
     }
 
     /// <summary>
@@ -58,16 +51,10 @@ public sealed class FinancialPlanExpansionService(
     /// in the currency of the source. Planned transaction — the planned amount of each occurrence of the scope by its effective
     /// date (key — the occurrence date; skipped — 0); loan — the amount of each schedule item by its due date; budget link — the
     /// limit of the category in the chosen budget of the month (key yyyy-MM; no budget — no occurrence; two budgets — unknown);
-    /// fund with a nominal — its execution records of the month (the planned amount; a cancelled remainder — the executed amount),
-    /// the still expected occurrences of the projection (executed + still needed; no rate — unknown) and the schedule dates of the
-    /// month already passed without a record (unknown: they passed before the capture, ADR-0024 §5 «взнос до начала фиксации»);
-    /// Surplus / Manual without a plan — not applicable.
+    /// fund (a legacy «Fund» link) — not applicable: #139, a fund has no contribution schedule, its planned amount is set by the plan
+    /// items «Накопление на цель» / «Погашение долгов» (Planning keeps the intents of the passed dates and drops the future ones).
     /// </summary>
-    public static FinancialPlanIntentCapture Capture(
-        FinancialPlanDefinitionView plan,
-        FinancialPlanResult result,
-        IReadOnlyList<MatrixFundRecord> records,
-        IReadOnlyList<FundScheduleView> schedules)
+    public static FinancialPlanIntentCapture Capture(FinancialPlanDefinitionView plan, FinancialPlanResult result)
     {
         var asOf = result.AsOf;
         var sources = new List<FinancialPlanCapturedSource>();
@@ -127,45 +114,8 @@ public sealed class FinancialPlanExpansionService(
                     }
 
                     case FinancialPlanEntryKind.Fund:
-                    {
-                        var schedule = schedules.FirstOrDefault(s => s.FundId.Value == entry.SourceId);
-                        if (schedule is { HasPlannedAmount: false })
-                        {
-                            notApplicable = true;
-                            break;
-                        }
-
-                        var covered = new HashSet<(Guid, DateOnly)>();
-                        foreach (var record in records.Where(r => r.FundId == entry.SourceId && InMonth(r.OriginalDate) && r.PlannedAmount is not null))
-                        {
-                            occurrences.Add(new FinancialPlanCapturedOccurrence(
-                                record.Key, record.OriginalDate, record.RemainderCancelled ? record.ExecutedAmount : record.PlannedAmount,
-                                record.CurrencyId, Executed: true));
-                            covered.Add((record.ScheduleId, record.OriginalDate));
-                        }
-
-                        foreach (var reserve in result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && r.BudgetEntryId is null && InMonth(r.OriginalDate)))
-                        {
-                            if (!covered.Add((reserve.ReservePlanId, reserve.OriginalDate)))
-                            {
-                                continue;
-                            }
-
-                            occurrences.Add(new FinancialPlanCapturedOccurrence(
-                                $"{reserve.ReservePlanId}:{reserve.Revision}:{Key(reserve.OriginalDate)}", reserve.OriginalDate,
-                                reserve.Required is { } required ? reserve.ExecutedAmount + required : null, reserve.CurrencyId));
-                        }
-
-                        foreach (var date in schedule?.Dates.Where(d => InMonth(d.Date) && d.Date < asOf) ?? [])
-                        {
-                            if (covered.Add((date.ScheduleId, date.Date)))
-                            {
-                                occurrences.Add(new FinancialPlanCapturedOccurrence($"{date.ScheduleId}:{date.Revision}:{Key(date.Date)}", date.Date, null, null));
-                            }
-                        }
-
+                        notApplicable = true;
                         break;
-                    }
                 }
 
                 sources.Add(new FinancialPlanCapturedSource(month.Month, entry.Kind, entry.SourceId, notApplicable, occurrences));
@@ -178,16 +128,15 @@ public sealed class FinancialPlanExpansionService(
     private static string Key(DateOnly date) => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The pure part: a calculated projection of the plan period mapped to the plan's entries by month, with the executed fund
-    /// contributions of the plan scope (<paramref name="fundFacts"/>, plan currency, by occurrence date).
+    /// The pure part: a calculated projection of the plan period mapped to the plan's entries by month, with the actual contributions
+    /// of the funds of the plan scope by month (<paramref name="fundFacts"/>, plan currency; #139 — reserve movements netted).
     /// <para>Release blocker #98 — every assignment once: a planned transaction or loan of the month whose operation type is one of
     /// a limit's of the same month (everyday assignment or budget category link) is inside that cap (<c>IncludedIn</c>); the limit
-    /// is assigned max(cap, the scheduled amounts inside it) and the items inside it do not add to the month. A fund is assigned
-    /// what was executed for the occurrences of the month plus what is still expected in it, so an execution does not free the
-    /// assignment. A planned transaction whose direction cannot be read is <c>Unknown</c> — neither income nor an assignment.</para>
+    /// is assigned max(cap, the scheduled amounts inside it) and the items inside it do not add to the month. A legacy «Fund» link
+    /// is assigned its actual contribution of the month (#139: nothing is expected — a fund has no contribution schedule). A planned transaction whose direction cannot be read is <c>Unknown</c> — neither income nor an assignment.</para>
     /// </summary>
     public static FinancialPlanExpansionView Map(
-        FinancialPlanDefinitionView plan, FinancialPlanResult result, IReadOnlyList<MatrixFundFact>? fundFacts = null)
+        FinancialPlanDefinitionView plan, FinancialPlanResult result, IReadOnlyList<MatrixFundMonthFact>? fundFacts = null)
     {
         var asOf = result.AsOf;
         var facts = fundFacts ?? [];
@@ -231,9 +180,7 @@ public sealed class FinancialPlanExpansionService(
                                                           && i.LoanId?.Value == entry.SourceId
                                                           && i.EffectiveDate >= month.Month && i.EffectiveDate <= monthEnd).ToList()),
                     FinancialPlanEntryKind.Fund => Fund(
-                        entry, name,
-                        facts.Where(f => f.FundId == entry.SourceId && f.Date >= month.Month && f.Date <= monthEnd).ToList(),
-                        result.Reserves.PlannedReserves.Where(r => r.FundId.Value == entry.SourceId && r.BudgetEntryId is null && r.Date >= month.Month && r.Date <= monthEnd).ToList()),
+                        entry, name, facts.Where(f => f.FundId == entry.SourceId && f.Month == month.Month).ToList()),
                     FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving => FundBudget(entry, name, month.Month, result),
                     _ => Assignment(entry, name, assignments.FirstOrDefault(a => a.Month == month.Month && a.SourceId == entry.SourceId)),
                 });
@@ -306,21 +253,17 @@ public sealed class FinancialPlanExpansionService(
     }
 
     /// <summary>
-    /// Fund contributions of the month (#98): executed for the occurrences of the month (fact) plus still expected in it (an open
-    /// remainder of an earlier occurrence is dated asOf by Funds, so it is counted once). An unknown amount — no rate — is
-    /// unknown, never 0.
+    /// A legacy «Fund» link (#98, #139): the actual contribution of the fund in the month (reserve movements netted, never below 0); an
+    /// unknown amount — no rate — is unknown, never 0.
     /// </summary>
-    private static FinancialPlanExpandedItem Fund(
-        FinancialPlanEntryView entry, string name, IReadOnlyList<MatrixFundFact> facts, IReadOnlyList<PlanPlannedReserve> reserves)
+    private static FinancialPlanExpandedItem Fund(FinancialPlanEntryView entry, string name, IReadOnlyList<MatrixFundMonthFact> facts)
     {
-        if (facts.Any(f => f.Amount is null) || reserves.Any(r => r.Amount.ConvertedAmount is null))
+        if (facts.Any(f => f.Amount is null))
         {
             return new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, name, "Reserve", null, "RateMissing", "Нет курса");
         }
 
-        return new FinancialPlanExpandedItem(
-            entry.Kind, entry.SourceId, name, "Reserve",
-            facts.Sum(f => f.Amount!.Value) + reserves.Sum(r => r.Amount.ConvertedAmount!.Value), "Ok", null);
+        return new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, name, "Reserve", facts.Sum(f => f.Amount!.Value), "Ok", null);
     }
 
     /// <summary>

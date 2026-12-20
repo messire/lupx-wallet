@@ -29,7 +29,7 @@ describe('LoanCreatePanelComponent — one-step creation', () => {
   afterEach(() => http.verify());
 
   const value = {
-    creditorId: 'cr-1',
+    creditorName: 'Банк',
     name: 'Кредит',
     currencyId: 'c-usd',
     startDate: '',

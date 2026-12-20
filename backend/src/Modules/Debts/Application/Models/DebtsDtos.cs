@@ -3,13 +3,6 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Debts.Application;
 
-public sealed record CreditorDto(Guid Id, string Name, bool IsActive)
-{
-    public static CreditorDto FromDomain(Creditor creditor) => new(creditor.Id.Value, creditor.Name, creditor.IsActive);
-}
-
-public sealed record CreditorPageDto(IReadOnlyList<CreditorDto> Data, string? NextCursor, bool HasMore);
-
 /// <summary>
 /// A linked loan payment, keyed by its operation (issue #46: no id of its own). Wallet, amount and date are taken from
 /// the transaction as it is now (it may have been edited; the payment stores no copies — Р5).
@@ -32,7 +25,7 @@ public sealed record LoanScheduleItemDto(
 
 public sealed record LoanDto(
     Guid Id,
-    Guid CreditorId,
+    string CreditorName,
     string Name,
     Guid CurrencyId,
     decimal AmountToRepay,
@@ -145,7 +138,7 @@ public static class DebtsDtoMapper
             IsExecuted = state.IsExecuted,
         };
         return new LoanDto(
-            loan.Id.Value, loan.CreditorId.Value, loan.Name, loan.CurrencyId.Value,
+            loan.Id.Value, loan.CreditorName, loan.Name, loan.CurrencyId.Value,
             loan.AmountToRepay.Amount, paid, loan.RemainingAmount(paid).Amount, states.Sum(x => x.Amount),
             loan.StartDate, loan.Status(paid).ToString(),
             loan.IsCancelled || next is null ? null : ToItem(next),

@@ -92,7 +92,7 @@ function item(dueDate: string, status: LoanScheduleItem['status'] = 'Expected', 
 function loan(overrides: Partial<Loan>): Loan {
   return {
     id: 'l-1',
-    creditorId: 'cr-1',
+    creditorName: 'Банк',
     name: 'Ипотека',
     currencyId: 'c-1',
     amountToRepay: money('1500'),

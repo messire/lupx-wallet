@@ -1,16 +1,14 @@
 namespace LupexWallet.Debts.Api;
 
-// DTOs per docs/api/openapi.yaml (tags Creditors, Loans: Creditor, Loan and their requests/pages).
+// DTOs per docs/api/openapi.yaml (tag Loans: Loan and its requests/pages; issue #140 — no creditor dictionary).
 // Amounts in responses are strings (ADR-0005); requests accept strings or numbers (web JSON defaults).
 
 public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
-public sealed record CreditorResponse(Guid Id, string Name, bool IsActive);
-public sealed record CreditorCreateRequest(string Name);
-public sealed record CreditorUpdateRequest(string Name);
-public sealed record CreditorPageResponse(IReadOnlyList<CreditorResponse> Data, CursorPageMeta Pagination);
+/// <summary>Issue #140: unique creditor names of saved loans (cancelled and repaid included) for suggestions.</summary>
+public sealed record LoanCreditorNamesResponse(IReadOnlyList<string> Data);
 
 /// <summary>Payment of openapi.yaml: keyed by operationId (issue #46 — no id of its own).</summary>
 public sealed record PaymentResponse(
@@ -35,7 +33,7 @@ public sealed record LoanScheduleItemResponse(
     bool CanChangeAmount, string? ChangeAmountUnavailableReason, bool IsExecuted);
 
 public sealed record LoanResponse(
-    Guid Id, Guid CreditorId, string Name, Guid CurrencyId,
+    Guid Id, string CreditorName, string Name, Guid CurrencyId,
     MoneyResponse AmountToRepay, MoneyResponse PaidAmount, MoneyResponse RemainingAmount, MoneyResponse ScheduledAmount,
     DateOnly StartDate, string Status, LoanScheduleItemResponse? NextPayment,
     IReadOnlyList<LoanScheduleItemResponse> Schedule, IReadOnlyList<PaymentResponse> Payments,
@@ -48,7 +46,7 @@ public sealed record LoanResponse(
 /// numberOfPayments / lastPaymentDate. amountToRepay is not accepted (it is Σ schedule). R1b: wallet and expense type optional.
 /// </summary>
 public sealed record LoanCreateRequest(
-    Guid? CreditorId, string? Name, Guid? CurrencyId,
+    string? CreditorName, string? Name, Guid? CurrencyId,
     decimal? MonthlyPaymentAmount, DateOnly? FirstPaymentDate, int? NumberOfPayments = null, DateOnly? LastPaymentDate = null,
     Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null, decimal? AmountToRepay = null);
 
@@ -58,7 +56,7 @@ public sealed record LoanScheduleTermsRequest(
 
 /// <summary>Details only, all fields in full (PATCH convention): an absent defaultWalletId/expenseOperationTypeId clears it; startDate absent — unchanged.</summary>
 public sealed record LoanUpdateRequest(
-    Guid? CreditorId, string? Name, DateOnly? StartDate = null,
+    string? CreditorName, string? Name, DateOnly? StartDate = null,
     Guid? DefaultWalletId = null, Guid? ExpenseOperationTypeId = null, decimal? AmountToRepay = null);
 public sealed record LoanPageResponse(IReadOnlyList<LoanResponse> Data, CursorPageMeta Pagination);
 

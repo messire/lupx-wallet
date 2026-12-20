@@ -109,9 +109,9 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
     {
         await AuthenticateAsync();
         var currency = (await Client.CreateCurrencyAsync("USD")).Id;
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, currency, 500m);
-        var other = await Client.CreateLoanAsync(creditor.Id, currency, 300m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, currency, 500m);
+        var other = await Client.CreateLoanAsync(creditor, currency, 300m);
 
         (await PostFundAsync(new { Name = "x", TargetAmount = "10", CurrencyId = currency, LinkedLoanId = loan.Id }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -278,8 +278,8 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m);
         var plain = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Отпуск");
         var withCreditor = await Client.CreateFundAsync(wallet.CurrencyId, 300m, name: "Долг Ивану", creditorName: "Иван");
         var linked = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 1000m, loan.Id);

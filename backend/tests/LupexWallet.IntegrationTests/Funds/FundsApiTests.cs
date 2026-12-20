@@ -384,8 +384,8 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         await AuthenticateAsync();
         var currency = await Client.CreateCurrencyAsync("USD");
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: currency.Id);
-        var creditor = await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateCreditorAsync(Client);
-        var loanId = (await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateLoanAsync(Client, creditor.Id, currency.Id, 500m)).Id;
+        var creditor = "Банк";
+        var loanId = (await LupexWallet.IntegrationTests.Debts.DebtsTestHelpers.CreateLoanAsync(Client, creditor, currency.Id, 500m)).Id;
         var linked = await Fixture.CreateLegacyLoanFundAsync(Client, currency.Id, 1000m, loanId);
         var unrelated = await CreateFundAsync(currency.Id, name: "Другое");
         await ReserveOkAsync(linked.Id, wallet.Id, "200");

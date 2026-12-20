@@ -61,7 +61,6 @@ public sealed record UpcomingPaymentResponse(
     Guid? WalletId,
     Guid? LoanId,
     string? LoanName,
-    Guid? CreditorId,
     string? CreditorName,
     string? ScheduleItemStatus);
 
@@ -81,7 +80,7 @@ public sealed record UpcomingPaymentsResponse(
 public sealed record ReportCoverageResponse(string Status, IReadOnlyList<string> Reasons);
 
 public sealed record ObligationRemainingResponse(
-    Guid Id, string Name, Guid CreditorId, string CreditorName, MoneyResponse RemainingAmount, MoneyResponse? ConvertedAmount);
+    Guid Id, string Name, string CreditorName, MoneyResponse RemainingAmount, MoneyResponse? ConvertedAmount);
 
 /// <summary>GET /reporting/debts-summary: only the loans block since debts were merged into funds (ADR-0010 B13).</summary>
 public sealed record DebtsSummaryReportResponse(

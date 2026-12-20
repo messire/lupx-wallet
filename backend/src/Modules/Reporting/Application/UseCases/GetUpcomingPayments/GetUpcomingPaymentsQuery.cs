@@ -32,7 +32,6 @@ public sealed record UpcomingPaymentDto(
     Guid? WalletId,
     Guid? LoanId,
     string? LoanName,
-    Guid? CreditorId,
     string? CreditorName,
     string? ScheduleItemStatus);
 
@@ -108,7 +107,7 @@ public sealed class GetUpcomingPaymentsQueryHandler(
                 MovementKinds.PlannedExpense, occurrence.EffectiveDate, occurrence.IsOverdue, amount, occurrence.CurrencyId.Value,
                 await converter.ConvertAsync(amount, occurrence.CurrencyId, cancellationToken),
                 occurrence.PlannedTransactionId.Value, occurrence.OccurrenceDate, occurrence.OperationTypeId.Value,
-                occurrence.WalletId?.Value, null, null, null, null, null));
+                occurrence.WalletId?.Value, null, null, null, null));
         }
 
         foreach (var item in schedule)
@@ -116,7 +115,7 @@ public sealed class GetUpcomingPaymentsQueryHandler(
             items.Add(new UpcomingPaymentDto(
                 MovementKinds.LoanPayment, item.DueDate, item.IsOverdue, item.OutstandingAmount, item.CurrencyId.Value,
                 await converter.ConvertAsync(item.OutstandingAmount, item.CurrencyId, cancellationToken),
-                null, null, null, null, item.LoanId, item.LoanName, item.CreditorId, item.CreditorName, item.Status));
+                null, null, null, null, item.LoanId, item.LoanName, item.CreditorName, item.Status));
         }
 
         var ordered = items.OrderBy(i => i.Date).ThenBy(i => i.Kind).ToList();

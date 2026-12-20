@@ -75,8 +75,8 @@ public sealed class LinkedReserveReviewFixesApiTests(ApiTestFixture fixture) : I
         // account's part is released (100) — before, the loan used the amount recorded at linking (100) and released 200.
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(1000m, name: "Основной");
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m);
         var fund = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 1000m, loan.Id);
         var typeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж");
         await Client.ReserveFundAsync(fund.Id, wallet.Id, 300m);

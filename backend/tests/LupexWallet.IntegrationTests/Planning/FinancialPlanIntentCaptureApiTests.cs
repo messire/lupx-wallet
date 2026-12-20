@@ -252,10 +252,10 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
     public async Task Retro_edit_of_a_loan_schedule_does_not_change_the_closed_month_and_a_source_without_occurrences_is_zero()
     {
         var setup = await ArrangeAsync();
-        var creditor = await Client.CreateCreditorAsync();
+        var creditor = "Банк";
         var loan = (await ReadAsync(await Client.PostAsJsonAsync("/api/v1/loans", new
         {
-            CreditorId = creditor.Id, Name = "Рассрочка", CurrencyId = setup.Usd, MonthlyPaymentAmount = "100",
+            CreditorName = creditor, Name = "Рассрочка", CurrencyId = setup.Usd, MonthlyPaymentAmount = "100",
             FirstPaymentDate = new DateOnly(2026, 12, 20), NumberOfPayments = 2,
             DefaultWalletId = setup.WalletId, ExpenseOperationTypeId = setup.RentType,
         }), HttpStatusCode.Created)).GetProperty("id").GetGuid();

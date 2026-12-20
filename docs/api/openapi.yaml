@@ -66,12 +66,11 @@ tags:
     description: >
       Плановые операции — разовые и повторяющиеся будущие доходы и расходы, их вычисляемые
       наступления, отклонения и исполнение обычной операцией (ADR-0010, §6).
-  - name: Creditors
-    description: >
-      Справочник кредиторов модуля Debts для кредитов (ADR-0010 §3). Долги перенесены в фонды
-      (ADR-0010 В13): у фонда кредитор — свободный текст creditorName, не ссылка на справочник.
   - name: Loans
-    description: Кредиты с графиком платежей, без процентов (ADR-0010 §3, В5, issue #8).
+    description: >
+      Кредиты с графиком платежей, без процентов (ADR-0010 §3, В5, issue #8). Справочника кредиторов нет
+      (issue #140, ADR-0026 §11): кредитор — обязательное название creditorName в самом кредите (как свободный текст
+      creditorName у фонда-долга, ADR-0010 В13); подсказки — GET /loans/creditor-names.
   - name: ExpenseCategories
     description: >
       Справочник категорий расходов модуля Budgeting (ADR-0010 §5, В1): название и
@@ -2942,88 +2941,21 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
 
   # ---------- Debts (ADR-0010 §3) ----------
-  /creditors:
+  /loans/creditor-names:
     get:
-      tags: [Creditors]
-      summary: Список кредиторов (по названию)
-      operationId: listCreditors
-      parameters:
-        - $ref: "#/components/parameters/CursorParam"
-        - $ref: "#/components/parameters/LimitParam"
-        - name: includeInactive
-          in: query
-          schema: { type: boolean, default: false }
+      tags: [Loans]
+      summary: Названия кредиторов сохранённых кредитов — подсказки поля «Кредитор» (issue #140)
+      description: >
+        Уникальные названия кредиторов всех кредитов, включая отменённые и погашенные: одно на значение без учёта регистра
+        и краевых пробелов (написание из последнего изменённого кредита), по алфавиту.
+      operationId: listLoanCreditorNames
       responses:
         "200":
           description: OK
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CreditorPage" }
+              schema: { $ref: "#/components/schemas/LoanCreditorNames" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-    post:
-      tags: [Creditors]
-      summary: Добавить кредитора
-      operationId: createCreditor
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreditorRequest" }
-      responses:
-        "201":
-          description: Создан
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Creditor" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-
-  /creditors/{id}:
-    parameters: [{ $ref: "#/components/parameters/IdParam" }]
-    patch:
-      tags: [Creditors]
-      summary: Переименовать кредитора
-      operationId: renameCreditor
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreditorRequest" }
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Creditor" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-    delete:
-      tags: [Creditors]
-      summary: Удалить неиспользуемого кредитора (ADR-0002 §4)
-      operationId: deleteCreditor
-      responses:
-        "204": { description: Удален }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: >
-            Кредитор используется кредитом (включая отменённые) или записью долга, оставшейся
-            в БД после переноса долгов в фонды (ADR-0010 В13), — используйте деактивацию.
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
-
-  /creditors/{id}/deactivate:
-    parameters: [{ $ref: "#/components/parameters/IdParam" }]
-    post:
-      tags: [Creditors]
-      summary: Деактивировать кредитора (нельзя выбрать в новом или изменяемом кредите)
-      operationId: deactivateCreditor
-      responses:
-        "200":
-          description: Деактивирован
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Creditor" }
-        "404": { $ref: "#/components/responses/NotFound" }
 
   /loans:
     get:
@@ -3033,9 +2965,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
-        - name: creditorId
+        - name: creditorName
           in: query
-          schema: { type: string, format: uuid }
+          description: Фильтр по кредитору (issue #140) — сохранённое название без учёта регистра и краевых пробелов.
+          schema: { type: string }
       responses:
         "200":
           description: OK
@@ -5452,8 +5385,7 @@ components:
         walletId: { type: [string, "null"], format: uuid }
         loanId: { type: [string, "null"], format: uuid }
         loanName: { type: [string, "null"] }
-        creditorId: { type: [string, "null"], format: uuid }
-        creditorName: { type: [string, "null"] }
+        creditorName: { type: [string, "null"], description: "Название кредитора из кредита (issue #140)." }
         scheduleItemStatus: { type: [string, "null"], enum: [Partial, Overdue, Expected, null] }
     UpcomingPayments:
       type: object
@@ -5481,12 +5413,11 @@ components:
         reasons: { type: array, items: { type: string }, description: "Короткие подписи причин для UI." }
     ObligationRemaining:
       type: object
-      required: [id, name, creditorId, creditorName, remainingAmount, convertedAmount]
+      required: [id, name, creditorName, remainingAmount, convertedAmount]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        creditorId: { type: string, format: uuid }
-        creditorName: { type: string }
+        creditorName: { type: string, description: "Название кредитора из кредита (issue #140)." }
         remainingAmount: { $ref: "#/components/schemas/Money", description: "В валюте кредита." }
         convertedAmount: { $ref: "#/components/schemas/NullableMoney" }
     DebtsSummaryReport:
@@ -6506,24 +6437,18 @@ components:
         operationId: { type: string, format: uuid }
 
     # ---- Debts (ADR-0010 §3) ----
-    Creditor:
+    LoanCreditorNames:
       type: object
-      required: [id, name, isActive]
+      required: [data]
       properties:
-        id: { type: string, format: uuid }
-        name: { type: string, maxLength: 200 }
-        isActive: { type: boolean }
-    CreditorRequest:
-      type: object
-      required: [name]
-      properties:
-        name: { type: string, maxLength: 200 }
-    CreditorPage:
-      type: object
-      required: [data, pagination]
-      properties:
-        data: { type: array, items: { $ref: "#/components/schemas/Creditor" } }
-        pagination: { $ref: "#/components/schemas/CursorPageMeta" }
+        data: { type: array, items: { type: string } }
+    LoanCreditorName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: >
+        Кредитор кредита (issue #140, ADR-0026 §11): краевые пробелы обрезаются; пусто после обрезки или длиннее 200 → 400.
+        Хранится в самом кредите: изменение в одном кредите не затрагивает другие.
     ObligationStatus:
       type: string
       enum: [Active, Repaid, Cancelled]
@@ -6585,10 +6510,10 @@ components:
             Partial — покрыт частично, дата ≥ сегодня; Expected — не покрыт, дата ≥ сегодня.
     Loan:
       type: object
-      required: [id, creditorId, name, currencyId, amountToRepay, paidAmount, remainingAmount, scheduledAmount, startDate, status, nextPayment, schedule, payments, cancelledAt, createdAt, updatedAt, scheduleRevision, isLegacy, legacyKind, executedAmount]
+      required: [id, creditorName, name, currencyId, amountToRepay, paidAmount, remainingAmount, scheduledAmount, startDate, status, nextPayment, schedule, payments, cancelledAt, createdAt, updatedAt, scheduleRevision, isLegacy, legacyKind, executedAmount]
       properties:
         id: { type: string, format: uuid }
-        creditorId: { type: string, format: uuid }
+        creditorName: { $ref: "#/components/schemas/LoanCreditorName" }
         name: { type: string }
         currencyId: { type: string, format: uuid }
         amountToRepay: { $ref: "#/components/schemas/Money" }
@@ -6666,9 +6591,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/LoanScheduleTerms"
         - type: object
-          required: [creditorId, name, currencyId]
+          required: [creditorName, name, currencyId]
           properties:
-            creditorId: { type: string, format: uuid }
+            creditorName: { $ref: "#/components/schemas/LoanCreditorName" }
             name: { type: string, maxLength: 200 }
             currencyId: { type: string, format: uuid }
             defaultWalletId: { type: [string, "null"], format: uuid, description: "Существующий не архивный кошелёк; счёт в валюте кредита не обязателен." }
@@ -6678,9 +6603,9 @@ components:
       description: >
         Реквизиты; полная замена (PATCH-конвенция кредита) — отсутствующие defaultWalletId/expenseOperationTypeId
         очищаются; startDate отсутствует — не меняется. amountToRepay → 400.
-      required: [creditorId, name]
+      required: [creditorName, name]
       properties:
-        creditorId: { type: string, format: uuid }
+        creditorName: { $ref: "#/components/schemas/LoanCreditorName" }
         name: { type: string, maxLength: 200 }
         startDate: { type: [string, "null"], format: date }
         defaultWalletId: { type: [string, "null"], format: uuid, description: "Новый — существующий не архивный кошелёк; текущий архивный можно оставить." }

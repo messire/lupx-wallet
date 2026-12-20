@@ -36,7 +36,7 @@ const occurrence = {
 
 const loan = (id: string, status = 'Active') => ({
   id,
-  creditorId: 'cr-1',
+  creditorName: 'Банк',
   name: `Кредит ${id}`,
   currencyId: 'c-rub',
   amountToRepay: money('3000'),

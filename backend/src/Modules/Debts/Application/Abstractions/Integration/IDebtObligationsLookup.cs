@@ -44,14 +44,13 @@ public sealed record LinkedObligationPayment(
     Guid ObligationId, decimal? Amount, bool IsObligationCancelled, decimal RemainingWithoutPayment);
 
 public sealed record OpenObligation(
-    Guid Id, string Name, Guid CreditorId, string CreditorName, CurrencyId CurrencyId, decimal RemainingAmount);
+    Guid Id, string Name, string CreditorName, CurrencyId CurrencyId, decimal RemainingAmount);
 
 /// <param name="Status">Never Paid: one of Partial, Overdue, Expected.</param>
 /// <param name="Position">The item key with the loan (ADR-0026 §4): stable when amounts change; two items of one date differ by it.</param>
 public sealed record UnpaidLoanScheduleItem(
     Guid LoanId,
     string LoanName,
-    Guid CreditorId,
     string CreditorName,
     CurrencyId CurrencyId,
     DateOnly DueDate,

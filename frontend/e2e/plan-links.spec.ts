@@ -61,10 +61,9 @@ async function arrange(page: import('@playwright/test').Page, stamp: number) {
   });
   expect(wallet.status).toBe(201);
   const typeId = await ensureOperationType(page, `E2E R1b ипотека ${stamp}`, 'Расход');
-  const creditor = await apiRequest<IdDto>(page, 'POST', '/creditors', { name: `E2E R1b банк ${stamp}` });
   const loanName = `E2E R1b ипотека ${stamp}`;
   const loan = await apiRequest<IdDto>(page, 'POST', '/loans', {
-    creditorId: creditor.body!.id,
+    creditorName: `E2E R1b банк ${stamp}`,
     name: loanName,
     currencyId: currency.id,
     monthlyPaymentAmount: 1000,

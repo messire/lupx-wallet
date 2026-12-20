@@ -55,21 +55,61 @@ public sealed class LoanTests
     public void Create_FromMonthlyPaymentAndCount_BuildsScheduleAndTotal_Atomically()
     {
         var loan = Loan.Create(
-            LoanId.New(), CreditorId.New(), "Автокредит", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 31), 12, null), DateOnly.MinValue);
+            LoanId.New(), "  Банк  ", "Автокредит", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 31), 12, null), DateOnly.MinValue);
 
         loan.Schedule.Should().HaveCount(12).And.OnlyContain(x => x.Amount == 500m);
         loan.Schedule.Select(x => x.Position).Should().Equal(Enumerable.Range(0, 12));
         loan.AmountToRepay.Amount.Should().Be(6000m);
         loan.RemainingAmount(0m).Amount.Should().Be(6000m);
         loan.StartDate.Should().Be(new DateOnly(2026, 1, 31), "без отдельной даты договора — дата первого платежа");
+        loan.CreditorName.Should().Be("Банк", "кредитор хранится в кредите без краевых пробелов (#140)");
         loan.IsLegacy.Should().BeFalse();
         loan.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<LoanCreated>().Which.Schedule.Should().HaveCount(12);
+    }
+
+    /// <summary>Issue #140: the creditor is a required name of 1–200 characters after trim.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_WithoutCreditorName_Throws(string? creditorName)
+    {
+        var act = () => Loan.Create(LoanId.New(), creditorName!, "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue);
+        act.Should().Throw<LoanCreditorNameInvalidException>();
+    }
+
+    [Fact]
+    public void CreditorName_Of200CharactersIsAccepted_201IsRejected_OnCreateAndUpdate()
+    {
+        var loan = Loan.Create(
+            LoanId.New(), " " + new string('Б', 200) + " ", "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue);
+        loan.CreditorName.Should().HaveLength(200);
+
+        var create = () => Loan.Create(LoanId.New(), new string('Б', 201), "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue);
+        create.Should().Throw<LoanCreditorNameInvalidException>();
+        var update = () => loan.UpdateDetails(new string('Б', 201), "x", null);
+        update.Should().Throw<LoanCreditorNameInvalidException>();
+        var empty = () => loan.UpdateDetails(" ", "x", null);
+        empty.Should().Throw<LoanCreditorNameInvalidException>();
+        loan.CreditorName.Should().HaveLength(200, "отклонённое изменение ничего не меняет");
+    }
+
+    [Fact]
+    public void Create_And_Update_KeepTheLoanNameRule()
+    {
+        var create = () => Loan.Create(LoanId.New(), "Банк", "  ", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue);
+        create.Should().Throw<DebtsNameRequiredException>();
+
+        var loan = Loan.Create(LoanId.New(), "Банк", "  Ипотека ", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue);
+        loan.Name.Should().Be("Ипотека");
+        var update = () => loan.UpdateDetails("Банк", "", null);
+        update.Should().Throw<DebtsNameRequiredException>();
     }
 
     [Fact]
     public void Create_InvalidTerms_Throws_NoLoan()
     {
-        var act = () => Loan.Create(LoanId.New(), CreditorId.New(), "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 0, null), DateOnly.MinValue);
+        var act = () => Loan.Create(LoanId.New(), "Банк", "x", Eur, new LoanScheduleTerms(500m, new DateOnly(2026, 1, 1), 0, null), DateOnly.MinValue);
         act.Should().Throw<LoanScheduleGenerationCountOutOfRangeException>();
     }
 
@@ -79,7 +119,7 @@ public sealed class LoanTests
         var loan = NewLoan(500m, 12);
         var start = loan.StartDate;
 
-        loan.UpdateDetails(CreditorId.New(), "Новое имя", null);
+        loan.UpdateDetails("Банк", "Новое имя", null);
 
         loan.StartDate.Should().Be(start);
         loan.AmountToRepay.Amount.Should().Be(6000m);
@@ -138,10 +178,10 @@ public sealed class LoanTests
     {
         var wallet = WalletId.New();
         var type = OperationTypeId.New();
-        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue, wallet, type);
+        var loan = Loan.Create(LoanId.New(), "Банк", "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue, wallet, type);
         (loan.DefaultWalletId, loan.ExpenseOperationTypeId).Should().Be(((WalletId?)wallet, (OperationTypeId?)type));
 
-        loan.UpdateDetails(loan.CreditorId, loan.Name, loan.StartDate);
+        loan.UpdateDetails(loan.CreditorName, loan.Name, loan.StartDate);
 
         (loan.DefaultWalletId, loan.ExpenseOperationTypeId).Should().Be(((WalletId?)null, (OperationTypeId?)null), "PATCH кредита — полная замена");
     }
@@ -149,7 +189,7 @@ public sealed class LoanTests
     [Fact]
     public void UnlinkDefaultWallet_clears_it_once()
     {
-        var loan = Loan.Create(LoanId.New(), CreditorId.New(), "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue, WalletId.New());
+        var loan = Loan.Create(LoanId.New(), "Банк", "Ипотека", Eur, new LoanScheduleTerms(1000m, new DateOnly(2026, 1, 1), 1, null), DateOnly.MinValue, WalletId.New());
         loan.ClearDomainEvents();
 
         loan.UnlinkDefaultWallet();

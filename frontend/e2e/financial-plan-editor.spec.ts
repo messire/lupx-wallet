@@ -298,12 +298,10 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     expect(rent.status, JSON.stringify(rent.body)).toBe(201);
     created.planned.push(rent.body!.id);
 
-    const creditor = await apiRequest<{ id: string }>(page, 'POST', '/creditors', { name: `E2E Редактор банк ${stamp}` });
-    expect(creditor.status).toBe(201);
     const loanName = `E2E Редактор кредит ${stamp}`;
     // #121: the loan is created with its schedule from the monthly payment and the term (12 × 500 from 20 Jan 2027).
     const loan = await apiRequest<{ id: string }>(page, 'POST', '/loans', {
-      creditorId: creditor.body!.id,
+      creditorName: `E2E Редактор банк ${stamp}`,
       name: loanName,
       currencyId,
       monthlyPaymentAmount: '500',

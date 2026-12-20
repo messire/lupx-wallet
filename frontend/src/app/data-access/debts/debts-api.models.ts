@@ -1,17 +1,15 @@
-// Mirrors docs/api/openapi.yaml (tags Creditors, Loans — ADR-0010 §3): Creditor, Loan, LoanScheduleItem, Payment and
-// the request schemas. Debts became funds (ADR-0010 В13–В16): see data-access/funds.
+// Mirrors docs/api/openapi.yaml (tag Loans — ADR-0010 §3, ADR-0026 §11): Loan, LoanScheduleItem, Payment and the request
+// schemas. Debts became funds (ADR-0010 В13–В16): see data-access/funds. Issue #140: no creditor dictionary — a loan stores
+// its creditor as a name.
 
 import { OperationPartRequest } from '../operations/operations-api.models';
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 
-export interface Creditor {
-  id: string;
-  name: string;
-  isActive: boolean;
+/** Issue #140: unique creditor names of saved loans (cancelled and repaid included) — suggestions of the creditor field. */
+export interface LoanCreditorNames {
+  data: string[];
 }
-
-export type CreditorPage = CursorPage<Creditor>;
 
 /** `Repaid` is computed (counted payments cover the amount); `Cancelled` is terminal (ObligationStatus). */
 export type ObligationStatus = 'Active' | 'Repaid' | 'Cancelled';
@@ -58,7 +56,8 @@ export type LoanLegacyKind = 'EmptySchedule' | 'Mismatch';
 
 export interface Loan {
   id: string;
-  creditorId: string;
+  /** Issue #140: trimmed, 1–200 characters, stored in the loan. */
+  creditorName: string;
   name: string;
   currencyId: string;
   amountToRepay: Money;
@@ -99,7 +98,7 @@ export interface LoanScheduleTerms {
 
 /** The loan is created with its schedule in one request; the total is the sum of the schedule. */
 export interface LoanCreateRequest extends LoanScheduleTerms {
-  creditorId: string;
+  creditorName: string;
   name: string;
   currencyId: string;
   /** R1b: omitted/null — not set (PATCH is a full replacement: omitted clears it). */
@@ -109,7 +108,7 @@ export interface LoanCreateRequest extends LoanScheduleTerms {
 
 /** Details only: the schedule and the total are never changed here. startDate omitted — unchanged. */
 export interface LoanUpdateRequest {
-  creditorId: string;
+  creditorName: string;
   name: string;
   startDate?: string | null;
   defaultWalletId?: string | null;

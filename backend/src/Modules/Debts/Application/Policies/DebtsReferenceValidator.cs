@@ -7,22 +7,10 @@ namespace LupexWallet.Debts.Application;
 
 /// <summary>Validates references of Debts commands through other modules' ports (ADR-0001 §2).</summary>
 public sealed class DebtsReferenceValidator(
-    ICreditorRepository creditors,
     ICurrencyLookup currencyLookup,
     IWalletBalanceGateway walletBalanceGateway,
     IOperationTypeLookup operationTypeLookup)
 {
-    /// <summary>The creditor must exist; it must be active unless it is the unchanged current one.</summary>
-    public async Task EnsureCreditorAsync(CreditorId creditorId, CreditorId? currentCreditorId, CancellationToken cancellationToken)
-    {
-        var creditor = await creditors.GetByIdAsync(creditorId, cancellationToken)
-            ?? throw new CreditorReferenceNotFoundException();
-        if (!creditor.IsActive && creditorId != currentCreditorId)
-        {
-            throw new CreditorReferenceInactiveException();
-        }
-    }
-
     public async Task EnsureCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken)
     {
         _ = await currencyLookup.GetAsync(currencyId, cancellationToken)

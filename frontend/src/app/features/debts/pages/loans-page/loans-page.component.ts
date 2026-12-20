@@ -5,7 +5,7 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
-import { Creditor, Loan, LoanScheduleItem, PaymentCreateRequest } from '../../../../data-access/debts/debts-api.models';
+import { Loan, LoanScheduleItem, PaymentCreateRequest } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
 import { DebtsSummaryReport } from '../../../../data-access/reporting/reporting-api.models';
 import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
@@ -28,7 +28,6 @@ import {
   paymentStateLabel,
 } from '../../debts.models';
 import { meterWidth, percentOf } from '@shared/money/percent';
-import { CreditorCreateDialogComponent } from '../../components/creditor-create-dialog/creditor-create-dialog.component';
 import { LoanPaymentAmountDialogComponent } from '../../components/loan-payment-amount-dialog/loan-payment-amount-dialog.component';
 import { LoanScheduleEditorComponent } from '../../components/loan-schedule-editor/loan-schedule-editor.component';
 import { ObligationFormComponent } from '../../components/obligation-form/obligation-form.component';
@@ -62,7 +61,6 @@ type RowAction = 'pay' | 'details' | 'edit' | 'schedule' | 'cancel' | 'delete';
   imports: [
     ReactiveFormsModule,
     RouterLink,
-    CreditorCreateDialogComponent,
     LoanPaymentAmountDialogComponent,
     LoanScheduleEditorComponent,
     ObligationFormComponent,
@@ -110,11 +108,11 @@ export class LoansComponent implements OnInit {
   readonly primarySummaryError = signal<string | null>(null);
   readonly actionError = signal<string | null>(null);
 
-  private readonly obligationFormRef = viewChild(ObligationFormComponent);
   private readonly amountDialogRef = viewChild(LoanPaymentAmountDialogComponent);
   private readonly scheduleEditorRef = viewChild(LoanScheduleEditorComponent);
 
-  readonly creditors = signal<Creditor[]>([]);
+  /** Issue #140: unique creditor names of saved loans — the filter options and the form suggestions. */
+  readonly creditorNames = signal<string[]>([]);
   readonly currencies = signal<Currency[]>([]);
   readonly wallets = signal<Wallet[]>([]);
   readonly expenseTypes = signal<OperationType[]>([]);
@@ -128,7 +126,7 @@ export class LoansComponent implements OnInit {
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly hasActiveFilter = signal(false);
-  readonly filterForm = this.formBuilder.nonNullable.group({ creditorId: [''] });
+  readonly filterForm = this.formBuilder.nonNullable.group({ creditorName: [''] });
 
   /** View model of slot `loans.list`: the list state and the loaded loans as display data. */
   readonly loansListVm = computed<LoansListViewModel>(() => {
@@ -157,7 +155,6 @@ export class LoansComponent implements OnInit {
   readonly formState = signal<{ loan: Loan | null } | null>(null);
   readonly isSubmitting = signal(false);
   readonly submitError = signal<string | null>(null);
-  readonly creditorDialogOpen = signal(false);
 
   readonly rowActionsLoan = signal<Loan | null>(null);
   private nextRowAction: { action: RowAction; loan: Loan } | null = null;
@@ -179,7 +176,7 @@ export class LoansComponent implements OnInit {
     const loan = this.formState()?.loan;
     return loan
       ? {
-          creditorId: loan.creditorId,
+          creditorName: loan.creditorName,
           name: loan.name,
           currencyId: loan.currencyId,
           startDate: loan.startDate,
@@ -223,13 +220,13 @@ export class LoansComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    // Cross-links: `?creditorId=` filters the list; `?loanId=` opens the loan detail, with `&action=pay` its payment
+    // Cross-links: `?creditorName=` filters the list (issue #140: by the stored name); `?loanId=` opens the loan detail, with `&action=pay` its payment
     // form (calendar «Внести платёж» — a loan payment opens the loan's form, not a plan form, 03 §3.3), with
     // `&action=change-amount&position=N` the «Изменить сумму платежа» dialog of that item (calendar, #121).
     const query = this.route.snapshot.queryParamMap;
-    const creditorId = query.get('creditorId');
-    if (creditorId) {
-      this.filterForm.setValue({ creditorId });
+    const creditorName = query.get('creditorName');
+    if (creditorName) {
+      this.filterForm.setValue({ creditorName });
     }
     this.loadLookups();
     this.loadLoans();
@@ -302,13 +299,13 @@ export class LoansComponent implements OnInit {
   loadLookups(): void {
     this.lookupsError.set(null);
     forkJoin({
-      creditors: this.debtsService.listCreditors({ includeInactive: true, limit: 100 }),
+      creditorNames: this.debtsService.listCreditorNames(),
       currencies: this.referenceDataService.listCurrencies({ limit: 100 }),
       wallets: this.walletsService.list({ includeArchived: true, limit: 100 }),
       types: this.operationTypesStore.page(),
     }).subscribe({
-      next: ({ creditors, currencies, wallets, types }) => {
-        this.creditors.set(creditors.data);
+      next: ({ creditorNames, currencies, wallets, types }) => {
+        this.creditorNames.set(creditorNames.data);
         this.currencies.set(currencies.data);
         this.wallets.set(wallets.data);
         this.expenseTypes.set(types.data.filter((type) => type.isActive && type.behaviorKind === 'Expense'));
@@ -320,9 +317,9 @@ export class LoansComponent implements OnInit {
   loadLoans(): void {
     this.isLoading.set(true);
     this.loadError.set(null);
-    const creditorId = this.filterForm.getRawValue().creditorId;
-    this.hasActiveFilter.set(!!creditorId);
-    this.debtsService.listLoans({ creditorId: creditorId || undefined }).subscribe({
+    const creditorName = this.filterForm.getRawValue().creditorName;
+    this.hasActiveFilter.set(!!creditorName);
+    this.debtsService.listLoans({ creditorName: creditorName || undefined }).subscribe({
       next: (page) => {
         this.loans.set(page.data);
         this.nextCursor.set(page.pagination.nextCursor);
@@ -342,8 +339,8 @@ export class LoansComponent implements OnInit {
       return;
     }
     this.isLoading.set(true);
-    const creditorId = this.filterForm.getRawValue().creditorId;
-    this.debtsService.listLoans({ creditorId: creditorId || undefined, cursor }).subscribe({
+    const creditorName = this.filterForm.getRawValue().creditorName;
+    this.debtsService.listLoans({ creditorName: creditorName || undefined, cursor }).subscribe({
       next: (page) => {
         const result = appendPage(this.loans(), page);
         this.loans.set(result.items);
@@ -359,7 +356,7 @@ export class LoansComponent implements OnInit {
   }
 
   resetFilter(): void {
-    this.filterForm.reset({ creditorId: '' });
+    this.filterForm.reset({ creditorName: '' });
     this.loadLoans();
   }
 
@@ -390,7 +387,7 @@ export class LoansComponent implements OnInit {
     const terms = value.terms;
     const request$ = state.loan
       ? this.debtsService.updateLoan(state.loan.id, {
-          creditorId: value.creditorId,
+          creditorName: value.creditorName,
           name: value.name,
           startDate: value.startDate || null,
           defaultWalletId: value.defaultWalletId || null,
@@ -398,7 +395,7 @@ export class LoansComponent implements OnInit {
         })
       : terms
         ? this.debtsService.createLoan({
-            creditorId: value.creditorId,
+            creditorName: value.creditorName,
             name: value.name,
             currencyId: value.currencyId,
             ...terms,
@@ -416,10 +413,13 @@ export class LoansComponent implements OnInit {
     });
   }
 
-  onCreditorCreated(creditor: Creditor): void {
-    this.creditors.update((list) => [...list, creditor].sort((a, b) => a.name.localeCompare(b.name, 'ru')));
-    this.creditorDialogOpen.set(false);
-    this.obligationFormRef()?.selectCreditor(creditor.id);
+  /** A saved loan may bring a new creditor name (issue #140): the suggestions and the filter options follow. */
+  private loadCreditorNames(): void {
+    this.debtsService.listCreditorNames().subscribe({
+      next: (names) => this.creditorNames.set(names.data),
+      // The previous list stays: the suggestions are a convenience, any name can be typed.
+      error: () => undefined,
+    });
   }
 
   openRowActions(loan: Loan): void {
@@ -498,7 +498,7 @@ export class LoansComponent implements OnInit {
     return {
       id: loan.id,
       name: loan.name,
-      creditorName: this.creditorName(loan.creditorId),
+      creditorName: loan.creditorName,
       paid: percent ? { percentText: percent, progress: meterWidth(percent) } : null,
       amountToRepayText: this.money(loan.amountToRepay),
       remainingText: this.money(loan.remainingAmount),
@@ -649,10 +649,6 @@ export class LoansComponent implements OnInit {
     });
   }
 
-  creditorName(id: string): string {
-    return this.creditors().find((creditor) => creditor.id === id)?.name ?? '—';
-  }
-
   currencyCode(id: string): string {
     return this.currencies().find((currency) => currency.id === id)?.code ?? '';
   }
@@ -683,6 +679,7 @@ export class LoansComponent implements OnInit {
         onSuccess(loan);
         this.loadLoans();
         this.loadPrimarySummary();
+        this.loadCreditorNames();
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);

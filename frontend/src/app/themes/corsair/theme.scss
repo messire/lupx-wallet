@@ -596,23 +596,17 @@ $paper-bg: radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(150, 100, 
   position: relative;
 }
 
-/* Dashboard composition (mockup «Капитанский мостик»): treasury beside the sea chart, the chests and the log on the
-   left, the pilotage (payments) and provisions (budget, funds) on the right. Only on the 12-column width. */
+/* Dashboard composition (mockup «Капитанский мостик»): treasury beside the sea chart, the sections on the left, the
+   quick entry on the right (the log is gone, #137). Only on the 12-column width. */
 @container dashboard (min-width: 1040px) {
   #{$t} .dash-grid {
     grid-template-areas:
       'hero hero hero hero hero daily daily daily daily daily daily daily'
-      'rec rec rec rec rec rec rec rec quick quick quick quick'
-      'links links links links links links links links links links links links';
+      'links links links links links links links links quick quick quick quick';
   }
 
   #{$t} .dash-grid--no-primary {
     grid-template-areas: none;
-  }
-
-  /* The log is as long as its entries: no empty parchment under the last line. */
-  #{$t} .dash-grid:not(.dash-grid--no-primary) .dash-cell--recent {
-    align-self: start;
   }
 }
 

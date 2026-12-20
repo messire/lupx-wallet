@@ -768,8 +768,7 @@ $root: ":root[data-theme='rpg']";
   #{$root} .dash-grid {
     grid-template-areas:
       'hero hero hero hero hero daily daily daily daily daily daily daily'
-      'quick quick quick quick quick rec rec rec rec rec rec rec'
-      'links links links links links links links links links links links links';
+      'quick quick quick quick quick links links links links links links links';
   }
 
   #{$root} .dash-grid--no-primary {

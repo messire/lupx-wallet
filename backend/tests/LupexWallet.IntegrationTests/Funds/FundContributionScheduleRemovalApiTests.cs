@@ -221,4 +221,54 @@ public sealed class FundContributionScheduleRemovalApiTests(ApiTestFixture fixtu
 
         Amount((await ReadAsync(await Client.GetAsync($"/api/v1/funds/{fund}"), HttpStatusCode.OK)).GetProperty("reserved")).Should().Be(25m);
     }
+
+    private void Today(int year, int month, int day) => Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(year, month, day, 10, 0, 0, TimeSpan.Zero));
+
+    private async Task<decimal?> ActualAsync(Guid plan, string month, Guid fund) =>
+        Amount(Cell(await MatrixAsync(plan), month, fund).GetProperty("actual"));
+
+    private async Task<decimal?> RollingAsync(Guid plan, string month, Guid fund)
+    {
+        var body = await ReadAsync(await Client.GetAsync($"/api/v1/reporting/financial-plans/{plan}/rolling-forecast"), HttpStatusCode.OK);
+        var item = body.GetProperty("months").EnumerateArray().Single(m => m.GetProperty("month").GetString()!.StartsWith(month, StringComparison.Ordinal))
+            .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("sourceId").GetGuid() == fund);
+        return Amount(item.GetProperty("amount"));
+    }
+
+    /// <summary>
+    /// Review of #139: a reserve of an earlier month moved to another account later (released and reserved on the same day) is not a
+    /// contribution of the later month — for a «Накопление на цель» item, a legacy «Fund» link and the rolling forecast alike; a
+    /// correction in the month of the reserve lowers its fact, and the closed month keeps its fact.
+    /// </summary>
+    [Theory]
+    [InlineData("GoalSaving")]
+    [InlineData("Fund")]
+    public async Task A_reserve_of_an_earlier_month_moved_between_accounts_later_is_not_a_contribution_of_the_later_month(string kind)
+    {
+        var setup = await ArrangeAsync();
+        Today(2026, 11, 10);
+        var fund = await FundAsync(setup, "Велосипед", 300m);
+        object entry = kind == "Fund"
+            ? new { Kind = "Fund", SourceId = fund }
+            : new { Kind = "GoalSaving", SourceId = fund, Amount = "100", CurrencyId = setup.Usd };
+        var plan = await PlanAsync(setup, new DateOnly(2026, 11, 1), new DateOnly(2026, 12, 31), entry);
+        (await MoveAsync(fund, "reserve", setup.AccountId, 70m)).EnsureSuccessStatusCode();
+        // A correction in the same month: 70 was a mistake, 40 is right.
+        Today(2026, 11, 12);
+        (await MoveAsync(fund, "release", setup.AccountId, 30m)).EnsureSuccessStatusCode();
+        (await ActualAsync(plan, "2026-11", fund)).Should().Be(40m);
+
+        Today(2026, 12, 20);
+        (await MoveAsync(fund, "release", setup.AccountId, 40m)).EnsureSuccessStatusCode();
+        (await MoveAsync(fund, "reserve", setup.SecondAccountId, 40m)).EnsureSuccessStatusCode();
+
+        (await ActualAsync(plan, "2026-11", fund)).Should().Be(40m, "the closed month keeps its fact");
+        (await ActualAsync(plan, "2026-12", fund)).Should().Be(0m, "a move between accounts is not a new contribution");
+        if (kind == "Fund")
+        {
+            (await RollingAsync(plan, "2026-12", fund)).Should().Be(0m);
+        }
+
+        Amount((await ReadAsync(await Client.GetAsync($"/api/v1/funds/{fund}"), HttpStatusCode.OK)).GetProperty("reserved")).Should().Be(40m);
+    }
 }

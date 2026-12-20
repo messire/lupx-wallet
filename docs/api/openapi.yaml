@@ -1801,7 +1801,8 @@ paths:
         периода плана в его валюте и области с назначениями этого плана. Плановая операция и кредит — плановые суммы
         наступлений месяца в области (по эффективной дате); фонд (устаревшая ссылка Fund) — фактические движения его резерва за
         месяц (#139: сальдо, не ниже 0; будущих взносов по графику нет); BudgetCategory —
-        лимит категории в выбранных бюджетах месяца (не копия); Everyday — сумма назначения. Плановая операция или кредит,
+        сумма лимита категории в самом плане (#143: исключение месяца, затем шаблон; не задана — NoAmount, сумма null);
+        Everyday — сумма назначения. Плановая операция или кредит,
         тип которых входит в лимит того же месяца, — внутри лимита (includedIn): лимит назначен на max(лимит, плановые
         внутри него), позиция в assigned не прибавляется (#98). Направление удалённой плановой операции — Unknown. Недоступный источник — Unavailable с причиной, сумма null (без подстановки). Нет курса — RateMissing,
         итоги месяца null. Income — ожидаемые доходы, assigned — расходы + взносы + лимиты, unallocated = income − assigned
@@ -2412,10 +2413,12 @@ paths:
         Полный список записей шаблона. Действует с editFrom = max(первый месяц плана, текущий месяц) — закрытые месяцы
         (последний день раньше сегодня) сохраняют прежнюю версию шаблона и не переписываются. Неизменённые записи сохраняют
         свою версию, убранная запись исключается с editFrom. Регулярный источник — одна запись, не по записи на месяц.
-        Ссылка (PlannedTransaction, Loan, Fund, BudgetCategory) — только sourceId: суммы берутся из источника, лимит бюджета
-        не копируется. Everyday — собственное назначение: name, amount (валюта плана), operationTypeIds (только типы
-        расходов). В каждом незакрытом месяце назначения Everyday не пересекаются по типам между собой и с категориями
-        связанных лимитов бюджета (400). Новый источник должен существовать и быть доступен; уже входящий в план — может
+        Ссылка (PlannedTransaction, Loan, Fund) — только sourceId: суммы берутся из источника. BudgetCategory — лимит
+        категории (#143, ADR-0030): sourceId категории и собственная сумма плана amount ≥ 0 в валюте плана (0 — явный ноль;
+        без amount — сумма не задана, у месяцев без исключения значения нет); состав расходов определяет категория по
+        веткам дерева типов (#141). Лимит месячного бюджета не читается и не меняется. Everyday — собственное назначение:
+        name, amount (валюта плана), operationTypeIds (только типы расходов). В каждом незакрытом месяце назначения Everyday
+        не пересекаются по типам между собой и с категориями лимитов плана (400). Новый источник должен существовать и быть доступен; уже входящий в план — может
         остаться после удаления/архивации источника (показывается недоступным). Изменение — запись истории TemplateChanged
         (effectiveFrom и изменённые записи до/после); без изменений — no-op. Аудит TemplateChanged.
       requestBody:
@@ -6876,7 +6879,9 @@ components:
       type: object
       description: >
         Запись шаблона или месяца (ADR-0020 §5). Идентичность — kind + sourceId: id плановой операции, кредита, фонда,
-        категории расходов или ключ повседневного назначения. Только у Everyday есть name, amount (валюта плана) и
+        категории расходов или ключ повседневного назначения. У BudgetCategory (#143, ADR-0030) — собственная сумма лимита
+        amount в валюте плана: в шаблоне и в переопределении месяца (приоритет — месяц, затем шаблон; null — не задана,
+        не 0; лимит месячного бюджета не участвует). Только у Everyday есть name, amount (валюта плана) и
         operationTypeIds (явные типы расходов, без наследования дерева). excluded — только в переопределении месяца.
         #126/#127 (ADR-0027): DebtRepayment — общий бюджет погашения беспроцентных долгов (sourceId — собственный стабильный
         ключ статьи; одна на месяц), GoalSaving — взнос на цель (sourceId — id фонда-цели). У обоих amount (≥ 0; 0 — месяц
@@ -6886,10 +6891,10 @@ components:
         kind: { type: string, enum: [PlannedTransaction, Loan, Fund, BudgetCategory, Everyday, DebtRepayment, GoalSaving] }
         sourceId: { type: string, format: uuid }
         name: { type: [string, "null"] }
-        amount: { type: [string, "null"], description: "Decimal-строка; Everyday, DebtRepayment, GoalSaving." }
+        amount: { type: [string, "null"], description: "Decimal-строка; Everyday, DebtRepayment, GoalSaving, BudgetCategory (#143: сумма лимита плана; null — не задана, не 0)." }
         operationTypeIds: { type: array, items: { type: string, format: uuid } }
         excluded: { type: boolean }
-        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: валюта суммы DebtRepayment/GoalSaving; у остальных null." }
+        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: валюта суммы DebtRepayment/GoalSaving. #143: у BudgetCategory — только у суммы месяца, перенесённой миграцией без курса (валюта её бюджета; пересчитывается при чтении); иначе null — валюта плана." }
     SavedFinancialPlanEntryWrite:
       type: object
       required: [kind]
@@ -6902,8 +6907,8 @@ components:
             Обязателен у ссылки и GoalSaving (id фонда-цели); у Everyday и DebtRepayment — ключ существующей статьи
             (сохраняет её идентичность), без него — новая.
         name: { type: [string, "null"], maxLength: 200 }
-        amount: { type: [string, "null"], description: "Everyday: сумма > 0; DebtRepayment/GoalSaving: сумма ≥ 0 (0 — пропуск месяца); decimal-строка (число тоже принимается)." }
-        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: обязательна у DebtRepayment/GoalSaving (активная валюта); у остальных — 400." }
+        amount: { type: [string, "null"], description: "Everyday: сумма > 0; DebtRepayment/GoalSaving: сумма ≥ 0 (0 — пропуск месяца); BudgetCategory (#143): сумма ≥ 0 в валюте плана или null (не задана); decimal-строка (число тоже принимается)." }
+        currencyId: { type: [string, "null"], format: uuid, description: "#126/#127: обязательна у DebtRepayment/GoalSaving (активная валюта). #143: у BudgetCategory принимается только неизменённой — у суммы месяца, перенесённой миграцией в валюте бюджета; новая сумма — в валюте плана (иначе 400). У остальных — 400." }
         operationTypeIds: { type: [array, "null"], maxItems: 100, items: { type: string, format: uuid } }
         excluded: { type: [boolean, "null"], description: "Только в месяце: источник в этом месяце не участвует." }
     SavedFinancialPlanMonth:
@@ -7114,7 +7119,10 @@ components:
         name: { type: string }
         direction: { type: string, enum: [Income, Expense, Reserve, Limit, Unknown] }
         amount: { type: [string, "null"], description: "У лимита (Limit) — max(лимит, плановые суммы позиций внутри него)." }
-        status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, NotForecast] }
+        status:
+          type: string
+          enum: [Ok, Unavailable, RateMissing, OutsideScope, NoAmount, NoBudget, Conflict, NotForecast]
+          description: "NoAmount (#143) — у лимита категории в месяце нет суммы (не 0). NoBudget — только в ревизиях, утверждённых до #143."
         reason: { type: [string, "null"] }
         includedIn:
           description: >
@@ -7166,11 +7174,12 @@ components:
         reasons: { type: array, items: { type: string } }
     SavedFinancialPlanMatrixReason:
       type: [string, "null"]
-      enum: [FutureMonth, NoPlannedAmount, IntentUnknown, RateMissing, SourceUnavailable, NoBudget, Conflict, Partial, Period, NoClosedMonths, null]
+      enum: [FutureMonth, NoPlannedAmount, IntentUnknown, RateMissing, SourceUnavailable, Conflict, Partial, Period, NoClosedMonths, null]
       description: >
         Причина null-поля (ADR-0025 §1): FutureMonth — факт/остаток/отклонение будущего месяца неприменимы по времени;
-        NoPlannedAmount — у статьи нет номинала (#139: устаревшая ссылка «Фонд» без плановой суммы); IntentUnknown — намерение закрытого
-        месяца не зафиксировано и не восстановимо; RateMissing; SourceUnavailable; NoBudget; Conflict; Partial — часть
+        NoPlannedAmount — у статьи нет номинала (#139: устаревшая ссылка «Фонд» без плановой суммы; #143: лимит категории, у которого
+        в месяце нет суммы — ни исключения, ни шаблона; это не 0); IntentUnknown — намерение закрытого
+        месяца не зафиксировано и не восстановимо; RateMissing; SourceUnavailable; Conflict; Partial — часть
         составляющих неизвестна (в том числе «взнос до начала фиксации», «направление неизвестно», недоступный источник с фактом
         в сумме); Period — remaining/deviation итогов периода неприменимы; NoClosedMonths — в периоде нет закрытых месяцев
         (только closedMonths). null — значение известно.
@@ -7191,7 +7200,7 @@ components:
         (текущий месяц — на asOf); remaining = planned − actual; deviation = actual − planned; forecast — факт + только ещё
         ожидаемое (закрытый месяц — факт); forecastDeviation = forecast − planned. Неизвестное — null с причиной, не 0.
         Суммы групп, месяцев и итогов (ревью S3/S4, ADR-0025 §1): actual/forecast — всех строк; planned, remaining, deviation,
-        forecastDeviation — только сопоставимых строк (не «без плана»: NoPlannedAmount/NoBudget/Conflict, недоступный источник
+        forecastDeviation — только сопоставимых строк (не «без плана»: NoPlannedAmount/Conflict, недоступный источник
         без факта и прогноза); факт и прогноз строк без плана — withoutPlan, поэтому deviation = (actual − withoutPlan.actual) −
         planned, forecastDeviation = (forecast − withoutPlan.forecast) − planned. Нет ни одной сопоставимой строки — planned-
         метрики null с причиной (например NoPlannedAmount), не 0. Недоступный источник с фактом или прогнозом — planned-метрики
@@ -7326,7 +7335,7 @@ components:
         group: { type: string, enum: [Income, Payments, Everyday, Goals, Unknown] }
         amounts: { $ref: "#/components/schemas/SavedFinancialPlanMatrixAmounts" }
         effectiveAssigned: { type: [string, "null"] }
-        status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, Excluded] }
+        status: { type: string, enum: [Ok, Unavailable, RateMissing, OutsideScope, Conflict, Excluded] }
         reason: { type: [string, "null"] }
         details: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixDetail" } }
         includedIn:
@@ -7334,7 +7343,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SavedFinancialPlanItemRef"
             - type: "null"
-        hasOverride: { type: boolean, description: "Запись месяца из переопределения (#116)." }
+        hasOverride: { type: boolean, description: "Запись месяца из переопределения (#116). #143: у лимита категории — сумма месяца своя (исключение), а не унаследована от шаблона." }
         excluded: { type: boolean, description: "Статья исключена в месяце: planned 0, status Excluded, её факт — во «Вне плана»." }
         closed: { type: boolean }
         fundBudget:
@@ -7446,14 +7455,15 @@ components:
     SavedFinancialPlanMatrixEditAction:
       type: object
       description: >-
-        Поддерживаемая правка суммы (#116). Edit* связанного источника (плановая операция, лимит бюджета) выдаётся, только
+        Поддерживаемая правка суммы (#116). Edit* связанного источника (плановая операция) выдаётся, только
         если сумма источника в валюте плана; источник в другой валюте — OpenSource с причиной «Сумма источника в другой
-        валюте — изменить в источнике» и sourceCurrencyId (ревью S5, C3, 2026-12-16).
+        валюте — изменить в источнике» и sourceCurrencyId (ревью S5, C3, 2026-12-16). EditLimitAmount (#143) — сумма лимита
+        категории в самом плане: шаблон или месяц, в валюте плана; бюджет месяца не меняется.
       required: [action, reason, sourceCurrencyId]
       properties:
         action:
           type: string
-          enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditBudgetLimit, CreateBudgetLimit, EditItemAmount, OpenSource, None]
+          enum: [EditEverydayAmount, EditOccurrenceAmount, EditAmountFrom, EditLimitAmount, EditItemAmount, OpenSource, None]
           description: "EditItemAmount (#126/#127) — сумма DebtRepayment/GoalSaving: в шаблоне (с editFrom) или в месяце (переопределение; 0 — пропуск)."
         reason: { type: [string, "null"] }
         sourceCurrencyId:
@@ -7477,7 +7487,7 @@ components:
           type: object
           required: [state, amount]
           properties:
-            state: { type: string, enum: [Amount, BySchedule, NoAmount, Unknown], description: "NoAmount (#139) — устаревшая ссылка «Фонд»: у фонда нет своей плановой суммы." }
+            state: { type: string, enum: [Amount, BySchedule, NoAmount, Unknown], description: "NoAmount — #139: устаревшая ссылка «Фонд» (у фонда нет своей плановой суммы); #143: лимит категории, сумма шаблона которого ещё не задана (задаётся один раз в столбце «Шаблон»). У лимита категории Amount — сумма шаблона плана, а не вывод из месяцев." }
             amount: { type: [string, "null"] }
         editAction:
           type: object

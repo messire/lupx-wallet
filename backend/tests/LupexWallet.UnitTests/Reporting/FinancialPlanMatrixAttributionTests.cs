@@ -89,7 +89,7 @@ public sealed class FinancialPlanMatrixAttributionTests
             }
 
             entries.Add(s.BudgetLink
-                ? new FinancialPlanEntryView(FinancialPlanEntryKind.BudgetCategory, FoodCategory.Value, "Продукты", null, [])
+                ? new FinancialPlanEntryView(FinancialPlanEntryKind.BudgetCategory, FoodCategory.Value, "Продукты", s.Cap, [])
                 : new FinancialPlanEntryView(
                     FinancialPlanEntryKind.Everyday, FoodKey, "Еда", month == D(1, 1) && s.JanuaryCap is { } cap ? cap : s.Cap, [Food.Value]));
             if (s.LoanInPlan)
@@ -179,12 +179,8 @@ public sealed class FinancialPlanMatrixAttributionTests
             });
         }
 
-        var budgets = s.BudgetLink
-            ? Months.Select(m => new PlanBudgetInput(
-                BudgetId.New(), m, Usd,
-                [new PlanBudgetCategoryInput(FoodCategory, "Продукты", s.Cap, ledger.Where(o => o.OperationTypeId == Food && o.OperationDate >= m && o.OperationDate < m.AddMonths(1)).Sum(o => o.Amount), [Food])],
-                0m, 0)).ToList()
-            : null;
+        // #143: a category limit takes nothing from a monthly budget — the scenario has none.
+        List<PlanBudgetInput>? budgets = null;
 
         var funds = s.Fund
             ? new List<PlanFundInput> { new(Goal, "Цель", Usd, 100000m, 100000m, null, DateTimeOffset.UnixEpoch) }
@@ -199,7 +195,12 @@ public sealed class FinancialPlanMatrixAttributionTests
             [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1))], closings,
             occurrences, loans, ledger, [], Budgets: budgets, Funds: funds)
         {
-            AssignmentPlans = [GetFinancialPlanQueryHandler.ToAssignmentPlan(plan)],
+            AssignmentPlans =
+            [
+                GetFinancialPlanQueryHandler.WithCategoryCoverage(
+                    GetFinancialPlanQueryHandler.ToAssignmentPlan(plan),
+                    [new LupexWallet.Budgeting.Application.ExpenseCategoryMembership(FoodCategory, "Продукты", true, [Food])]),
+            ],
         };
         var rates = new PlanRateTable.Builder(Usd, asOf).WithCode(Eur, "EUR").WithLatest(Eur, 1.1m, asOf).Build();
         return FinancialPlanCalculator.Calculate(input, rates);
@@ -340,7 +341,7 @@ public sealed class FinancialPlanMatrixAttributionTests
     }
 
     [Fact]
-    public void Budget_category_link_is_a_cap_for_the_scheduled_expense_of_its_types()
+    public void Category_limit_is_a_cap_for_the_scheduled_expense_of_its_types_without_any_budget()
     {
         var scenario = new Scenario { BudgetLink = true, DecemberGrocery = Execution.Full };
         var matrix = Matrix(scenario);

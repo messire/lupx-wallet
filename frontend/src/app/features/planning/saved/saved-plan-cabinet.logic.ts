@@ -217,7 +217,6 @@ export const MATRIX_REASON_LABELS: Record<SavedPlanMatrixReason, string> = {
   IntentUnknown: 'план не зафиксирован',
   RateMissing: 'нет курса',
   SourceUnavailable: 'источник недоступен',
-  NoBudget: 'нет лимита в бюджете месяца',
   Conflict: 'пересечение бюджетов',
   Partial: 'неполные данные',
   Period: 'неприменимо за период',

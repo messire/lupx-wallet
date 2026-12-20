@@ -76,21 +76,3 @@
   font: inherit;
   cursor: pointer;
 }
-
-.item__budget {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--lw-text-muted);
-  font-size: var(--lw-type-small);
-
-  select {
-    min-height: var(--lw-control-height);
-    padding: 0 var(--lw-space-2);
-    border: 1px solid var(--lw-control-border);
-    border-radius: var(--lw-radius-control);
-    background: var(--lw-surface);
-    color: var(--lw-text);
-    font: inherit;
-  }
-}

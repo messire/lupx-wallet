@@ -369,7 +369,7 @@ public sealed record FinancialPlanInput(
 /// <summary>#126, #139: a dated reserve movement of a fund (signed), account currency; IsDebt — the fund was a Debt at the time of the line (critic C2).</summary>
 public sealed record PlanFundContributionInput(FundId FundId, CurrencyId CurrencyId, DateOnly Date, decimal Amount, bool IsDebt);
 
-/// <summary>Kind of a plan assignment in the projection (R4): an own everyday limit or the link to a budget category limit.</summary>
+/// <summary>Kind of a plan assignment in the projection (R4): an own everyday limit or the plan's limit of an expense category (#143).</summary>
 public enum PlanAssignmentKind
 {
     Everyday,
@@ -377,11 +377,19 @@ public enum PlanAssignmentKind
 }
 
 /// <summary>
-/// An assignment of a month (R4): an everyday limit with its own amount (plan currency) and explicit expense types, or a link to
-/// the limit of an expense category of the month's chosen budgets (the limit stays in Budgeting, never copied).
+/// An assignment of a month (R4): an everyday limit with its own amount (plan currency) and explicit expense types, or a limit of
+/// the plan for an expense category (#143, ADR-0030): the amount of the plan in this month (null — not set) and the types the
+/// category covers by the branches of the type tree (#141), whatever the monthly budgets hold.
 /// </summary>
 public sealed record PlanAssignmentInput(
-    PlanAssignmentKind Kind, Guid SourceId, string Name, decimal? Amount, IReadOnlyList<OperationTypeId> OperationTypeIds);
+    PlanAssignmentKind Kind, Guid SourceId, string Name, decimal? Amount, IReadOnlyList<OperationTypeId> OperationTypeIds)
+{
+    /// <summary>#143: the currency of an amount carried over by the migration without a rate; null — the plan currency.</summary>
+    public CurrencyId? CurrencyId { get; init; }
+
+    /// <summary>R1b (ADR-0020 §2), #143: the category is necessary — the residual of its limit is in the mandatory trajectory.</summary>
+    public bool IsNecessary { get; init; }
+}
 
 /// <param name="Month">First day of the month.</param>
 public sealed record PlanAssignmentMonthInput(DateOnly Month, IReadOnlyList<PlanAssignmentInput> Items);

@@ -85,6 +85,21 @@ builder.Services
             ClockSkew = TimeSpan.FromMinutes(1),
         };
     });
+// The token's `exp` comes from the application clock (TokenService, ADR-0017 §2), so its lifetime is checked against that
+// clock too. In Production both clocks are the system one — nothing changes. On the e2e stand the clock can be moved
+// (ADR-0020 §1): a token issued under a clock moved back would be expired by the system time, and a token issued before
+// the clock was moved forward — by the application time; a token is accepted while it is alive by either clock.
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<TimeProvider>((options, timeProvider) =>
+        options.TokenValidationParameters.LifetimeValidator = (notBefore, expires, _, parameters) =>
+        {
+            var systemNow = DateTime.UtcNow;
+            var applicationNow = timeProvider.GetUtcNow().UtcDateTime;
+            var earliest = systemNow < applicationNow ? systemNow : applicationNow;
+            var latest = systemNow < applicationNow ? applicationNow : systemNow;
+            return (notBefore is null || notBefore.Value <= latest + parameters.ClockSkew)
+                && expires is not null && expires.Value >= earliest - parameters.ClockSkew;
+        });
 builder.Services.AddAuthorization();
 
 // ---- MediatR + сквозные behaviors (high-level-architecture.md, §4) ----

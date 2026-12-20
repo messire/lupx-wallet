@@ -1,8 +1,13 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { SegmentedChoiceComponent } from '@shared/ui/segmented-choice/segmented-choice.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
-import { DashboardPositionIntent, DashboardPositionViewModel } from '../../../features/dashboard/view-models/dashboard-position.view-model';
+import {
+  DashboardPositionCurrencyCode,
+  DashboardPositionIntent,
+  DashboardPositionViewModel,
+} from '../../../features/dashboard/view-models/dashboard-position.view-model';
 import { CsIconComponent } from '../ui/cs-icon.component';
 
 /**
@@ -13,7 +18,7 @@ import { CsIconComponent } from '../ui/cs-icon.component';
 @Component({
   selector: 'cs-dashboard-position',
   standalone: true,
-  imports: [RouterLink, ErrorStateComponent, LoadingStateComponent, CsIconComponent],
+  imports: [RouterLink, SegmentedChoiceComponent, ErrorStateComponent, LoadingStateComponent, CsIconComponent],
   templateUrl: './cs-dashboard-position.component.html',
   styleUrl: './cs-dashboard-position.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -21,6 +26,11 @@ import { CsIconComponent } from '../ui/cs-icon.component';
 export class CsDashboardPositionComponent {
   readonly vm = input.required<DashboardPositionViewModel>();
   readonly action = output<DashboardPositionIntent>();
+
+  /** #138: the USD | EUR | RSD switch of the card. */
+  selectCurrency(code: DashboardPositionCurrencyCode): void {
+    this.action.emit({ type: 'select-currency', code });
+  }
 
   retry(): void {
     this.action.emit({ type: 'retry' });

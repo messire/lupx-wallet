@@ -55,6 +55,13 @@ export class DashboardQuery<T> {
     });
   }
 
+  /** Cancels the request in flight and forgets the answer (a new parameter: the old numbers must not be shown). */
+  reset(): void {
+    this.subscription?.unsubscribe();
+    this.subscription = null;
+    this.state.set(initialBlockState<T>());
+  }
+
   destroy(): void {
     this.subscription?.unsubscribe();
     this.subscription = null;

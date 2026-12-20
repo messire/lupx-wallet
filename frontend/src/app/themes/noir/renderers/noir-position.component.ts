@@ -1,6 +1,11 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { DashboardPositionIntent, DashboardPositionViewModel } from '../../../features/dashboard/view-models/dashboard-position.view-model';
+import { SegmentedChoiceComponent } from '@shared/ui/segmented-choice/segmented-choice.component';
+import {
+  DashboardPositionCurrencyCode,
+  DashboardPositionIntent,
+  DashboardPositionViewModel,
+} from '../../../features/dashboard/view-models/dashboard-position.view-model';
 import { NoirAmountComponent } from '../ui/noir-amount.component';
 
 /**
@@ -12,7 +17,7 @@ import { NoirAmountComponent } from '../ui/noir-amount.component';
 @Component({
   selector: 'nr-dashboard-position',
   standalone: true,
-  imports: [RouterLink, NoirAmountComponent],
+  imports: [RouterLink, SegmentedChoiceComponent, NoirAmountComponent],
   templateUrl: './noir-position.component.html',
   styleUrl: './noir-dashboard.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -20,6 +25,11 @@ import { NoirAmountComponent } from '../ui/noir-amount.component';
 export class NoirPositionComponent {
   readonly vm = input.required<DashboardPositionViewModel>();
   readonly action = output<DashboardPositionIntent>();
+
+  /** #138: the USD | EUR | RSD switch of the card. */
+  selectCurrency(code: DashboardPositionCurrencyCode): void {
+    this.action.emit({ type: 'select-currency', code });
+  }
 
   retry(): void {
     this.action.emit({ type: 'retry' });

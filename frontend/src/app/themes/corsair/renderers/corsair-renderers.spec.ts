@@ -148,6 +148,7 @@ describe('CorsairPositionComponent (dashboard.position)', () => {
       ratesAsOf: '30 ноября',
       rateSource: 'Frankfurter',
     },
+    currency: null,
     links: { wallets: '/wallets', details: '/dashboard/liquidity' },
   };
 

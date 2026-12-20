@@ -373,6 +373,10 @@
 - **P2.6 (сверка контракта).** Каждый ответ `GET /reporting/financial-plan` в интеграционных тестах сверяется со схемами `FinancialPlan*` `openapi.yaml` в обе стороны (набор полей, типы, nullable, enum), отдельный тест требует, чтобы каждое поле схем встретилось непустым; недостижимы при текущей модели только `reserveRelease.releases[]` (§7). Найдено и исправлено: `actual.items[].fundId` был всегда `null` (порт не давал связь траты с фондом — добавлен `IFundReservesSource.ListSpendingLinksAsync`); исключение `FundAllocation` (аллокация без курса к валюте фонда) не помечало `ReservedBalance` как `Partial` в будущем периоде — правило «метрика, названная в `exclusions[]`, не бывает `Complete`» проверяется тестами. `coverage[]` у итогов периода и каждого месяца — по всем девяти метрикам.
 - **Отражение.** `reserves.plannedReserves[]` (план, фонд, счёт, дата, сумма, покрыто, дефицит, статус `Covered`/`PartiallyCovered`/`NotCovered`/`TargetReached`/`AccountUnavailable`), итоги `forecast.plannedReserve`/`plannedReserveShortfall`, `forecast.days[].plannedReserve`, `reservedEnd`, `freeEnd`, `minFree`, `firstNegativeFreeDate`.
 
+## Дополнение #142 (ADR-0031)
+
+Причины покрытия стали структурированными (`coverage.details[]`: `code`, `kind`, `scope`, `exclusionIds`), исключение несёт `id` и пару без курса (`rate`), неизвестный резерв на начало текущего периода — `balances.reservedStartReason`, а не причина `ReservedBalance`/`FreeBalance`; взнос статьи плана без счёта и дня `Partial` не даёт. Правило UX-02 «причины в интерфейсе не показываются» отменено: «Обзор» показывает реальные проблемы с объектом, суммой, парой курса и действиями, штатные ограничения — подписью у значения. Подробно — [ADR-0031](./0031-plan-coverage-reasons-and-manual-rates.md).
+
 ## Состояние реализации
 
 Реализовано полностью (P0–P3 issue #58; коммиты и тесты — [PROGRESS.md](../../PROGRESS.md), «Issue #58»):

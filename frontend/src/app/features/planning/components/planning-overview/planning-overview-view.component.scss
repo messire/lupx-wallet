@@ -118,18 +118,6 @@
   font-weight: 500;
 }
 
-.overview-card__badge {
-  padding: 0 var(--lw-space-2);
-  border: 1px solid var(--lw-warning);
-  border-radius: var(--lw-radius-sm);
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-badge);
-}
-
-.overview-card__badge--off {
-  border-color: var(--lw-text-muted);
-}
-
 .overview-card__values {
   display: grid;
   gap: var(--lw-space-1);
@@ -177,18 +165,6 @@
   }
 }
 
-.warnings__title {
-  margin: 0;
-  font-weight: 600;
-}
-
-.warnings__list {
-  margin: var(--lw-space-1) 0 0;
-  padding-left: var(--lw-space-5);
-  overflow-wrap: anywhere;
-}
-
-.warnings__details summary,
 .overview-days summary {
   min-height: var(--lw-control-height);
   display: flex;

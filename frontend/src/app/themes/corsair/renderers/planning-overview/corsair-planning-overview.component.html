@@ -98,58 +98,17 @@
       </p>
     }
 
-    @if (hasWarnings()) {
-      <div class="warnbox" role="note">
-        <crs-icon name="warn" [size]="16" />
-        <div class="warn__body">
-          <p class="warn__title">Неполно</p>
-          <ul>
-            @for (entry of vm().warnings.coverage; track entry.metric) {
-              <li>
-                {{ entry.text }}
-              </li>
-            }
-          </ul>
-          @if (vm().warnings.exclusions.length > 0) {
-            <details class="warn__more">
-              <summary>Не учтено: {{ vm().warnings.exclusions.length }}</summary>
-              <ul>
-                @for (item of vm().warnings.exclusions; track item.key) {
-                  <li>
-                    @if (item.link; as link) {
-                      <a class="cs-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
-                    } @else {
-                      {{ item.label }}
-                    }
-                    <small class="warn__reason num">{{ item.text }}</small>
-                  </li>
-                }
-              </ul>
-            </details>
-          }
-          @if (vm().warnings.undatedLoans.length > 0) {
-            <ul>
-              @for (item of vm().warnings.undatedLoans; track item.key) {
-                <li>
-                  <a class="cs-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
-                  <small class="warn__reason num">{{ item.text }}</small>
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      </div>
-    }
+    <app-issue-list [issues]="vm().issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
     <section class="tallies" aria-label="Итоги периода">
       @for (card of vm().cards; track card.id) {
         <article class="cs-paper tally" [attr.data-card]="card.id" [attr.aria-labelledby]="'crs-overview-' + card.id">
           <header class="tally__head">
             <h2 class="tally__title" [id]="'crs-overview-' + card.id">{{ card.title }}</h2>
-            @if (card.coverageText) {
-              <span class="cs-badge" [class.cs-badge--warn]="card.coverage === 'Partial'" [class.cs-badge--danger]="card.coverage === 'Unavailable'">{{ card.coverageText }}</span>
-            }
           </header>
+          @for (note of card.notes; track note.key) {
+            <p class="lw-value-note" [class.lw-value-note--warning]="note.tone === 'warning'" data-card-note>{{ note.text }}</p>
+          }
           <dl class="tally__values">
             @for (value of card.values; track value.key) {
               <div [attr.data-line]="value.key">

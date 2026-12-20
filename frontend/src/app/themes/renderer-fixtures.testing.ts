@@ -449,8 +449,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     {
       id: 'planned',
       title: 'Запланировано',
-      coverage: 'Partial',
-      coverageText: 'неполно',
+      notes: [{ key: 'note-0', text: 'не учтено 0.01 BTC — нет курса BTC → USD', tone: 'warning' }],
       values: [overviewLine('active-income', 'Доходы', '2 500.00 USD'), overviewLine('active-expense', 'Расходы', '1 815.00 USD')],
       details: [overviewLine('cancelled-expense', 'Отменено расходов', '100.00 USD')],
       link: { label: 'Финансовый план', target: { path: '/planning/plan', query: sharedQuery } },
@@ -458,8 +457,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     {
       id: 'end',
       title: 'На конец периода · 31.12.2026',
-      coverage: 'Unavailable',
-      coverageText: 'недоступно',
+      notes: [{ key: 'note-0', text: 'Деньги: история резервов не хранится', tone: 'info' }],
       values: [overviewLine('cash-end', 'Деньги', 'недоступно'), overviewLine('free-end', 'Свободно', '−300.00 USD', true)],
       details: [overviewLine('release-l-1-1', 'Возможно высвобождение · 20.12.2026', 'до 150.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-1' } })],
       link: null,
@@ -467,8 +465,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     {
       id: 'gap',
       title: 'Минимум и кассовый разрыв',
-      coverage: 'Complete',
-      coverageText: null,
+      notes: [],
       values: [overviewLine('min-cash', 'Минимум денег · 09.12.2026', '−300.00 USD', true), overviewLine('first-negative-cash', 'Кассовый разрыв', 'с 05.12.2026', true, { path: '/planning/calendar', query: sharedQuery })],
       details: [],
       link: null,
@@ -496,19 +493,37 @@ export const overviewFixture: PlanningOverviewViewModel = {
     { date: '2026-12-09', dateText: '09.12.2026', inflowText: '0.00 USD', outflowText: '1 500.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '−300.00 USD', freeText: '−600.00 USD', negative: true },
     { date: '2026-12-20', dateText: '20.12.2026', inflowText: '2 000.00 USD', outflowText: '0.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '1 700.00 USD', freeText: '1 400.00 USD', negative: false },
   ],
-  warnings: {
-    coverage: [{ metric: 'Schedule', text: 'Расписание: неполно' }],
-    exclusions: [overviewLine('exclusion-0', 'Плановая операция · 12.12.2026', '0.01 BTC · нет курса', false, { path: '/planning/plans', query: { planId: 'p-9' } })],
-    undatedLoans: [overviewLine('undated-l-2', 'Долг другу · без даты', 'осталось 500.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-2' } })],
-  },
+  issues: [
+    {
+      key: 'rate:c-btc:c-usd:latest',
+      text: 'Нет курса BTC → USD',
+      effects: ['Расписание'],
+      items: [{ key: 'exclusion-0', label: 'Плановая операция · 12.12.2026', text: '0.01 BTC', link: { path: '/planning/plans', query: { planId: 'p-9' } } }],
+      actions: [
+        { id: 'refresh-rates', label: 'Обновить курсы', link: null },
+        { id: 'enter-rate', label: 'Указать вручную', link: null },
+      ],
+      status: null,
+      busy: false,
+      rate: { fromCurrencyId: 'c-btc', toCurrencyId: 'c-usd', fromCode: 'BTC', toCode: 'USD', date: null },
+    },
+    {
+      key: 'reason:LoanUnscheduled',
+      text: 'Часть кредита без графика — не в прогнозе',
+      effects: ['Прогноз'],
+      items: [{ key: 'undated-l-2', label: 'Долг другу · без даты', text: 'осталось 500.00 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
+      actions: [{ id: 'open:/obligations/loans', label: 'Кредиты', link: { path: '/obligations/loans', query: {} } }],
+      status: null,
+      busy: false,
+      rate: null,
+    },
+  ],
   links: {
     matrix: { path: '/planning/plan', query: sharedQuery },
     calendar: { path: '/planning/calendar', query: sharedQuery },
     wallets: { path: '/wallets', query: {} },
   },
 };
-
-const noWarnings = { coverage: [], exclusions: [], undatedLoans: [] };
 
 const cell = (text: string, tone: PlanningMatrixCellViewModel['tone'] = 'default', note: string | null = null): PlanningMatrixCellViewModel => ({ text, tone, note });
 
@@ -646,11 +661,11 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'list', vm: calendarList, intents: ['occurrence-actions'] },
   ],
   'planning.overview': [
-    { state: 'ready', vm: overviewFixture, intents: ['shift-month', 'period', 'scope'] },
+    { state: 'ready', vm: overviewFixture, intents: ['shift-month', 'period', 'scope', 'issue'] },
     { state: 'stale', vm: { ...overviewFixture, stale: true }, intents: ['shift-month', 'period'] },
-    { state: 'empty', vm: { ...overviewFixture, empty: true, cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['shift-month'] },
-    { state: 'loading', vm: { ...overviewFixture, status: 'loading', cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['shift-month'] },
-    { state: 'error', vm: { ...overviewFixture, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['retry'] },
+    { state: 'empty', vm: { ...overviewFixture, empty: true, cards: [], chart: null, days: [], issues: [] }, intents: ['shift-month'] },
+    { state: 'loading', vm: { ...overviewFixture, status: 'loading', cards: [], chart: null, days: [], issues: [] }, intents: ['shift-month'] },
+    { state: 'error', vm: { ...overviewFixture, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [], issues: [] }, intents: ['retry'] },
   ],
   'planning.matrix': [
     { state: 'ready', vm: matrixFixture, intents: ['set-mode', 'toggle-row'] },

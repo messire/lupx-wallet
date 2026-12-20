@@ -53,10 +53,31 @@ export interface FinancialPlanDatedAmount {
   date: string | null;
 }
 
+/** #142 (ADR-0031): Problem — a fixable gap; RateMissing — amounts without a rate (`exclusionIds`); Derived — a consequence of the reasons beside it; Limitation — a regular limit of the model, never a warning. */
+export type FinancialPlanReasonKind = 'Problem' | 'RateMissing' | 'Derived' | 'Limitation';
+/** `Metric` — the value at the end of the period; `Start` — only the value at the start. */
+export type FinancialPlanReasonScope = 'Metric' | 'Start';
+
+/** A structured reason of incomplete coverage (#142): shown by `kind`/`code`, the text is never parsed. */
+export interface FinancialPlanCoverageReason {
+  /** Stable code (RateMissing, LoanUnscheduled, ReserveHistoryNotStored, …); the list may grow. */
+  code: string;
+  kind: FinancialPlanReasonKind;
+  scope: FinancialPlanReasonScope;
+  text: string;
+  /** `exclusions[].id` behind a RateMissing/Derived reason. */
+  exclusionIds: number[];
+  rateCurrencyId: string | null;
+  planId: string | null;
+  entryId: string | null;
+}
+
 export interface FinancialPlanMetricCoverage {
   metric: FinancialPlanMetric;
   status: FinancialPlanCoverageStatus;
   reasons: string[];
+  /** #142. Always sent by the server; optional only for fixtures older than the field. */
+  details?: FinancialPlanCoverageReason[];
 }
 
 /** Schedule by effective / due date: assigned + overpaid = executed + remaining + cancelled. */
@@ -108,6 +129,8 @@ export interface FinancialPlanBalances {
   reservedStart: Money | null;
   reservedEnd: Money | null;
   freeStart: Money | null;
+  /** #142: why `reservedStart`/`freeStart` are null in the current period (kind Limitation) — not a coverage reason. */
+  reservedStartReason?: FinancialPlanCoverageReason | null;
   freeEnd: Money | null;
   otherCashChanges: Money | null;
   minCash: FinancialPlanDatedAmount;
@@ -433,8 +456,20 @@ export type FinancialPlanExclusionSourceType =
   | 'BudgetEstimate'
   | 'FundReservePlan';
 
+/** The pair without a rate (#142): `Latest` — the last known rate, `date` null (no date is invented); `Historical` — the rate on `date`. */
+export interface FinancialPlanMissingRate {
+  fromCurrencyId: string;
+  toCurrencyId: string;
+  basis: 'Latest' | 'Historical';
+  date: string | null;
+}
+
 /** An item left out of the totals (no rate etc.) with its source amount — the missing sum is not zero. */
 export interface FinancialPlanExclusion {
+  /** #142: number of the exclusion in the answer (from 1), referenced by `coverage.details[].exclusionIds`. Optional only for old fixtures. */
+  id?: number;
+  reasonCode?: 'RateMissing';
+  rate?: FinancialPlanMissingRate;
   sourceType: FinancialPlanExclusionSourceType;
   budgetId?: string | null;
   expenseCategoryId?: string | null;

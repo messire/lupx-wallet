@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
@@ -15,14 +16,14 @@ import {
 import { PlanTrajectoryChartComponent } from './plan-trajectory-chart.component';
 
 /**
- * Default renderer of slot `planning.overview` (Indigo Glass): the period panel, the cards, warnings, the trajectory
+ * Default renderer of slot `planning.overview` (Indigo Glass): the period panel, the cards, the issues of the calculation (#142), the trajectory
  * chart with its day table and drill-down links. Presentation only (vm in, intents out); the only local state is the
  * open wallet picker of the «Выбранные» scope.
  */
 @Component({
   selector: 'app-planning-overview-view',
   standalone: true,
-  imports: [RouterLink, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent, PlanTrajectoryChartComponent],
+  imports: [RouterLink, IssueListComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent, PlanTrajectoryChartComponent],
   templateUrl: './planning-overview-view.component.html',
   styleUrl: './planning-overview-view.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,10 +35,6 @@ export class PlanningOverviewViewComponent {
   /** Wallets being picked for scope «Выбранные» (null — the picker is closed). */
   readonly picking = signal<string[] | null>(null);
 
-  readonly hasWarnings = computed(() => {
-    const warnings = this.vm().warnings;
-    return warnings.coverage.length > 0 || warnings.exclusions.length > 0 || warnings.undatedLoans.length > 0;
-  });
 
   emit(intent: PlanningOverviewIntent): void {
     this.action.emit(intent);

@@ -48,6 +48,11 @@ import {
   sign,
 } from '../../saved/saved-plan-cabinet.logic';
 import { SavedPlanLookups } from '../../saved/saved-plan-lookups.service';
+import { buildSavedPlanIssueView } from '../../saved/saved-plan-issues';
+import { PlanRateActions } from '../../state/plan-rate-actions.service';
+import { PlanIssueNames } from '../../view-models/plan-issues.view-model';
+import { ManualRateDialogComponent } from '../../components/manual-rate-dialog/manual-rate-dialog.component';
+import { IssueListActionEvent } from '@shared/ui/issue-list/issue-list.component';
 import { NoOccurrenceError, SavedPlanSourceCommands } from '../../saved/saved-plan-source-commands.service';
 import {
   SAVED_PLAN_SCOPE_LABELS,
@@ -124,8 +129,9 @@ type MatrixResult = { key: MatrixKey; matrix: SavedPlanMatrix } | { key: MatrixK
     SavedPlanEntryDialogComponent,
     SavedPlanHistoryComponent,
     SavedPlanItemDialogComponent,
+    ManualRateDialogComponent,
   ],
-  providers: [SavedPlanLookups, SavedPlanSourceCommands],
+  providers: [SavedPlanLookups, SavedPlanSourceCommands, PlanRateActions],
   templateUrl: './saved-plan-detail-page.component.html',
   styleUrl: './saved-plan-detail-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -156,6 +162,33 @@ export class SavedPlanDetailPageComponent implements OnInit {
   readonly planLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   readonly matrix = signal<SavedPlanMatrix | null>(null);
+  /** #142: a recalculation asked by a command of an issue is in flight (the shown matrix is the previous answer). */
+  private readonly issueRecalculating = signal(false);
+  readonly rateActions = inject(PlanRateActions);
+  /** #142 (ADR-0031): the real gaps of the projection with their actions and the notes of the free balance forecast. */
+  readonly issueView = computed(() => {
+    const matrix = this.matrix();
+    if (!matrix) {
+      return { issues: [], freeNotes: new Map() };
+    }
+    const sources = this.sources();
+    const wallets = this.planWallets();
+    const nameIn = (list: readonly { id: string; name: string }[], id: string): string | null => list.find((item) => item.id === id)?.name ?? null;
+    const names: PlanIssueNames = {
+      currencyCode: (id) => this.lookups.currencyCode(id),
+      wallet: (id) => nameIn(wallets, id),
+      plannedTransaction: (id) => nameIn(sources.PlannedTransaction, id),
+      loan: (id) => nameIn(sources.Loan, id),
+      fund: (id) => nameIn(sources.Fund, id),
+      category: (id) => nameIn(sources.BudgetCategory, id),
+    };
+    return buildSavedPlanIssueView(matrix, names, this.rateActions.state(this.issueRecalculating()));
+  });
+  /** The recalculation after a command of an issue: the matrix of the same plan and version is read again. */
+  readonly recalculateIssues = (): void => {
+    this.issueRecalculating.set(true);
+    this.loadMatrix();
+  };
   readonly matrixError = signal<string | null>(null);
   readonly revision = signal<SavedPlanRevision | null>(null);
   readonly revisionError = signal<string | null>(null);
@@ -1049,7 +1082,16 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.matrixRequests.next({ id: plan.id, version: plan.version });
   }
 
+  onIssueAction(event: IssueListActionEvent): void {
+    this.rateActions.handle(
+      this.issueView().issues.find((issue) => issue.key === event.issueKey),
+      event.actionId,
+      this.recalculateIssues,
+    );
+  }
+
   private applyMatrix(result: MatrixResult): void {
+    this.issueRecalculating.set(false);
     const plan = this.plan();
     const { key } = result;
     if (!plan || key.id !== this.id() || key.id !== plan.id || key.version !== plan.version) {

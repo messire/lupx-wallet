@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -25,7 +26,7 @@ type ScopeKind = PlanningOverviewViewModel['panel']['scopes'][number]['value'];
 @Component({
   selector: 'crs-planning-overview',
   standalone: true,
-  imports: [RouterLink, ErrorStateComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent, CsIconComponent, CsSeaChartComponent],
+  imports: [RouterLink, IssueListComponent, ErrorStateComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent, CsIconComponent, CsSeaChartComponent],
   templateUrl: './corsair-planning-overview.component.html',
   styleUrl: './corsair-planning-overview.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,10 +38,6 @@ export class CorsairPlanningOverviewComponent {
   /** Wallets being picked for scope «Выбранные» (null — the picker is closed). */
   readonly picking = signal<string[] | null>(null);
 
-  readonly hasWarnings = computed(() => {
-    const warnings = this.vm().warnings;
-    return warnings.coverage.length > 0 || warnings.exclusions.length > 0 || warnings.undatedLoans.length > 0;
-  });
 
   /** The chart days in the shape of the sea chart (server strings as they are). */
   readonly course = computed(() => {

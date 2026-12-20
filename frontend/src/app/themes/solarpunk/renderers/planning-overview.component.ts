@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
 import { StepChartDay } from '@shared/ui/chart/step-chart-geometry';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import {
@@ -22,7 +23,7 @@ type ScopeKind = PlanningOverviewViewModel['panel']['scopes'][number]['value'];
 @Component({
   selector: 'sp-planning-overview',
   standalone: true,
-  imports: [RouterLink, MonthPickerComponent, SpIconComponent, SpMeadowChartComponent],
+  imports: [RouterLink, IssueListComponent, MonthPickerComponent, SpIconComponent, SpMeadowChartComponent],
   templateUrl: './planning-overview.component.html',
   styleUrl: './planning-overview.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,10 +35,6 @@ export class SpPlanningOverviewComponent {
   /** Wallets being picked for scope «Выбранные» (null — the picker is closed). */
   readonly picking = signal<string[] | null>(null);
 
-  readonly hasWarnings = computed(() => {
-    const warnings = this.vm().warnings;
-    return warnings.coverage.length > 0 || warnings.exclusions.length > 0 || warnings.undatedLoans.length > 0;
-  });
 
   /** Cash days of the chart in the shape of the meadow chart (server strings as they are). */
   readonly chartDays = computed<StepChartDay[]>(() =>

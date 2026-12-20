@@ -121,6 +121,10 @@
 - **Неизвестное направление.** Направление плановой операции — из источника (`FinancialPlanEntryView.Direction`), иначе из расписания периода, иначе из истории плана (ADR-0024 §3); не найдено — `Unknown`: не доход и не назначение, расходом по умолчанию не считается. *Заменено 2026-12-16, #114: «из ревизии».*
 - **Ревизии не пересчитываются.** Утверждённые до #114 ревизии читаются как сохранены (в том числе без `includedIn` и с прежними суммами) в истории изменений; базой матрицы не служат.
 
+## Дополнение #142 (ADR-0031)
+
+`months[].coverage` — полнота сравнения план/факт месяца; на `closing.free` она не переносится: у этой суммы своё покрытие `months[].closingFreeCoverage` (покрытие `FreeBalance` месяца в общей проекции). `Partial` месяца и матрицы — только при реальных пропусках; штатные ограничения (`Limitation`: история резервов не хранится) и оценка взноса статьи плана без счёта и дня неполными их не делают. Матрица отдаёт `exclusions[]` общей проекции и структурированные причины `details[]`. Подробно — [ADR-0031](./0031-plan-coverage-reasons-and-manual-rates.md) §4.
+
 ## Последствия
 - Без неархивного плана, покрывающего месяц, общие read models не меняются; архивный план и план с `Conflict` назначений в общую проекцию не дают (интеграционный тест сравнивает ответы до и после архивации).
 - Контракт матрицы меняется (#114–#116, фиксируется в openapi.yaml и api-design.md вместе с кодом): удаляются `baseline` (у `MatrixAmounts`, `MatrixBaseline`), `assigned`, `unallocatedBaseline`, статус строки `NotInPlan`; добавляются `forecastDeviation`, `unavailable`, `effectiveAssigned`, `groups`, `expense`, `reserve`, `offPlan` (`income`, `expense`), `reconciliation.reserveOutsidePlan`, `actualAsOf`, `closedMonths`, `currentMonth`, `rows`, `isEmpty`, `applicability`, `hasOverride`, `excluded`, `closed`, статус строки `Excluded`, `mainPage.status` `Conflict`/`Archived`. Миграций Reporting нет; таблица фиксации намерения — Planning (ADR-0024 §5–6).

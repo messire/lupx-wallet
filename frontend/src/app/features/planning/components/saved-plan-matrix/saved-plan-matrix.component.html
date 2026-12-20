@@ -26,7 +26,7 @@
         }
       </span>
       @if (m.totals.closedMonths.status === 'Partial') {
-        <app-badge tone="warning" [attr.title]="m.totals.closedMonths.reasons.join('; ')" data-closed-partial>неполно</app-badge>
+        <span class="muted small" data-closed-partial>{{ m.totals.closedMonths.reasons.join(' · ') }}</span>
       }
     }
   </div>
@@ -80,9 +80,6 @@
 <section class="grid-panel" aria-labelledby="plan-fact-title" data-plan-fact>
   <div class="grid-head">
     <h2 class="grid-head__title" id="plan-fact-title">План/факт по месяцам</h2>
-    @if (m.coverage.status !== 'Complete') {
-      <app-badge tone="warning" [attr.title]="m.coverage.reasons.join('; ')">Неполно</app-badge>
-    }
     <div class="metric-switch" role="group" aria-label="Показатель под планом">
       @for (option of metrics; track option.id) {
         <button type="button" class="metric-switch__btn" [attr.aria-pressed]="metric() === option.id" [attr.data-metric-option]="option.id" (click)="selectMetric(option.id)">
@@ -91,6 +88,7 @@
       }
     </div>
   </div>
+  <app-issue-list class="grid-issues" [issues]="issueView().issues" (action)="issueAction.emit($event)" />
   <div class="grid-scroll" role="region" aria-labelledby="plan-fact-title" tabindex="0">
     <table class="plan-grid plan-fact-grid">
       <thead>
@@ -214,6 +212,9 @@
             <td class="amount" [class.is-selected]="month.month === selectedMonth()" [class.amount--negative]="negative(month.closing.free)" [attr.data-month]="month.month">
               {{ money(month.closing.free) }}
               @if (positive(month.deficit)) {<span class="cell-note cell-note--danger">дефицит {{ money(month.deficit) }}</span>}
+              @if (issueView().freeNotes.get(month.month); as note) {
+                <span class="cell-note" [class.cell-note--warning]="note.tone === 'warning'" data-free-note [attr.data-tone]="note.tone">{{ note.text }}</span>
+              }
             </td>
           }
         </tr>
@@ -233,9 +234,6 @@
           @default { будущий — без фактического отклонения }
         }
       </span>
-      @if (month.coverage.status !== 'Complete') {
-        <app-badge tone="warning" [attr.title]="month.coverage.reasons.join('; ')">Неполно</app-badge>
-      }
     </div>
     @if (month.coverage.reasons.length > 0) {
       <p class="grid-note" data-coverage-reasons>{{ month.coverage.reasons.join(' · ') }}</p>

@@ -114,7 +114,18 @@ public sealed record PlanExclusion(
     DateOnly? ValuationDate,
     PlanRateBasis Basis,
     string Reason,
-    IReadOnlyList<PlanMetric> Metrics);
+    IReadOnlyList<PlanMetric> Metrics)
+{
+    /// <summary>#142: the number of the exclusion within one projection (1-based, stable): coverage reasons refer to it.</summary>
+    public int Id { get; init; }
+
+    /// <summary>
+    /// #142: the currency whose rate to the calculation currency is missing — the amount's own currency, or the other leg of a
+    /// conversion through the calculation currency (a fund or a budget currency). The missing pair is
+    /// <c>RateCurrencyId → calculation currency</c> on <see cref="ValuationDate"/> (null — the latest known rate, no date).
+    /// </summary>
+    public CurrencyId RateCurrencyId { get; init; } = CurrencyId;
+}
 
 /// <summary>
 /// Immutable rates of one financial-plan request (ADR-0017 §4): the Latest rate per currency (the newest
@@ -382,7 +393,30 @@ public sealed class PlanValuation(PlanRateTable rates)
     /// <summary>Records an excluded item; a repeated (item, currency, basis, date) only adds metrics.</summary>
     public void Exclude(
         PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, params PlanMetric[] metrics) =>
-        Exclude(item, amount, currencyId, basis, date, matchAmount: false, metrics);
+        Exclude(item, amount, currencyId, basis, date, matchAmount: false, null, metrics);
+
+    /// <summary>
+    /// #142: an exclusion of a conversion through the calculation currency (<paramref name="currencyId"/> → <paramref name="otherCurrencyId"/>,
+    /// Latest): the missing rate is the one of the leg that has none (the amount's own currency first).
+    /// </summary>
+    public void ExcludeConversion(
+        PlanItemRef item, decimal amount, CurrencyId currencyId, CurrencyId otherCurrencyId, params PlanMetric[] metrics) =>
+        Exclude(
+            item, amount, currencyId, PlanRateBasis.Latest, null, matchAmount: false,
+            HasRate(currencyId, PlanRateBasis.Latest, null) ? otherCurrencyId : currencyId, metrics);
+
+    /// <summary>#142: adds a metric to the exclusions with the given ids (a coverage reason of the period names them).</summary>
+    public void AddMetric(IEnumerable<int> exclusionIds, PlanMetric metric)
+    {
+        foreach (var id in exclusionIds)
+        {
+            var existing = _exclusions[id - 1];
+            if (!existing.Metrics.Contains(metric))
+            {
+                _exclusions[id - 1] = existing with { Metrics = existing.Metrics.Append(metric).Order().ToList() };
+            }
+        }
+    }
 
     /// <summary>
     /// Как <see cref="Exclude(PlanItemRef, decimal, CurrencyId, PlanRateBasis, DateOnly?, PlanMetric[])"/>, но запись
@@ -391,10 +425,11 @@ public sealed class PlanValuation(PlanRateTable rates)
     /// </summary>
     public void ExcludeWithAmount(
         PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, params PlanMetric[] metrics) =>
-        Exclude(item, amount, currencyId, basis, date, matchAmount: true, metrics);
+        Exclude(item, amount, currencyId, basis, date, matchAmount: true, null, metrics);
 
     private void Exclude(
-        PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, bool matchAmount, PlanMetric[] metrics)
+        PlanItemRef item, decimal amount, CurrencyId currencyId, PlanRateBasis basis, DateOnly? date, bool matchAmount,
+        CurrencyId? rateCurrencyId, PlanMetric[] metrics)
     {
         var valuationDate = basis == PlanRateBasis.Historical ? date : null;
         var index = _exclusions.FindIndex(e =>
@@ -410,10 +445,15 @@ public sealed class PlanValuation(PlanRateTable rates)
             return;
         }
 
-        var code = rates.CodeOf(currencyId);
+        var rateCurrency = rateCurrencyId ?? currencyId;
+        var code = rates.CodeOf(rateCurrency);
         var reason = valuationDate is { } d
             ? $"Курс валюты {code} на дату {d:yyyy-MM-dd} недоступен."
             : $"Курс валюты {code} недоступен.";
-        _exclusions.Add(new PlanExclusion(item, amount, currencyId, valuationDate, basis, reason, metrics.Distinct().Order().ToList()));
+        _exclusions.Add(new PlanExclusion(item, amount, currencyId, valuationDate, basis, reason, metrics.Distinct().Order().ToList())
+        {
+            Id = _exclusions.Count + 1,
+            RateCurrencyId = rateCurrency,
+        });
     }
 }

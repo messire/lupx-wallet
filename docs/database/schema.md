@@ -440,6 +440,7 @@ CREATE TABLE exchange_rates.latest_exchange_rates (
     to_currency_id    uuid        NOT NULL,
     rate               numeric     NOT NULL CHECK (rate > 0),
     fetched_at         timestamptz NOT NULL,  -- «дата и время последнего успешного обновления» (раздел 2)
+    is_manual          boolean     NOT NULL DEFAULT false,  -- курс введён пользователем (#142, ADR-0031 §5)
 
     PRIMARY KEY (from_currency_id, to_currency_id),
     CONSTRAINT ck_latest_rates_distinct_currencies CHECK (from_currency_id <> to_currency_id)
@@ -451,6 +452,7 @@ CREATE TABLE exchange_rates.historical_exchange_rates (
     rate_date          date        NOT NULL,
     rate                numeric     NOT NULL CHECK (rate > 0),
     fetched_at           timestamptz NOT NULL,
+    is_manual            boolean     NOT NULL DEFAULT false,  -- курс на дату введён пользователем (#142, ADR-0031 §5)
 
     PRIMARY KEY (from_currency_id, to_currency_id, rate_date),
     CONSTRAINT ck_historical_rates_distinct_currencies CHECK (from_currency_id <> to_currency_id)
@@ -469,6 +471,8 @@ CREATE TABLE exchange_rates.historical_rate_coverage (
     CONSTRAINT ck_historical_coverage_range CHECK (covered_from <= covered_to)
 );
 ```
+
+**Миграция #142 (`ManualExchangeRates`, ADR-0031 §5).** Добавляет `is_manual boolean NOT NULL DEFAULT false` в `latest_exchange_rates` и `historical_exchange_rates`; существующие строки — курсы источника (`false`). Ручной курс (`PUT /exchange-rates/manual`) пишется upsert'ом в те же таблицы с `is_manual = true`; обновление из источника той же пары (и даты) ставит `false`. `Down` удаляет колонки (значения курсов остаются).
 
 Две отдельные таблицы курсов, а не одна с nullable-датой: разный жизненный цикл. `latest_exchange_rates` — upsert одной строки на пару при каждом обновлении. `historical_exchange_rates` — **загружаемая история**, а не накопление по требованию: ее заполняет фоновая дозагрузка (ADR-0004, §9) для активных валют к основной за период от самой ранней даты начала учета (по всем кошелькам, включая архивные, с запасом в несколько дней слева) до сегодняшнего дня; строки записываются upsert'ом по `(from_currency_id, to_currency_id, rate_date)` — повторная загрузка того же дня обновляет курс (таблица не append-only). Чтение курсов (`GET /reporting/total-amount`) идет только из этой таблицы: курс на дату или ближайший более ранний; к сервису при чтении обращений нет (§8). Строки для дат без публикации курса (выходные) не создаются.
 

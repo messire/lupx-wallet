@@ -72,11 +72,42 @@ describe('planning renderers: read-model fields (P3.8)', () => {
           expect(text).toContain(line.text);
         }
       }
-      expect(text).toContain('неполно');
-      expect(text).toContain('Платёж по кредиту');
+      // #142: no «Неполно» banner and no nameless badge — the reason, its consequences, the object with its amount and
+      // the actions; the card says what is known about its own value.
+      expect(text.toLowerCase()).not.toContain('неполно');
+      const issue = el.querySelector('[data-issue="rate:c-eur:c-usd:latest"]')!;
+      expect(issue.textContent).toContain('Нет курса EUR → USD');
+      expect(issue.querySelector('[data-issue-effects]')?.textContent).toContain('Прогноз, Свободно на 31.12.2026');
+      expect(issue.textContent).toContain('Платёж по кредиту «Авто»');
+      expect(issue.textContent).toContain('200 EUR');
+      expect(issue.querySelector('[data-issue-action="refresh-rates"]')?.textContent).toContain('Обновить курсы');
+      expect(issue.querySelector('[data-issue-action="enter-rate"]')?.textContent).toContain('Указать вручную');
       expect(text).toContain('Кредит у друга');
+      expect(el.querySelector('[data-card="end"] [data-card-note]')?.textContent).toContain('не учтено 200 EUR — нет курса EUR → USD');
+      expect(el.querySelector('[data-card="gap"] [data-card-note]')?.textContent).toContain('история резервов не хранится');
+      expect(el.querySelector('[data-card="planned"] [data-card-note]')).toBeNull();
       expect(el.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe(OVERVIEW_FIXTURE.chart!.summary);
       expect(text).toContain('-1 015 USD');
+    });
+
+    it(`${theme} · overview sends the commands of an issue to the owner and shows the outcome of a failed attempt`, async () => {
+      const [first, ...rest] = OVERVIEW_FIXTURE.issues;
+      const vm = { ...OVERVIEW_FIXTURE, issues: [{ ...first, status: 'Курсы обновлены, курса EUR → USD в источнике нет' }, ...rest] };
+      const { el, actions } = await render(theme, 'planning.overview', vm);
+      expect(el.querySelector('[data-issue-status]')?.textContent).toContain('в источнике нет');
+      el.querySelector<HTMLButtonElement>('[data-issue-action="refresh-rates"]')!.click();
+      el.querySelector<HTMLButtonElement>('[data-issue-action="enter-rate"]')!.click();
+      expect(actions.filter((action) => action.type === 'issue')).toEqual([
+        { type: 'issue', issueKey: 'rate:c-eur:c-usd:latest', actionId: 'refresh-rates' },
+        { type: 'issue', issueKey: 'rate:c-eur:c-usd:latest', actionId: 'enter-rate' },
+      ]);
+    });
+
+    it(`${theme} · overview without issues shows no warning block`, async () => {
+      const { el } = await render(theme, 'planning.overview', { ...OVERVIEW_FIXTURE, issues: [], cards: OVERVIEW_FIXTURE.cards.map((card) => ({ ...card, notes: [] })) });
+      expect(el.querySelector('[data-issue]')).toBeNull();
+      expect(el.querySelector('[data-card-note]')).toBeNull();
+      expect((el.textContent ?? '').toLowerCase()).not.toContain('неполно');
     });
 
     it(`${theme} · matrix keeps the server cells and scrolls only itself`, async () => {

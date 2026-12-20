@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import { plotValue, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
@@ -53,7 +54,7 @@ function trail(chart: PlanningOverviewChart) {
 @Component({
   selector: 'rpg-planning-overview',
   standalone: true,
-  imports: [RouterLink, MonthPickerComponent, RpgIconComponent],
+  imports: [RouterLink, IssueListComponent, MonthPickerComponent, RpgIconComponent],
   template: `
     @let view = vm();
     <header class="screen-header">
@@ -154,58 +155,17 @@ function trail(chart: PlanningOverviewChart) {
             <a class="rpg-link" routerLink="/planning/plans" [queryParams]="view.links.matrix.query">Планы</a>
           </div>
         }
-        @if (hasWarnings()) {
-          <div class="banner" role="note">
-            <rpg-icon name="alert" [size]="18" />
-            <div class="banner__b">
-              <b>Неполно</b>
-              <ul>
-                @for (entry of view.warnings.coverage; track entry.metric) {
-                  <li>
-                    {{ entry.text }}
-                  </li>
-                }
-              </ul>
-              @if (view.warnings.exclusions.length > 0) {
-                <details>
-                  <summary>Не учтено: {{ view.warnings.exclusions.length }}</summary>
-                  <ul>
-                    @for (item of view.warnings.exclusions; track item.key) {
-                      <li>
-                        @if (item.link; as link) {
-                          <a class="rpg-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
-                        } @else {
-                          {{ item.label }}
-                        }
-                        <span class="rpg-num"> {{ item.text }}</span>
-                      </li>
-                    }
-                  </ul>
-                </details>
-              }
-              @if (view.warnings.undatedLoans.length > 0) {
-                <ul>
-                  @for (item of view.warnings.undatedLoans; track item.key) {
-                    <li>
-                      <a class="rpg-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
-                      <span class="rpg-num"> {{ item.text }}</span>
-                    </li>
-                  }
-                </ul>
-              }
-            </div>
-          </div>
-        }
+        <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
         <section class="tablets" aria-label="Итоги периода">
           @for (card of view.cards; track card.id) {
             <article class="rpg-panel tablet" [attr.data-card]="card.id" [attr.aria-labelledby]="'rpg-ov-' + card.id">
               <div class="tablet__h">
                 <h2 [id]="'rpg-ov-' + card.id">{{ card.title }}</h2>
-                @if (card.coverageText) {
-                  <span class="rpg-tag" [class.rpg-tag--warn]="card.coverage === 'Partial'">{{ card.coverageText }}</span>
-                }
               </div>
+              @for (note of card.notes; track note.key) {
+                <p class="lw-value-note" [class.lw-value-note--warning]="note.tone === 'warning'" data-card-note>{{ note.text }}</p>
+              }
               <dl class="tablet__vals">
                 @for (value of card.values; track value.key) {
                   <div [attr.data-line]="value.key">
@@ -406,10 +366,6 @@ export class RpgPlanningOverviewComponent {
     return chart ? trail(chart) : null;
   });
 
-  readonly hasWarnings = computed(() => {
-    const warnings = this.vm().warnings;
-    return warnings.coverage.length > 0 || warnings.exclusions.length > 0 || warnings.undatedLoans.length > 0;
-  });
 
   emit(intent: PlanningOverviewIntent): void {
     this.action.emit(intent);

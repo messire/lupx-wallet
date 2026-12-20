@@ -89,8 +89,8 @@ describe('dashboard models', () => {
     });
 
     it('the current month free balance limited only by the unavailable historical reserve is not an incomplete forecast', () => {
-      // Для текущего месяца сервер всегда отдаёт FreeBalance = Partial («Резерв на начало периода недоступен») — это не
-      // пропущенные суммы прогноза (ревью PR #63).
+      // An answer without the structured reasons (before #142): FreeBalance = Partial meant only «Резерв на начало периода
+      // недоступен» — not missing amounts of the forecast (ревью PR #63).
       const plan = financialPlanFixture({ firstNegativeCashDate: null });
       plan.totals.coverage = plan.totals.coverage.map((entry) =>
         entry.metric === 'FreeBalance' || entry.metric === 'ReservedBalance'
@@ -102,6 +102,28 @@ describe('dashboard models', () => {
 
       plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial' as const } : entry));
       expect(isForecastIncomplete(plan)).toBe(true);
+    });
+
+    it('#142: with structured reasons a regular limit or a start-only reason is not an incomplete forecast; a real reason of the free balance is', () => {
+      const reason = (kind: 'Problem' | 'Limitation' | 'RateMissing', scope: 'Metric' | 'Start' = 'Metric') => ({
+        code: 'X',
+        kind,
+        scope,
+        text: 'x',
+        exclusionIds: [],
+        rateCurrencyId: null,
+        planId: null,
+        entryId: null,
+      });
+      const withDetails = (metric: string, status: 'Partial' | 'Unavailable', details: ReturnType<typeof reason>[]) => {
+        const plan = financialPlanFixture({ firstNegativeCashDate: null });
+        plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === metric ? { ...entry, status, details } : { ...entry, details: [] }));
+        return plan;
+      };
+      expect(isForecastIncomplete(withDetails('FreeBalance', 'Unavailable', [reason('Limitation')]))).toBe(false);
+      expect(isForecastIncomplete(withDetails('CashBalance', 'Partial', [reason('RateMissing', 'Start')]))).toBe(false);
+      expect(isForecastIncomplete(withDetails('FreeBalance', 'Partial', [reason('Problem')]))).toBe(true);
+      expect(isForecastIncomplete(withDetails('Reconciliation', 'Partial', [reason('Problem')]))).toBe(false);
     });
 
     it('is empty when nothing is at risk', () => {

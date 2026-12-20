@@ -38,7 +38,89 @@ public enum PlanReconciliationKind
 
 public sealed record PlanDatedAmount(decimal? Amount, DateOnly? Date);
 
-public sealed record PlanMetricCoverage(PlanMetric Metric, PlanCoverageStatus Status, IReadOnlyList<string> Reasons);
+/// <summary>What a coverage reason is (#142, ADR-0031): the interface warns only about <see cref="Problem"/> and <see cref="RateMissing"/>.</summary>
+public enum PlanReasonKind
+{
+    /// <summary>A real gap the user can remove (a loan without a schedule, overlapping budgets, a payment without an account…).</summary>
+    Problem,
+
+    /// <summary>Amounts left out for a missing rate: <see cref="PlanCoverageReason.ExclusionIds"/> name them (exclusions[]).</summary>
+    RateMissing,
+
+    /// <summary>A consequence of the reasons of another metric (the forecast of a balance is incomplete because the forecast is).</summary>
+    Derived,
+
+    /// <summary>
+    /// A regular limit of the model that needs no action (the reserve history is not stored, a future period is not reconciled):
+    /// it is told at the value, never as a warning.
+    /// </summary>
+    Limitation,
+}
+
+/// <summary>The value of a metric a reason is about (#142): the whole metric, or only its value at the start of the period.</summary>
+public enum PlanReasonScope
+{
+    Metric,
+    Start,
+}
+
+/// <summary>
+/// A structured coverage reason (#142, ADR-0031; FinancialPlanCoverageReason): a stable <paramref name="Code"/>, the sentence of the
+/// server and the kind. Clients never parse <paramref name="Text"/>.
+/// </summary>
+public sealed record PlanCoverageReason(string Code, string Text, PlanReasonKind Kind)
+{
+    public PlanReasonScope Scope { get; init; } = PlanReasonScope.Metric;
+
+    /// <summary>The exclusions (<see cref="PlanExclusion.Id"/>) behind a rate reason; empty otherwise.</summary>
+    public IReadOnlyList<int> ExclusionIds { get; init; } = [];
+
+    /// <summary>The currency without a rate to the calculation currency when the reason is not an exclusion (an assignment, a debt budget).</summary>
+    public CurrencyId? RateCurrencyId { get; init; }
+
+    /// <summary>The saved plan and its entry the reason is about (an assignment, a budget item).</summary>
+    public Guid? PlanId { get; init; }
+    public Guid? EntryId { get; init; }
+
+    /// <summary>A reason without a code of its own (tests, legacy callers): a problem with the given sentence.</summary>
+    public static implicit operator PlanCoverageReason(string text) => new(PlanReasonCodes.Other, text, PlanReasonKind.Problem);
+
+    /// <summary>The same reason with more exclusions (one sentence per metric).</summary>
+    public PlanCoverageReason WithExclusions(IEnumerable<int> ids) =>
+        this with { ExclusionIds = ExclusionIds.Concat(ids).Distinct().Order().ToList() };
+}
+
+/// <summary>Stable codes of <see cref="PlanCoverageReason"/> (docs/api/openapi.yaml, FinancialPlanCoverageReason.code).</summary>
+public static class PlanReasonCodes
+{
+    public const string Other = "Other";
+    public const string RateMissing = "RateMissing";
+    public const string ForecastIncomplete = "ForecastIncomplete";
+    public const string ReserveHistoryNotStored = "ReserveHistoryNotStored";
+    public const string FutureNotReconciled = "FutureNotReconciled";
+    public const string LoanUnscheduled = "LoanUnscheduled";
+    public const string UnassignedPlans = "UnassignedPlans";
+    public const string PlanConflict = "PlanConflict";
+    public const string AssignmentRateMissing = "AssignmentRateMissing";
+    public const string DebtBudgetRateMissing = "DebtBudgetRateMissing";
+    public const string BudgetRateMissing = "BudgetRateMissing";
+    public const string BudgetsOverlap = "BudgetsOverlap";
+    public const string LoanWithoutExpenseType = "LoanWithoutExpenseType";
+    public const string PossibleLoanDuplicate = "PossibleLoanDuplicate";
+    public const string ReserveReleaseAccountUnknown = "ReserveReleaseAccountUnknown";
+    public const string RowsNotReconciled = "RowsNotReconciled";
+    public const string ItemUnavailable = "ItemUnavailable";
+    public const string DirectionUnknown = "DirectionUnknown";
+}
+
+/// <summary>
+/// Completeness of a metric. <see cref="Details"/> are the structured reasons; <see cref="Reasons"/> — their sentences (the
+/// legacy field of the contract).
+/// </summary>
+public sealed record PlanMetricCoverage(PlanMetric Metric, PlanCoverageStatus Status, IReadOnlyList<PlanCoverageReason> Details)
+{
+    public IReadOnlyList<string> Reasons { get; } = Details.Select(d => d.Text).ToList();
+}
 
 /// <summary>
 /// Schedule totals in the calculation currency (FinancialPlanScheduleTotals). Identity:
@@ -132,7 +214,15 @@ public sealed record PlanBalances(
     PlanDatedAmount MinCash,
     PlanDatedAmount MinFree,
     DateOnly? FirstNegativeCashDate,
-    DateOnly? FirstNegativeFreeDate);
+    DateOnly? FirstNegativeFreeDate)
+{
+    /// <summary>
+    /// #142: why <see cref="ReservedStart"/> and <see cref="FreeStart"/> are null while the period is not a past one (the current
+    /// period: the reserve history is not stored). It is a property of the start values only — the coverage of the balances at
+    /// the end of the period does not carry it.
+    /// </summary>
+    public PlanCoverageReason? ReservedStartReason { get; init; }
+}
 
 public sealed record PlanTotals(
     PlanScheduleTotals Schedule,

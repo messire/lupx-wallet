@@ -64,7 +64,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
                   @for (column of m.columns; track column.month) {
                     <th scope="col" class="month" [class.is-current]="column.isCurrent">
                       <a class="rpg-link" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
-                      <span class="month__kind">{{ column.timeframeLabel }}@if (column.incomplete) {<span title="Неполные данные"> ≈</span>}</span>
+                      <span class="month__kind">{{ column.timeframeLabel }}</span>
                     </th>
                   }
                 </tr>

@@ -199,14 +199,23 @@ const FORECAST_COVERAGE_METRICS: readonly FinancialPlanMetric[] = ['Forecast', '
 const FORECAST_EXCLUSION_METRICS: readonly FinancialPlanMetric[] = ['Forecast', 'CashBalance', 'FreeBalance'];
 
 /**
- * The forecast is incomplete: the server coverage of the forecast or of the cash balance is not complete, or amounts
- * are excluded from the forecast, cash or free balance. The coverage of FreeBalance is not used: for the current month
- * it is always Partial because the historical reserve at the period start is unavailable — no amount is missing.
+ * The forecast is incomplete: the server coverage of the forecast, of the cash or of the free balance at the end of the
+ * period has a real reason, or amounts are excluded from them. #142 (ADR-0031): with the structured reasons
+ * (`coverage.details`) a regular limit of the model (`Limitation`) and a reason of the start value only (`Start`) are
+ * not gaps of the forecast. An answer without `details` keeps the old rule: FreeBalance is not used (its `Partial` used
+ * to mean only the unknown reserve at the period start).
  */
 export function isForecastIncomplete(plan: FinancialPlan): boolean {
   return (
-    plan.totals.coverage.some((entry) => FORECAST_COVERAGE_METRICS.includes(entry.metric) && entry.status !== 'Complete') ||
-    plan.exclusions.some((exclusion) => exclusion.metrics.some((metric) => FORECAST_EXCLUSION_METRICS.includes(metric)))
+    plan.totals.coverage.some((entry) => {
+      if (entry.status === 'Complete') {
+        return false;
+      }
+      if (entry.details === undefined) {
+        return FORECAST_COVERAGE_METRICS.includes(entry.metric);
+      }
+      return FORECAST_EXCLUSION_METRICS.includes(entry.metric) && entry.details.some((reason) => reason.kind !== 'Limitation' && reason.scope !== 'Start');
+    }) || plan.exclusions.some((exclusion) => exclusion.metrics.some((metric) => FORECAST_EXCLUSION_METRICS.includes(metric)))
   );
 }
 

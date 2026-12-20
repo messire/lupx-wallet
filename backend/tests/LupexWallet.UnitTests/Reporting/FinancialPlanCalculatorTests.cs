@@ -249,7 +249,8 @@ public sealed class FinancialPlanCalculatorTests
         exclusion.Item.SourceType.Should().Be(PlanExclusionSource.PlannedOccurrence);
         exclusion.Item.PlannedTransactionId.Should().Be(plans[2].PlannedTransactionId);
         exclusion.Reason.Should().Be("Курс валюты XTS недоступен.");
-        exclusion.Metrics.Should().Equal(PlanMetric.Schedule, PlanMetric.Forecast);
+        // #142: the exclusion names every metric of the period it leaves incomplete — the forecast and, through it, the balances.
+        exclusion.Metrics.Should().Equal(PlanMetric.Schedule, PlanMetric.Forecast, PlanMetric.CashBalance, PlanMetric.FreeBalance);
         result.Scheduled.Items.Single(i => i.CurrencyId == NoRate).Assigned.ConvertedAmount.Should().BeNull();
         result.Totals.Forecast.Expense.Should().Be(1015m);
     }
@@ -820,7 +821,7 @@ public sealed class FinancialPlanCalculatorTests
         result.Exclusions.Single(e => e.Metrics.Contains(PlanMetric.Schedule))
             .Should().Match<PlanExclusion>(e => e.Amount == 800m && e.Metrics.Count == 1);
         result.Exclusions.Single(e => e.Metrics.Contains(PlanMetric.Forecast))
-            .Should().Match<PlanExclusion>(e => e.Amount == 300m && e.Metrics.Count == 1);
+            .Should().Match<PlanExclusion>(e => e.Amount == 300m && !e.Metrics.Contains(PlanMetric.Schedule));
     }
 
     // ---- Ревью #58, UX-02: короткие подписи без служебных ссылок ----

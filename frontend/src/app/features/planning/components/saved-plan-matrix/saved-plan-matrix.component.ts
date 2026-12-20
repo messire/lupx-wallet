@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { IssueListActionEvent, IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
+import { EMPTY_SAVED_PLAN_ISSUE_VIEW, SavedPlanIssueView } from '../../saved/saved-plan-issues';
 import {
   SavedPlanMatrix,
   SavedPlanMatrixAmounts,
@@ -58,7 +60,7 @@ export interface CellValue {
 @Component({
   selector: 'app-saved-plan-matrix',
   standalone: true,
-  imports: [BadgeComponent, FundBudgetBreakdownComponent],
+  imports: [BadgeComponent, IssueListComponent, FundBudgetBreakdownComponent],
   templateUrl: './saved-plan-matrix.component.html',
   styleUrl: './saved-plan-matrix.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -71,7 +73,11 @@ export class SavedPlanMatrixComponent {
   readonly currencies = input<readonly Currency[]>([]);
   /** #126: the debt queue of the plan with its coverage forecast (only with a debt repayment item). */
   readonly debtQueue = computed(() => this.matrix().debtQueue ?? []);
+  /** #142: the real gaps of the projection and the notes of the free balance forecast (its own coverage, not the month's). */
+  readonly issueView = input<SavedPlanIssueView>(EMPTY_SAVED_PLAN_ISSUE_VIEW);
   readonly monthSelected = output<string>();
+  /** A command of an issue («Обновить курсы», «Указать вручную») — run by the page. */
+  readonly issueAction = output<IssueListActionEvent>();
 
   readonly metrics = METRICS;
   /** The groups of the editor plus «Направление неизвестно» when a row or an item of a month has it (#115: shown with its reason). */

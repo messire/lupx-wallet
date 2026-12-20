@@ -1562,6 +1562,47 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LatestExchangeRates" }
 
+  /exchange-rates/manual:
+    put:
+      tags: [ExchangeRates]
+      summary: Ручной ввод курса пары на дату или последнего курса (#142, ADR-0031)
+      operationId: setManualExchangeRate
+      description: >
+        Сохраняет курс, введённый пользователем: rate — единиц валюты to за 1 единицу валюты from. С date — курс истории
+        на эту дату (он же действует как «ближайший более ранний» для следующих дат без своего курса); без date —
+        последний известный курс пары. Это не обновление курсов: источник курсов не вызывается, суточный отсчёт не
+        перезапускается. Курсы хранятся только к основной валюте P (ADR-0004 §4): from → P сохраняется как введён;
+        P → to — обратным курсом to → P = 1 / rate; пара без P — через известную сторону (to → P известен:
+        from → P = rate × (to → P); иначе from → P известен: to → P = (from → P) / rate). Курс помечается ручным
+        (isManual) и действует, пока источник не отдаст свой курс этой пары (последний) или этой пары на эту дату
+        (история) — тогда его заменяет курс источника. Отчёты читают курс сразу после ответа.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ManualExchangeRateRequest" }
+      responses:
+        "200":
+          description: Курс сохранён
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ManualExchangeRate" }
+        "400":
+          description: >
+            Нет fromCurrencyId, toCurrencyId или rate; rate не число или не больше нуля; валюты совпадают; валюта не
+            среди активных; date позже сегодняшней (type https://lupexwallet/errors/exchange-rate-validation-error).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: >
+            Курс нельзя сохранить: нет основного кошелька, либо ни одна из валют пары не основная и ни у одной нет курса
+            к основной валюте (type https://lupexwallet/errors/exchange-rate-conflict).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   # ---------- Reporting ----------
   /reporting/total-amount:
     get:
@@ -4925,6 +4966,24 @@ components:
         fromCurrencyId: { type: string, format: uuid }
         toCurrencyId: { type: string, format: uuid }
         rate: { type: string, format: decimal }
+        isManual: { type: boolean, description: "#142 (ADR-0031): курс введён пользователем, а не загружен из источника." }
+    ManualExchangeRateRequest:
+      type: object
+      required: [fromCurrencyId, toCurrencyId, rate]
+      properties:
+        fromCurrencyId: { type: string, format: uuid }
+        toCurrencyId: { type: string, format: uuid }
+        rate: { type: string, format: decimal, description: "Единиц валюты to за 1 единицу валюты from; больше нуля." }
+        date: { type: [string, "null"], format: date, description: "Дата курса (не позже сегодняшней); null — последний известный курс." }
+    ManualExchangeRate:
+      type: object
+      required: [fromCurrencyId, toCurrencyId, rate, date, stored]
+      properties:
+        fromCurrencyId: { type: string, format: uuid }
+        toCurrencyId: { type: string, format: uuid }
+        rate: { type: string, format: decimal }
+        date: { type: [string, "null"], format: date }
+        stored: { $ref: "#/components/schemas/ExchangeRateQuote", description: "Сохранённая пара к основной валюте и её курс." }
     ExchangeRatePair:
       type: object
       required: [fromCurrencyId, toCurrencyId, rate, ratesAsOfDate, source, isCross]
@@ -5353,10 +5412,40 @@ components:
           type: string
           enum: [Complete, Partial, Unavailable]
           description: >
-            Complete — все позиции учтены; Partial — есть исключения без курса, обязательства без даты,
-            нераспределённые суммы или допущение «резерв не высвобожден»;
-            Unavailable — значение не вычисляется (например, исторический резерв).
-        reasons: { type: array, items: { type: string }, description: "Короткие подписи причин для UI (не больше 8 слов, без ссылок на ADR)." }
+            Complete — все позиции учтены; Partial — есть исключения без курса, обязательства без даты или
+            нераспределённые суммы; Unavailable — значение не вычисляется (например, исторический резерв).
+            #142 (ADR-0031): неизвестный резерв на начало текущего периода, взнос статьи плана без счёта и дня и
+            допущение «резерв не высвобожден» сами по себе Partial не дают.
+        reasons: { type: array, items: { type: string }, description: "Короткие подписи причин (не больше 8 слов, без ссылок на ADR) — тексты details в том же порядке." }
+        details:
+          type: array
+          items: { $ref: "#/components/schemas/FinancialPlanCoverageReason" }
+          description: "#142 (ADR-0031): структурированные причины. Клиент показывает их по kind и code, строки не разбирает."
+    FinancialPlanCoverageReason:
+      type: object
+      description: >
+        #142 (ADR-0031): причина неполноты показателя. kind: Problem — устранимый пропуск (кредит без графика,
+        пересечение бюджетов, платёж без счёта…); RateMissing — суммы без курса, перечислены в exclusionIds
+        (exclusions[].id); Derived — следствие причин прогноза («Прогноз остатка неполный»), сами причины стоят рядом;
+        Limitation — штатное ограничение модели, действий не требует (история резервов не хранится, будущий период
+        не сверяется) и предупреждением не является. scope: Metric — показатель целиком (значение на конец периода);
+        Start — только значение на начало периода.
+      required: [code, kind, scope, text, exclusionIds, rateCurrencyId, planId, entryId]
+      properties:
+        code:
+          type: string
+          description: >
+            Устойчивый код: RateMissing, ForecastIncomplete, ReserveHistoryNotStored, FutureNotReconciled, LoanUnscheduled,
+            UnassignedPlans, PlanConflict, AssignmentRateMissing, DebtBudgetRateMissing, BudgetRateMissing, BudgetsOverlap,
+            LoanWithoutExpenseType, PossibleLoanDuplicate, ReserveReleaseAccountUnknown, RowsNotReconciled, ItemUnavailable,
+            DirectionUnknown, Other. Список может расширяться.
+        kind: { type: string, enum: [Problem, RateMissing, Derived, Limitation] }
+        scope: { type: string, enum: [Metric, Start] }
+        text: { type: string }
+        exclusionIds: { type: array, items: { type: integer }, description: "Номера исключений (exclusions[].id) за причиной RateMissing/Derived; иначе пусто." }
+        rateCurrencyId: { type: [string, "null"], format: uuid, description: "Валюта без курса к валюте расчёта, когда причина — не исключение (назначение плана)." }
+        planId: { type: [string, "null"], format: uuid, description: "Сохранённый план, к статье которого относится причина." }
+        entryId: { type: [string, "null"], format: uuid, description: "Статья плана (sourceId)." }
     FinancialPlanScheduleTotals:
       type: object
       description: >
@@ -5433,6 +5522,14 @@ components:
         minFree: { $ref: "#/components/schemas/FinancialPlanDatedAmount" }
         firstNegativeCashDate: { type: [string, "null"], format: date }
         firstNegativeFreeDate: { type: [string, "null"], format: date }
+        reservedStartReason:
+          oneOf:
+            - { $ref: "#/components/schemas/FinancialPlanCoverageReason" }
+            - { type: "null" }
+          description: >
+            #142 (ADR-0031): почему reservedStart и freeStart равны null в текущем периоде (история резервов не хранится,
+            kind Limitation, scope Start). Относится только к значениям на начало: покрытие ReservedBalance и FreeBalance
+            (значения на конец периода) эту причину не несёт. Для прошлого периода (метрики Unavailable) и будущего — null.
     FinancialPlanTotals:
       type: object
       required: [schedule, actual, forecast, balances, coverage]
@@ -5726,7 +5823,7 @@ components:
         reservePlanId: { type: string, format: uuid, description: "Id статьи плана (PlanBudget)." }
         fundId: { type: string, format: uuid }
         fundName: { type: string }
-        accountId: { type: [string, "null"], format: uuid, description: "Всегда null — месячная оценка без счёта." }
+        accountId: { type: [string, "null"], format: uuid, description: "Всегда null — месячная оценка без счёта. Это штатный сценарий: сумма месяца входит в резерв целиком один раз и покрытие остатков неполным не делает (#142)." }
         walletId: { type: [string, "null"], format: uuid }
         date: { type: string, format: date, description: "Первый день месяца статьи; asOf в текущем месяце." }
         amount: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Доля статьи в её валюте и оценка Latest." }
@@ -5829,8 +5926,23 @@ components:
     FinancialPlanExclusion:
       type: object
       description: Позиция, не вошедшая в итоги (нет курса и т. п.), с исходной суммой — недостающая сумма не равна нулю.
-      required: [sourceType, amount, valuationDate, reason, metrics]
+      required: [id, sourceType, amount, valuationDate, reason, reasonCode, rate, metrics]
       properties:
+        id: { type: integer, description: "#142: номер исключения в ответе (с 1); на него ссылаются причины покрытия (exclusionIds)." }
+        reasonCode: { type: string, enum: [RateMissing], description: "#142: структурированная причина; reason — её предложение для журнала, клиент его не разбирает." }
+        rate:
+          type: object
+          description: >
+            #142 (ADR-0031): пара без курса. fromCurrencyId — валюта, у которой нет курса к валюте расчёта (валюта суммы
+            либо другая сторона пересчёта через валюту расчёта — валюта фонда или бюджета); toCurrencyId — валюта расчёта.
+            basis Latest — нужен последний известный курс, date = null (дата не выдумывается); Historical — курс на date
+            или ближайший более ранний.
+          required: [fromCurrencyId, toCurrencyId, basis, date]
+          properties:
+            fromCurrencyId: { type: string, format: uuid }
+            toCurrencyId: { type: string, format: uuid }
+            basis: { type: string, enum: [Latest, Historical] }
+            date: { type: [string, "null"], format: date }
         sourceType: { type: string, enum: [Account, PlannedOccurrence, LoanScheduleItem, LoanUnscheduled, Operation, FundAllocation, BudgetPlannedExpense, BudgetEstimate, FundReservePlan] }
         budgetId: { type: [string, "null"], format: uuid }
         expenseCategoryId: { type: [string, "null"], format: uuid }
@@ -5848,6 +5960,10 @@ components:
         reason: { type: string, example: "Курс валюты XYZ недоступен." }
         metrics:
           type: array
+          description: >
+            Все показатели периода, которые исключение оставляет неполными (#142): названные при исключении и те, чьё
+            покрытие на него ссылается (движение без курса — Forecast и через него CashBalance, FreeBalance). Остаток
+            на начало периода без курса на дату (Account, Historical) FreeBalance не затрагивает.
           items: { type: string, enum: [Schedule, Actual, ActualHistorical, Forecast, CashBalance, ReservedBalance, FreeBalance, Reconciliation, Budgets] }
     FinancialPlanAppliedRate:
       type: object
@@ -7166,12 +7282,20 @@ components:
           type: array
           items: { $ref: "#/components/schemas/FinancialPlanDebtForecast" }
           description: "#126: очередь долгов с прогнозом покрытия за период плана; пусто без статьи DebtRepayment."
+        exclusions:
+          type: array
+          items: { $ref: "#/components/schemas/FinancialPlanExclusion" }
+          description: "#142: суммы, не вошедшие в общую проекцию плана из-за курса; на них ссылаются причины покрытия (exclusionIds)."
     SavedFinancialPlanMatrixCoverage:
       type: object
+      description: >
+        Полнота месяца, матрицы или одной суммы. #142 (ADR-0031): Partial — только при реальных пропусках; штатные
+        ограничения модели (история резервов не хранится) месяц и матрицу неполными не делают и в их причины не входят.
       required: [status, reasons]
       properties:
         status: { type: string, enum: [Complete, Partial, Unavailable] }
         reasons: { type: array, items: { type: string } }
+        details: { type: array, items: { $ref: "#/components/schemas/FinancialPlanCoverageReason" }, description: "#142: структурированные причины — тексты reasons в том же порядке." }
     SavedFinancialPlanMatrixReason:
       type: [string, "null"]
       enum: [FutureMonth, NoPlannedAmount, IntentUnknown, RateMissing, SourceUnavailable, Conflict, Partial, Period, NoClosedMonths, null]
@@ -7315,6 +7439,12 @@ components:
         deficit: { type: [string, "null"], description: "max(0, −minFree) текущего/будущего месяца; закрытый — null." }
         reserveShortfall: { type: string }
         coverage: { $ref: "#/components/schemas/SavedFinancialPlanMatrixCoverage" }
+        closingFreeCoverage:
+          $ref: "#/components/schemas/SavedFinancialPlanMatrixCoverage"
+          description: >
+            #142 (ADR-0031): полнота самой суммы closing.free — покрытие FreeBalance месяца в общей проекции. Общее
+            coverage месяца на эту сумму не переносится. Прошлый месяц — Unavailable с причиной Limitation (история
+            резервов не хранится), closing.free = null.
         items: { type: array, items: { $ref: "#/components/schemas/SavedFinancialPlanMatrixItem" } }
     SavedFinancialPlanMatrixItem:
       type: object

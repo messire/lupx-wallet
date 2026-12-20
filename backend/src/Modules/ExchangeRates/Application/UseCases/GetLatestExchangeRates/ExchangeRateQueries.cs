@@ -4,7 +4,11 @@ using MediatR;
 
 namespace LupexWallet.ExchangeRates.Application;
 
-public sealed record ExchangeRateQuoteDto(Guid FromCurrencyId, Guid ToCurrencyId, decimal Rate);
+public sealed record ExchangeRateQuoteDto(Guid FromCurrencyId, Guid ToCurrencyId, decimal Rate)
+{
+    /// <summary>#142 (ADR-0031): entered by the user, not loaded from the rate service.</summary>
+    public bool IsManual { get; init; }
+}
 
 public sealed record LatestExchangeRatesDto(DateTimeOffset? LastSuccessfulUpdate, IReadOnlyList<ExchangeRateQuoteDto> Rates);
 
@@ -32,6 +36,6 @@ public sealed class GetLatestExchangeRatesQueryHandler(
 
         return new LatestExchangeRatesDto(
             lastSuccessfulUpdate,
-            quotes.Select(q => new ExchangeRateQuoteDto(q.FromCurrencyId.Value, q.ToCurrencyId.Value, q.Rate.Rate)).ToList());
+            quotes.Select(q => new ExchangeRateQuoteDto(q.FromCurrencyId.Value, q.ToCurrencyId.Value, q.Rate.Rate) { IsManual = q.IsManual }).ToList());
     }
 }

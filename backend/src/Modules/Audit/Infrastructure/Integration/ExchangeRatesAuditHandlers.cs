@@ -67,3 +67,22 @@ public sealed class ExchangeRateHistoryLoadedAuditHandler(AuditRecorder recorder
         return recorder.RecordAsync("ExchangeRateQuote", Guid.Empty, "HistoryLoaded", changes, cancellationToken);
     }
 }
+
+/// <summary>
+/// #142 (ADR-0031): a rate entered by hand — one entry per rate: the stored pair, the rate and its date («latest» without one).
+/// </summary>
+public sealed class ExchangeRateSetManuallyAuditHandler(AuditRecorder recorder)
+    : INotificationHandler<DomainEventNotification<ExchangeRateSetManually>>
+{
+    public Task Handle(DomainEventNotification<ExchangeRateSetManually> notification, CancellationToken cancellationToken)
+    {
+        var e = notification.DomainEvent;
+        var changes = new List<AuditFieldChange>
+        {
+            new($"{e.FromCurrencyId.Value}->{e.ToCurrencyId.Value}", null, e.Rate.ToString(CultureInfo.InvariantCulture)),
+            new("RateDate", null, e.RateDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "latest"),
+        };
+
+        return recorder.RecordAsync("ExchangeRateQuote", Guid.Empty, "RateSetManually", changes, cancellationToken);
+    }
+}

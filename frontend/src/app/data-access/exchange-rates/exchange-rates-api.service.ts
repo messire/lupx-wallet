@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ExchangeRatePair, LatestExchangeRates } from './exchange-rates-api.models';
+import { ExchangeRatePair, LatestExchangeRates, ManualExchangeRate, ManualExchangeRateRequest } from './exchange-rates-api.models';
 
 /**
  * HTTP access to docs/api/openapi.yaml: /exchange-rates/latest, /exchange-rates/refresh
@@ -21,6 +21,14 @@ export class ExchangeRatesApiService {
 
   refresh(): Observable<LatestExchangeRates> {
     return this.http.post<LatestExchangeRates>(`${environment.apiBaseUrl}/exchange-rates/refresh`, {});
+  }
+
+  /**
+   * PUT /exchange-rates/manual (#142, ADR-0031) — saves a rate entered by the user for a pair on a date (or the last
+   * known one without a date). Not a refresh: the source is not called. 400 — invalid value, 409 — the pair cannot be stored.
+   */
+  setManual(request: ManualExchangeRateRequest): Observable<ManualExchangeRate> {
+    return this.http.put<ManualExchangeRate>(`${environment.apiBaseUrl}/exchange-rates/manual`, request);
   }
 
   /**

@@ -100,48 +100,7 @@
       </div>
     }
 
-    @if (hasWarnings()) {
-      <div class="nr-callout nr-callout--red" role="note">
-        <b aria-hidden="true">!</b>
-        <div>
-          <p class="warn__title">Неполно</p>
-          <ul class="warn__list">
-            @for (entry of view.warnings.coverage; track entry.metric) {
-              <li>
-                {{ entry.text }}
-              </li>
-            }
-          </ul>
-          @if (view.warnings.exclusions.length > 0) {
-            <details class="warn__more">
-              <summary>Не учтено: {{ view.warnings.exclusions.length }}</summary>
-              <ul class="warn__list">
-                @for (item of view.warnings.exclusions; track item.key) {
-                  <li>
-                    @if (item.link; as link) {
-                      <a class="nr-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
-                    } @else {
-                      {{ item.label }}
-                    }
-                    <span class="warn__reason">{{ item.text }}</span>
-                  </li>
-                }
-              </ul>
-            </details>
-          }
-          @if (view.warnings.undatedLoans.length > 0) {
-            <ul class="warn__list">
-              @for (item of view.warnings.undatedLoans; track item.key) {
-                <li>
-                  <a class="nr-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
-                  <span class="warn__reason">{{ item.text }}</span>
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      </div>
-    }
+    <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
     <section class="findings" aria-label="Итоги периода">
       @for (card of view.cards; track card.id; let i = $index) {
@@ -149,10 +108,10 @@
           <div class="finding__head">
             <span class="nr-kicker" aria-hidden="true">Лист {{ i + 1 }}</span>
             <h2 class="nr-title finding__title" [id]="'nr-overview-' + card.id">{{ card.title }}</h2>
-            @if (card.coverageText) {
-              <span class="nr-tag" [class.nr-tag--red]="card.coverage === 'Unavailable'" [class.nr-tag--dashed]="card.coverage === 'Partial'">{{ card.coverageText }}</span>
-            }
           </div>
+          @for (note of card.notes; track note.key) {
+            <p class="lw-value-note" [class.lw-value-note--warning]="note.tone === 'warning'" data-card-note>{{ note.text }}</p>
+          }
           <ul class="nr-ledger">
             @for (value of card.values; track value.key) {
               <li class="is-key" [attr.data-line]="value.key">

@@ -57,7 +57,7 @@
               @for (column of m.columns; track column.month) {
                 <th scope="col" class="fm__month" [class.is-current]="column.isCurrent">
                   <a class="fm__month-link" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
-                  <span class="fm__kind">{{ column.timeframeLabel }}@if (column.incomplete) { <span title="Неполные данные"> ≈</span>}</span>
+                  <span class="fm__kind">{{ column.timeframeLabel }}</span>
                 </th>
               }
             </tr>

@@ -36,7 +36,7 @@ public sealed record BudgetExecutionDto(
 
 /// <summary>
 /// Budget execution (ADR-0010 §5, B8): per limited category the sum of non-deleted expenses of its
-/// operation types dated within the month, across all wallets. An expense is a transaction of kind
+/// operation types (resolved by branches of the tree, ADR-0010 §5, #141) dated within the month, across all wallets. An expense is a transaction of kind
 /// <see cref="OperationKind.Expense"/> (ADR-0014 §4): transfers, delta adjustments and stated-balance corrections
 /// are never expenses, whatever the sign of their postings. The amount counted is the transaction amount in its
 /// own currency (spill postings on other accounts are not added again). Another currency is converted by the
@@ -48,7 +48,7 @@ public sealed record GetBudgetExecutionQuery(Guid BudgetId) : IRequest<BudgetExe
 
 public sealed class GetBudgetExecutionQueryHandler(
     IBudgetRepository budgetRepository,
-    IExpenseCategoryRepository categoryRepository,
+    ExpenseCategoryMembershipReader membershipReader,
     IOperationFactsLookup operationFacts,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup) : IRequestHandler<GetBudgetExecutionQuery, BudgetExecutionDto?>
@@ -64,13 +64,13 @@ public sealed class GetBudgetExecutionQueryHandler(
             return null;
         }
 
-        var categories = await categoryRepository.GetAllAsync(cancellationToken);
+        var membership = await membershipReader.ReadAsync(cancellationToken);
         var month = budget.BudgetMonth;
         var facts = await operationFacts.ListInRangeAsync(month.FirstDay, month.LastDay, cancellationToken);
 
         // Общая политика исполнения (ADR-0017 §8) — та же, что у порта IBudgetAnalyticsSource.
         return await BudgetExecutionPolicy.EvaluateAsync(
-            budget, categories, facts, FindRateAsync, NoRateReasonAsync, RateSourceName, cancellationToken);
+            budget, membership, facts, FindRateAsync, NoRateReasonAsync, RateSourceName, cancellationToken);
     }
 
     /// <summary>

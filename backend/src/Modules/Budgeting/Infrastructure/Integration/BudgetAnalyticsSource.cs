@@ -17,7 +17,7 @@ namespace LupexWallet.Budgeting.Infrastructure;
 public sealed class BudgetAnalyticsSource(
     IBudgetRepository budgetRepository,
     IBudgetMonthSelectionRepository selectionRepository,
-    IExpenseCategoryRepository categoryRepository,
+    ExpenseCategoryMembershipReader membershipReader,
     IOperationFactsLookup operationFacts,
     IExchangeRateLookup exchangeRateLookup,
     ICurrencyLookup currencyLookup) : IBudgetAnalyticsSource
@@ -38,7 +38,7 @@ public sealed class BudgetAnalyticsSource(
             return [];
         }
 
-        var categories = await categoryRepository.GetAllAsync(cancellationToken);
+        var membership = await membershipReader.ReadAsync(cancellationToken);
         var facts = await operationFacts.ListInRangeAsync(first, last.AddMonths(1).AddDays(-1), cancellationToken);
         var factsByMonth = facts.ToLookup(f => new DateOnly(f.OperationDate.Year, f.OperationDate.Month, 1));
 
@@ -92,7 +92,7 @@ public sealed class BudgetAnalyticsSource(
         foreach (var budget in budgets)
         {
             var execution = await BudgetExecutionPolicy.EvaluateAsync(
-                budget, categories, factsByMonth[budget.Month], FindRate, NoRateReason,
+                budget, membership, factsByMonth[budget.Month], FindRate, NoRateReason,
                 GetBudgetExecutionQueryHandler.RateSourceName, cancellationToken);
             result.Add(new BudgetMonthExecution(budget.Id, budget.Month, budget.CurrencyId, execution));
         }
@@ -100,14 +100,19 @@ public sealed class BudgetAnalyticsSource(
         return result;
     }
 
-    public async Task<IReadOnlyList<ExpenseCategoryMembership>> ListCategoryMembershipAsync(CancellationToken cancellationToken) =>
-        (await categoryRepository.GetAllAsync(cancellationToken))
-        .OrderBy(c => c.Name, StringComparer.CurrentCulture)
-        .Select(c => new ExpenseCategoryMembership(c.Id, c.Name, c.IsActive, c.OperationTypeIds.OrderBy(t => t.Value).ToList())
-        {
-            IsNecessary = c.IsNecessary,
-        })
-        .ToList();
+    public async Task<IReadOnlyList<ExpenseCategoryMembership>> ListCategoryMembershipAsync(CancellationToken cancellationToken)
+    {
+        // ADR-0010 §5, #141: the coverage by branches of the current tree, the same resolution as the budget execution.
+        var membership = await membershipReader.ReadAsync(cancellationToken);
+        return membership.Categories
+            .OrderBy(c => c.Name, StringComparer.CurrentCulture)
+            .Select(c => new ExpenseCategoryMembership(c.Id, c.Name, c.IsActive, membership.CoveredTypesOf(c.Id).ToList())
+            {
+                IsNecessary = c.IsNecessary,
+                SelectedOperationTypeIds = membership.SelectedNodesOf(c.Id),
+            })
+            .ToList();
+    }
 
     public async Task<IReadOnlyList<BudgetMonthSelectionView>> ListMonthSelectionsAsync(
         DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken)

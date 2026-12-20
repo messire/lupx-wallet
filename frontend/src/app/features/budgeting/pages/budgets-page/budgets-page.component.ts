@@ -1,7 +1,7 @@
 import { ActivatedRoute } from '@angular/router';
-import { flattenOperationTypeTree, operationTypePath } from '../../../../data-access/reference-data/operation-type-tree';
+import { operationTypePath } from '../../../../data-access/reference-data/operation-type-tree';
+import { minimalSelection, otherAssignments } from '../../category-membership';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
-import { OperationTypeSortPreference } from '../../../../data-access/reference-data/operation-type-sort-preference';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -78,7 +78,6 @@ export class BudgetsComponent implements OnInit {
   private readonly reportingService = inject(ReportingApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
   private readonly operationTypesStore = inject(OperationTypesStore);
-  private readonly sortPreference = inject(OperationTypeSortPreference);
   private readonly formBuilder = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute, { optional: true });
 
@@ -95,7 +94,7 @@ export class BudgetsComponent implements OnInit {
   readonly activeTab = signal<BudgetsTab>('budget');
 
   readonly currencies = signal<Currency[]>([]);
-  /** Expense operation types, inactive ones included (category membership may keep a deactivated type). */
+  /** Expense operation types with their parents, archived ones included (a category may keep an archived node). */
   readonly expenseTypes = signal<OperationType[]>([]);
   readonly categories = signal<ExpenseCategory[]>([]);
   readonly lookupsError = signal<string | null>(null);
@@ -167,12 +166,6 @@ export class BudgetsComponent implements OnInit {
     return this.categoriesWithoutLimit();
   });
 
-  /** Active expense types that are not in any category — their expenses always land in «Без бюджета». */
-  readonly uncategorizedTypes = computed(() => {
-    const assigned = new Set(this.categories().flatMap((category) => category.operationTypeIds));
-    return this.expenseTypes().filter((type) => type.isActive && !assigned.has(type.id));
-  });
-
   readonly budgetsListVm = computed<BudgetsListViewModel>(() => {
     const execution = this.execution();
     const status = this.isLoading()
@@ -229,10 +222,8 @@ export class BudgetsComponent implements OnInit {
     }).subscribe({
       next: ({ currencies, types, categories }) => {
         this.currencies.set(currencies.data);
-        // ADR-0018 §1: the hierarchy is shown (tree order, full path), membership stays explicit per type.
-        const index = this.operationTypesStore.index();
-        const ordered = flattenOperationTypeTree(index, 'Expense', new Set(index.byId.keys()), () => true, this.sortPreference.mode());
-        this.expenseTypes.set(ordered.map((row) => ({ ...row.type, name: operationTypePath(index, row.type.id) })));
+        // Issue #141 (ADR-0010 §5): a category selects branches of the expense tree; the form builds the tree itself.
+        this.expenseTypes.set(types.data.filter((type) => type.behaviorKind === 'Expense'));
         this.categories.set(categories.data);
       },
       error: (error: unknown) => this.lookupsError.set(extractErrorMessage(error, 'Не удалось загрузить категории и справочники.')),
@@ -668,13 +659,15 @@ export class BudgetsComponent implements OnInit {
     return remaining.startsWith('-') ? `Перерасход ${this.amount(remaining.slice(1))}` : this.amount(remaining);
   }
 
+  /**
+   * Issue #141: only the minimal set of selected branches, by full path — a selected parent stands for its descendants
+   * (the server already sends the minimal set; old data is normalized here too).
+   */
   typeNames(category: ExpenseCategory): string {
-    const names = category.operationTypeIds.map((id) => this.expenseTypes().find((type) => type.id === id)?.name ?? '—');
+    const index = this.operationTypesStore.index();
+    const selected = minimalSelection(index, category.operationTypeIds, otherAssignments(this.categories(), category.id));
+    const names = selected.map((id) => (index.byId.has(id) ? operationTypePath(index, id) : '—')).sort((a, b) => a.localeCompare(b, 'ru'));
     return names.length ? names.join(', ') : 'нет типов';
-  }
-
-  typeNameList(types: OperationType[]): string {
-    return types.map((type) => type.name).join(', ');
   }
 
   private replaceBudget(updated: Budget): void {

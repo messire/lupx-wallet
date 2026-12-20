@@ -24,7 +24,12 @@ public sealed partial class Loan : AggregateRoot<LoanId>
     /// </summary>
     private int _nextSchedulePosition;
 
-    public CreditorId CreditorId { get; private set; }
+    /// <summary>
+    /// Creditor as text stored in the loan (issue #140, ADR-0026 §11): trimmed, 1–200 characters. No dictionary — renaming it in
+    /// one loan never touches another one.
+    /// </summary>
+    public string CreditorName { get; private set; } = null!;
+
     public string Name { get; private set; } = null!;
     public CurrencyId CurrencyId { get; private set; }
     public DateOnly StartDate { get; private set; }
@@ -69,7 +74,7 @@ public sealed partial class Loan : AggregateRoot<LoanId>
     /// </summary>
     public static Loan Create(
         LoanId id,
-        CreditorId creditorId,
+        string creditorName,
         string name,
         CurrencyId currencyId,
         LoanScheduleTerms terms,
@@ -82,8 +87,8 @@ public sealed partial class Loan : AggregateRoot<LoanId>
         var loan = new Loan
         {
             Id = id,
-            CreditorId = creditorId,
-            Name = Creditor.RequireName(name),
+            CreditorName = LoanNames.RequireCreditorName(creditorName),
+            Name = LoanNames.RequireName(name),
             CurrencyId = currencyId,
             StartDate = terms.FirstPaymentDate,
             DefaultWalletId = defaultWalletId,
@@ -104,7 +109,7 @@ public sealed partial class Loan : AggregateRoot<LoanId>
     /// and expense type. Never the schedule or the amount to repay — they follow the schedule. Currency is fixed at creation.
     /// </summary>
     public void UpdateDetails(
-        CreditorId creditorId,
+        string creditorName,
         string name,
         DateOnly? startDate,
         WalletId? defaultWalletId = null,
@@ -112,8 +117,8 @@ public sealed partial class Loan : AggregateRoot<LoanId>
     {
         EnsureActive();
 
-        CreditorId = creditorId;
-        Name = Creditor.RequireName(name);
+        CreditorName = LoanNames.RequireCreditorName(creditorName);
+        Name = LoanNames.RequireName(name);
         StartDate = startDate ?? StartDate;
         DefaultWalletId = defaultWalletId;
         ExpenseOperationTypeId = expenseOperationTypeId;

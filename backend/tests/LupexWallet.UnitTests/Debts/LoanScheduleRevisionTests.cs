@@ -53,7 +53,7 @@ public sealed class LoanScheduleRevisionTests
         var original = LoanScheduleRevision.Compute(loan, facts);
 
         LoanScheduleRevision.Compute(loan, Facts(op, 500.00m)).Should().Be(original, "numeric keeps its scale; the value is the same");
-        loan.UpdateDetails(CreditorId.New(), "Другое имя", null, WalletId.New());
+        loan.UpdateDetails("Другой банк", "Другое имя", null, WalletId.New());
         LoanScheduleRevision.Compute(loan, facts).Should().Be(original);
 
         loan.ChangeScheduleAmount(2, 400m, LoanScheduleAmountScope.Single, 500m, new DateOnly(2026, 12, 16), false);

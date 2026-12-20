@@ -33,8 +33,8 @@ public sealed class PlanLinksApiTests(ApiTestFixture fixture) : IntegrationTestB
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(5000m, accountingStartDate: Today.AddYears(-1), name: "Основной");
         var expense = await Client.CreateOperationTypeIdAsync("Expense", "Ипотека");
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 12000m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 12000m);
         return new Setup(wallet, wallet.CurrencyId, expense, loan);
     }
 
@@ -214,7 +214,7 @@ public sealed class PlanLinksApiTests(ApiTestFixture fixture) : IntegrationTestB
 
         object Body(Guid? walletId, Guid? typeId) => new
         {
-            CreditorId = s.Loan.CreditorId, Name = "Ипотека", StartDate = Today.AddMonths(-3),
+            CreditorName = s.Loan.CreditorName, Name = "Ипотека", StartDate = Today.AddMonths(-3),
             DefaultWalletId = walletId, ExpenseOperationTypeId = typeId,
         };
 
@@ -321,8 +321,8 @@ public sealed class PlanLinksApiTests(ApiTestFixture fixture) : IntegrationTestB
             "INSERT INTO reference_data.available_currencies (code, name, refreshed_at) VALUES ('MGT', 'Тестовая', now()) ON CONFLICT (code) DO NOTHING");
         var wallet = await client.CreateWalletAsync(100m, accountingStartDate: Today.AddYears(-1), currencyCode: "MGT");
         var type = await client.CreateOperationTypeIdAsync("Expense", "Аренда");
-        var creditor = await client.CreateCreditorAsync();
-        await client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        var creditor = "Банк";
+        await client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m);
         (await client.PostAsJsonAsync("/api/v1/planned-transactions", new
         {
             OperationTypeId = type, Amount = "50", CurrencyId = wallet.CurrencyId, WalletId = wallet.Id, StartDate = Today,

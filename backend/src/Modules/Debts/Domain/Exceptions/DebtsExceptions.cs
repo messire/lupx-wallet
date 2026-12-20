@@ -15,10 +15,8 @@ public sealed class DebtsNameRequiredException() : DebtsValidationException("Н�
 
 public sealed class DebtsAmountMustBePositiveException() : DebtsValidationException("Сумма должна быть больше нуля.");
 
-public sealed class CreditorReferenceNotFoundException() : DebtsValidationException("Кредитор не найден.");
-
-public sealed class CreditorReferenceInactiveException()
-    : DebtsValidationException("Кредитор деактивирован — нельзя ссылаться на него в новом или изменяемом кредите.");
+public sealed class LoanCreditorNameInvalidException()
+    : DebtsValidationException($"Кредитор обязателен: от 1 до {LoanNames.MaxCreditorNameLength} символов.");
 
 public sealed class DebtsCurrencyReferenceNotFoundException() : DebtsValidationException("Валюта не найдена среди активных.");
 
@@ -92,9 +90,6 @@ public sealed class LoanSchedulePositionNotFoundException(int position)
     : KeyNotFoundException($"Платёж графика с позицией {position} не найден.");
 
 // ---- 409 ----
-
-public sealed class CreditorInUseException()
-    : DebtsConflictException("Кредитор используется в кредитах (или в долгах до их переноса в фонды) — его можно только деактивировать.");
 
 public sealed class LoanNotActiveException()
     : DebtsConflictException("Кредит отменён — изменять его и вносить платежи нельзя.");

@@ -11,31 +11,20 @@ namespace LupexWallet.Debts.Infrastructure;
 // Funds migration MergeDebtsIntoFunds copied their rows; the tables are kept until the owner approves
 // dropping them (an irreversible change).
 
-/// <summary>debts.creditors.</summary>
-public sealed class CreditorConfiguration : IEntityTypeConfiguration<Creditor>
-{
-    public void Configure(EntityTypeBuilder<Creditor> builder)
-    {
-        builder.ToTable("creditors");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Id).HasConversion(id => id.Value, v => new CreditorId(v)).HasColumnName("id").ValueGeneratedNever();
-        builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
-        builder.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
-        builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
-        builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
-        builder.HasIndex(x => new { x.Name, x.CreatedAt }).HasDatabaseName("ix_creditors_name");
-    }
-}
-
 /// <summary>debts.loans with its child tables debts.loan_schedule_items (owned values) and debts.loan_payments.</summary>
 public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
 {
     public void Configure(EntityTypeBuilder<Loan> builder)
     {
-        builder.ToTable("loans", t => t.HasCheckConstraint("ck_loans_amount_to_repay_positive", "amount_to_repay > 0"));
+        builder.ToTable("loans", t =>
+        {
+            t.HasCheckConstraint("ck_loans_amount_to_repay_positive", "amount_to_repay > 0");
+            // Issue #140: the creditor is a trimmed name of 1–200 characters stored in the loan (no dictionary).
+            t.HasCheckConstraint("ck_loans_creditor_name", "creditor_name = btrim(creditor_name) AND char_length(creditor_name) BETWEEN 1 AND 200");
+        });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasConversion(id => id.Value, v => new LoanId(v)).HasColumnName("id").ValueGeneratedNever();
-        builder.Property(x => x.CreditorId).HasConversion(id => id.Value, v => new CreditorId(v)).HasColumnName("creditor_id").IsRequired();
+        builder.Property(x => x.CreditorName).HasColumnName("creditor_name").HasMaxLength(LoanNames.MaxCreditorNameLength).IsRequired();
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
         builder.Property(x => x.CurrencyId).HasConversion(id => id.Value, v => new CurrencyId(v)).HasColumnName("currency_id").IsRequired();
         builder.Property<decimal>("_amountToRepay").HasColumnName("amount_to_repay").HasColumnType("numeric").IsRequired();
@@ -53,9 +42,6 @@ public sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
         builder.Ignore(x => x.AmountToRepay);
         builder.Ignore(x => x.IsCancelled);
 
-        builder.HasOne<Creditor>().WithMany().HasForeignKey(x => x.CreditorId)
-            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_loans_creditor");
-        builder.HasIndex(x => x.CreditorId).HasDatabaseName("ix_loans_creditor");
         builder.HasIndex(x => x.CurrencyId).HasDatabaseName("ix_loans_currency");
         builder.HasIndex(x => x.CreatedAt).HasDatabaseName("ix_loans_created_at");
 

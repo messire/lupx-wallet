@@ -25,7 +25,6 @@ public static class DebtsModuleExtensions
             .UseSnakeCaseNamingConvention()
             .AddInterceptors(provider.GetRequiredService<DispatchDomainEventsInterceptor>()));
 
-        services.AddScoped<ICreditorRepository, CreditorRepository>();
         services.AddScoped<ILoanRepository, LoanRepository>();
         services.AddScoped<IDebtsUnitOfWork, DebtsUnitOfWork>();
         services.AddScoped<PaymentFactsReader>();

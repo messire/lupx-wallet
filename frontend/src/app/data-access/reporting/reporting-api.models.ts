@@ -112,7 +112,6 @@ export interface UpcomingPayment {
   walletId?: string | null;
   loanId?: string | null;
   loanName?: string | null;
-  creditorId?: string | null;
   creditorName?: string | null;
   scheduleItemStatus?: 'Partial' | 'Overdue' | 'Expected' | null;
 }
@@ -140,7 +139,6 @@ export interface ReportCoverage {
 export interface ObligationRemaining {
   id: string;
   name: string;
-  creditorId: string;
   creditorName: string;
   /** In the loan currency. */
   remainingAmount: Money;

@@ -9,7 +9,7 @@ import {
 } from '../../data-access/debts/debts-api.models';
 import { BadgeTone } from '@shared/ui/badge/badge.component';
 
-/** Screen-state helpers of the Debts feature (loans and creditors pages) — display labels, not API models. */
+/** Screen-state helpers of the Debts feature (the loans page) — display labels, not API models. */
 
 export const OBLIGATION_STATUS_LABELS: Record<ObligationStatus, string> = {
   Active: 'Активен',
@@ -94,7 +94,8 @@ export function paymentAccountHint(wallet: PaymentWalletOption | undefined, curr
  * schedule — never typed); editing changes details only, `terms` is null there.
  */
 export interface ObligationFormValue {
-  creditorId: string;
+  /** Issue #140: the creditor as text (trimmed on submit), not a dictionary id. */
+  creditorName: string;
   name: string;
   currencyId: string;
   /** Edit only: the loan's start date; '' on create (the server takes the first payment date). */

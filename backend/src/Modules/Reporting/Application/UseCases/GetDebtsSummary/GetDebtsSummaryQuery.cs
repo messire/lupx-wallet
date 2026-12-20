@@ -9,7 +9,7 @@ namespace LupexWallet.Reporting.Application;
 
 /// <summary>One open loan; ConvertedAmount is null when its currency has no rate.</summary>
 public sealed record ObligationRemainingDto(
-    Guid Id, string Name, Guid CreditorId, string CreditorName, Guid CurrencyId, decimal RemainingAmount, decimal? ConvertedAmount);
+    Guid Id, string Name, string CreditorName, Guid CurrencyId, decimal RemainingAmount, decimal? ConvertedAmount);
 
 /// <summary>
 /// Loans summary in the primary-wallet currency (ADR-0010 §3, §7). Since debts were merged into funds
@@ -51,7 +51,7 @@ public sealed class GetDebtsSummaryQueryHandler(
         foreach (var o in obligations)
         {
             loans.Add(new ObligationRemainingDto(
-                o.Id, o.Name, o.CreditorId, o.CreditorName, o.CurrencyId.Value, o.RemainingAmount,
+                o.Id, o.Name, o.CreditorName, o.CurrencyId.Value, o.RemainingAmount,
                 await converter.ConvertAsync(o.RemainingAmount, o.CurrencyId, cancellationToken)));
         }
 

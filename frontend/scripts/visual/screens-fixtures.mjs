@@ -357,15 +357,10 @@ function occurrences(q) {
   return { from, to, data };
 }
 
-// ------------------------------------------------------------------ full: creditors and loans
+// ------------------------------------------------------------------ full: loans
 
-const CREDITORS = [
-  { id: 'cr-1', name: 'Иван Петров', isActive: true },
-  { id: 'cr-2', name: 'Банк Интеза', isActive: true },
-  { id: 'cr-3', name: 'Мария Ковач', isActive: true },
-  { id: 'cr-4', name: 'Старый знакомый', isActive: false },
-];
-const creditorName = (id) => CREDITORS.find((c) => c.id === id)?.name ?? '';
+// Issue #140: no creditor dictionary — a loan stores its creditor as a name; the names of saved loans are the suggestions.
+const LOAN_CREDITOR_NAME = 'Банк Интеза';
 
 function payment(id, amount, date, walletId = 'w-main') {
   return { id, operationId: `op-${id}`, walletId, amount: money(amount), paymentDate: date, isCounted: true, isOperationDeleted: false, createdAt: `${date}T11:00:00Z` };
@@ -384,7 +379,7 @@ const LOAN_SCHEDULE = Array.from({ length: 24 }, (_, i) => {
 });
 const LOAN = {
   id: 'l-1',
-  creditorId: 'cr-2',
+  creditorName: LOAN_CREDITOR_NAME,
   name: 'Автокредит',
   currencyId: CUR.usd.id,
   amountToRepay: money('10800'),
@@ -401,11 +396,13 @@ const LOAN = {
   updatedAt: '2026-11-15T10:00:00Z',
 };
 
+/** The server filter of GET /loans: the stored name equals the parameter ignoring case and edge spaces. */
+const sameCreditorName = (name, filter) => !filter?.trim() || name.toLowerCase() === filter.trim().toLowerCase();
+
 const remainingRow = (o) => ({
   id: o.id,
   name: o.name,
-  creditorId: o.creditorId,
-  creditorName: creditorName(o.creditorId),
+  creditorName: o.creditorName,
   remainingAmount: o.remainingAmount,
   convertedAmount: o.remainingAmount,
 });
@@ -567,8 +564,7 @@ function upcomingPayments(q) {
       convertedAmount: s.outstandingAmount,
       loanId: 'l-1',
       loanName: LOAN.name,
-      creditorId: 'cr-2',
-      creditorName: 'Банк Интеза',
+      creditorName: LOAN.creditorName,
       scheduleItemStatus: 'Expected',
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
@@ -758,8 +754,8 @@ const full = [
   ['/expense-categories', (_, q) => page(CATEGORIES.filter((c) => q.get('includeInactive') === 'true' || c.isActive))],
   ['/budgets', (_, q) => page(BUDGETS.filter((b) => !q.get('month') || b.month === q.get('month')))],
   ['/budgets/:id/execution', ([id]) => EXECUTIONS[id] ?? NOT_FOUND],
-  ['/creditors', (_, q) => page(CREDITORS.filter((c) => q.get('includeInactive') === 'true' || c.isActive))],
-  ['/loans', (_, q) => page([LOAN].filter((l) => !q.get('creditorId') || l.creditorId === q.get('creditorId')))],
+  ['/loans', (_, q) => page([LOAN].filter((l) => sameCreditorName(l.creditorName, q.get('creditorName'))))],
+  ['/loans/creditor-names', () => ({ data: [LOAN.creditorName] })],
   ['/loans/:id', ([id]) => (id === LOAN.id ? LOAN : NOT_FOUND)],
   ['/funds', (_, q) => page(q.get('includeClosed') === 'true' ? [...FUNDS, CLOSED_FUND] : FUNDS)],
   ['/funds/wallet-reservations', () => WALLET_RESERVATIONS],
@@ -786,8 +782,8 @@ const empty = [
   ['/expense-categories', () => page([])],
   ['/budgets', () => page([])],
   ['/budgets/:id/execution', () => NOT_FOUND],
-  ['/creditors', () => page([])],
   ['/loans', () => page([])],
+  ['/loans/creditor-names', () => ({ data: [] })],
   ['/loans/:id', () => NOT_FOUND],
   ['/funds', () => page([])],
   ['/funds/wallet-reservations', () => []],

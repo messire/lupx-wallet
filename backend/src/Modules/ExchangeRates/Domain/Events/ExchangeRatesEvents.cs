@@ -31,3 +31,10 @@ public sealed record ExchangeRateHistoryLoaded(
     DateTimeOffset At,
     IReadOnlyList<HistoryRangeLoaded> Loaded,
     IReadOnlyList<ExchangeRatePairFailure> Failed) : DomainEvent;
+
+/// <summary>
+/// #142 (ADR-0031): the user entered a rate by hand. <paramref name="RateDate"/> null — the latest rate of the pair; the pair
+/// is the stored one (a currency → the primary currency).
+/// </summary>
+public sealed record ExchangeRateSetManually(
+    DateTimeOffset At, CurrencyId FromCurrencyId, CurrencyId ToCurrencyId, decimal Rate, DateOnly? RateDate) : DomainEvent;

@@ -10,8 +10,12 @@ public sealed record ExpenseCategoryDto(Guid Id, string Name, bool IsActive, IRe
     /// <summary>R1b (ADR-0020 §2): necessary category.</summary>
     public bool IsNecessary { get; init; }
 
-    public static ExpenseCategoryDto FromDomain(ExpenseCategory entity) =>
-        new(entity.Id.Value, entity.Name, entity.IsActive, entity.OperationTypeIds.Select(x => x.Value).ToList())
+    /// <summary>The stored selected nodes (a command result: the selection was just normalized).</summary>
+    public static ExpenseCategoryDto FromDomain(ExpenseCategory entity) => FromDomain(entity, entity.OperationTypeIds.ToList());
+
+    /// <summary>ADR-0028: <paramref name="selectedNodes"/> — the minimal set of selected nodes by the current tree.</summary>
+    public static ExpenseCategoryDto FromDomain(ExpenseCategory entity, IReadOnlyList<OperationTypeId> selectedNodes) =>
+        new(entity.Id.Value, entity.Name, entity.IsActive, selectedNodes.Select(x => x.Value).ToList())
         {
             IsNecessary = entity.IsNecessary,
         };
@@ -20,10 +24,14 @@ public sealed record ExpenseCategoryDto(Guid Id, string Name, bool IsActive, IRe
 public sealed record ExpenseCategoryPageDto(IReadOnlyList<ExpenseCategoryDto> Data, string? NextCursor, bool HasMore);
 
 /// <summary>
-/// Checks the operation types of a category (ADR-0010 §5): each exists, has Expense behavior and is in
-/// no other category. A type newly added must be active; a member kept as is may have been deactivated.
+/// Checks and normalizes the selected tree nodes of a category (ADR-0010 §5, ADR-0028): each exists and has Expense
+/// behavior; a node newly added must be active (a member kept as is may have been archived); a node explicitly assigned
+/// to another category is a conflict (one node — one category). A node inside another category's branch is allowed — it
+/// is an exception of that branch. The result is the minimal set: repeats and nodes already covered by a selected
+/// ancestor of this category (by the current tree) are dropped, so every expense is counted once.
 /// </summary>
-public sealed class ExpenseCategoryMembershipPolicy(IOperationTypeLookup operationTypeLookup, IExpenseCategoryRepository repository)
+public sealed class ExpenseCategoryMembershipPolicy(
+    IOperationTypeLookup operationTypeLookup, IExpenseCategoryRepository repository, IOperationTypeTreeLookup typeTree)
 {
     public async Task<IReadOnlyList<OperationTypeId>> ValidateAsync(
         ExpenseCategory? category, IReadOnlyCollection<Guid> operationTypeIds, CancellationToken cancellationToken)
@@ -56,7 +64,24 @@ public sealed class ExpenseCategoryMembershipPolicy(IOperationTypeLookup operati
             }
         }
 
-        return ids;
+        if (ids.Count < 2)
+        {
+            return ids;
+        }
+
+        var otherOwners = new Dictionary<OperationTypeId, ExpenseCategoryId>();
+        foreach (var other in others)
+        {
+            foreach (var typeId in other.OperationTypeIds)
+            {
+                otherOwners.TryAdd(typeId, other.Id);
+            }
+        }
+
+        // A new category has no id yet: any id that no other category has stands for "this category".
+        var selfId = category?.Id ?? new ExpenseCategoryId(Guid.Empty);
+        return ExpenseCategoryMembershipResolver.NormalizeSelection(
+            selfId, ids, otherOwners, await typeTree.ListAsync(cancellationToken));
     }
 }
 
@@ -165,20 +190,26 @@ public sealed class DeleteExpenseCategoryCommandHandler(
 // ---- Get / List ----
 public sealed record GetExpenseCategoryQuery(Guid Id) : IRequest<ExpenseCategoryDto?>, IQuery<ExpenseCategoryDto?>;
 
-public sealed class GetExpenseCategoryQueryHandler(IExpenseCategoryRepository repository)
+public sealed class GetExpenseCategoryQueryHandler(IExpenseCategoryRepository repository, ExpenseCategoryMembershipReader membershipReader)
     : IRequestHandler<GetExpenseCategoryQuery, ExpenseCategoryDto?>
 {
     public async Task<ExpenseCategoryDto?> Handle(GetExpenseCategoryQuery request, CancellationToken cancellationToken)
     {
         var category = await repository.GetByIdAsync(new ExpenseCategoryId(request.Id), cancellationToken);
-        return category is null ? null : ExpenseCategoryDto.FromDomain(category);
+        if (category is null)
+        {
+            return null;
+        }
+
+        var membership = await membershipReader.ReadAsync(cancellationToken);
+        return ExpenseCategoryDto.FromDomain(category, membership.SelectedNodesOf(category.Id));
     }
 }
 
 public sealed record ListExpenseCategoriesQuery(bool IncludeInactive, string? Cursor, int Limit)
     : IRequest<ExpenseCategoryPageDto>, IQuery<ExpenseCategoryPageDto>;
 
-public sealed class ListExpenseCategoriesQueryHandler(IExpenseCategoryRepository repository)
+public sealed class ListExpenseCategoriesQueryHandler(IExpenseCategoryRepository repository, ExpenseCategoryMembershipReader membershipReader)
     : IRequestHandler<ListExpenseCategoriesQuery, ExpenseCategoryPageDto>
 {
     public async Task<ExpenseCategoryPageDto> Handle(ListExpenseCategoriesQuery request, CancellationToken cancellationToken)
@@ -189,6 +220,9 @@ public sealed class ListExpenseCategoriesQueryHandler(IExpenseCategoryRepository
         var nextCursor = page.HasMore && page.Items.Count > 0
             ? new CategoryCursor(page.Items[^1].Name, page.Items[^1].CreatedAt).Encode()
             : null;
-        return new ExpenseCategoryPageDto(page.Items.Select(ExpenseCategoryDto.FromDomain).ToList(), nextCursor, page.HasMore);
+        // ADR-0028: the minimal set of selected nodes by the current tree (a move may have made a stored node redundant).
+        var membership = await membershipReader.ReadAsync(cancellationToken);
+        return new ExpenseCategoryPageDto(
+            page.Items.Select(c => ExpenseCategoryDto.FromDomain(c, membership.SelectedNodesOf(c.Id))).ToList(), nextCursor, page.HasMore);
     }
 }

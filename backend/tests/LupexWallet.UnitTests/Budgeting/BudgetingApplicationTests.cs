@@ -24,6 +24,7 @@ public sealed class GetBudgetExecutionQueryHandlerTests
     private readonly IOperationFactsLookup _facts = Substitute.For<IOperationFactsLookup>();
     private readonly IExchangeRateLookup _rates = Substitute.For<IExchangeRateLookup>();
     private readonly ICurrencyLookup _currencies = Substitute.For<ICurrencyLookup>();
+    private readonly IOperationTypeTreeLookup _tree = Substitute.For<IOperationTypeTreeLookup>();
 
     public GetBudgetExecutionQueryHandlerTests()
     {
@@ -41,7 +42,8 @@ public sealed class GetBudgetExecutionQueryHandlerTests
         new(OperationId.New(), kind, type, amount, currency, date, isDeleted: false,
             [new PostingFact(AccountId.New(), WalletId.New(), currency, mainPosting, PostingRole.Main), .. spills]);
 
-    private GetBudgetExecutionQueryHandler Handler() => new(_budgets, _categories, _facts, _rates, _currencies);
+    private GetBudgetExecutionQueryHandler Handler() =>
+        new(_budgets, new ExpenseCategoryMembershipReader(_categories, _tree), _facts, _rates, _currencies);
 
     private (Budget Budget, ExpenseCategory Eating) Arrange(CurrencyId budgetCurrency, params OperationFact[] facts)
     {
@@ -159,18 +161,31 @@ public sealed class ExpenseCategoryMembershipPolicyTests
 {
     private readonly IOperationTypeLookup _types = Substitute.For<IOperationTypeLookup>();
     private readonly IExpenseCategoryRepository _categories = Substitute.For<IExpenseCategoryRepository>();
+    private readonly IOperationTypeTreeLookup _tree = Substitute.For<IOperationTypeTreeLookup>();
+    private readonly List<OperationTypeTreeNode> _nodes = [];
+
+    public ExpenseCategoryMembershipPolicyTests() => _tree.ListAsync(Arg.Any<CancellationToken>()).Returns(_ => _nodes);
+
+    private OperationTypeId AddType(OperationKind behavior, string name, OperationTypeId parent, bool isActive = true)
+    {
+        var id = AddType(behavior, name, isActive);
+        _nodes.RemoveAll(n => n.Id == id);
+        _nodes.Add(new OperationTypeTreeNode(id, parent, behavior, isActive, name));
+        return id;
+    }
 
     private OperationTypeId AddType(OperationKind behavior, string name, bool isActive = true)
     {
         var id = OperationTypeId.New();
         _types.GetAsync(id, Arg.Any<CancellationToken>()).Returns(new OperationTypeLookupResult(id, name, behavior, isActive));
+        _nodes.Add(new OperationTypeTreeNode(id, null, behavior, isActive, name));
         return id;
     }
 
     private ExpenseCategoryMembershipPolicy Policy(params ExpenseCategory[] existing)
     {
         _categories.GetAllAsync(Arg.Any<CancellationToken>()).Returns(existing);
-        return new ExpenseCategoryMembershipPolicy(_types, _categories);
+        return new ExpenseCategoryMembershipPolicy(_types, _categories, _tree);
     }
 
     [Fact]
@@ -202,5 +217,31 @@ public sealed class ExpenseCategoryMembershipPolicyTests
             .Should().Equal(food, oldType);
         await FluentActions.Awaiting(() => policy.ValidateAsync(self, [newInactive.Value], CancellationToken.None))
             .Should().ThrowAsync<OperationTypeInactiveForCategoryException>();
+    }
+
+    [Fact]
+    public async Task Normalizes_DescendantsOfASelectedNode_InEitherOrder_ButKeepsAnExceptionInsideAnotherCategory()
+    {
+        // Issue #141: «Еда и напитки» / «Мясо» / «Курица», «Алкоголь» explicitly in another category, «Пиво» under it.
+        var drinks = AddType(OperationKind.Expense, "Еда и напитки");
+        var meat = AddType(OperationKind.Expense, "Мясо", drinks);
+        var chicken = AddType(OperationKind.Expense, "Курица", meat);
+        var alcohol = AddType(OperationKind.Expense, "Алкоголь", drinks);
+        var beer = AddType(OperationKind.Expense, "Пиво", alcohol);
+        var alcoholCategory = ExpenseCategory.Create(ExpenseCategoryId.New(), "Алкоголь", [alcohol]);
+        var policy = Policy(alcoholCategory);
+
+        (await policy.ValidateAsync(null, [meat.Value, chicken.Value, drinks.Value], CancellationToken.None))
+            .Should().Equal(drinks);
+        (await policy.ValidateAsync(null, [drinks.Value, chicken.Value, meat.Value, drinks.Value], CancellationToken.None))
+            .Should().Equal(drinks);
+        (await policy.ValidateAsync(null, [meat.Value, chicken.Value], CancellationToken.None))
+            .Should().Equal(meat);
+        // «Пиво» is under the «Алкоголь» exception: selecting it in the parent's category is a new, nearer assignment.
+        (await policy.ValidateAsync(null, [drinks.Value, beer.Value], CancellationToken.None))
+            .Should().Equal(drinks, beer);
+        // The same node explicitly in two categories is still a conflict.
+        await FluentActions.Awaiting(() => policy.ValidateAsync(null, [drinks.Value, alcohol.Value], CancellationToken.None))
+            .Should().ThrowAsync<OperationTypeAlreadyInCategoryException>();
     }
 }

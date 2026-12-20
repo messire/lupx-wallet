@@ -33,6 +33,8 @@ public static class BudgetingModuleExtensions
         services.AddScoped<BudgetSelectionReader>();
         services.AddScoped<IBudgetingUnitOfWork, BudgetingUnitOfWork>();
         services.AddScoped<ExpenseCategoryMembershipPolicy>();
+        // ADR-0028: the one resolution of category membership by branches of the operation type tree.
+        services.AddScoped<ExpenseCategoryMembershipReader>();
 
         // ADR-0017 §8: исполнение бюджетов и членство категорий для финансового плана (Reporting).
         services.AddScoped<IBudgetAnalyticsSource, BudgetAnalyticsSource>();

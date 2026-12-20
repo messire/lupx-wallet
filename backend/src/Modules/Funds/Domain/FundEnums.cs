@@ -18,9 +18,6 @@ public enum FundReleaseReason
 
     /// <summary>A spending of the fund or a payment of the linked loan released the reserve (ADR-0010 §4, B9).</summary>
     LinkedPayment,
-
-    /// <summary>The executed amount of a schedule occurrence was decreased or undone (R3).</summary>
-    ContributionUndone,
 }
 
 /// <summary>Why an allocation was created or increased.</summary>
@@ -34,9 +31,6 @@ public enum FundReserveReason
     /// came back (ADR-0010 §4, B9), within the wallet's free funds.
     /// </summary>
     LinkedPaymentDeleted,
-
-    /// <summary>A schedule occurrence was executed (R3, ADR-0020 §4).</summary>
-    Contribution,
 }
 
 /// <summary>

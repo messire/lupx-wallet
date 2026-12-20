@@ -18,7 +18,7 @@ public sealed record CreateFundCommand(
     DateOnly? StartDate,
     Guid? LinkedLoanId) : IRequest<FundDto>, ICommand<FundDto>
 {
-    /// <summary>R3 (ADR-0020 §4): target date, priority, strategy and its schedule; null — Manual with priority 0.</summary>
+    /// <summary>ADR-0020 §4: target date and priority; null — no target date, priority 0.</summary>
     public FundPlanningValues? Planning { get; init; }
 
     /// <summary>#125: Goal or Debt; null — Unclassified (a request of the old API without a type).</summary>
@@ -30,7 +30,6 @@ public sealed class CreateFundCommandHandler(
     IFundsUnitOfWork unitOfWork,
     ICurrencyLookup currencyLookup,
     FundViewBuilder viewBuilder,
-    FundPlanningValidator? planningValidator = null,
     IBusinessDateProvider? businessDateProvider = null) : IRequestHandler<CreateFundCommand, FundDto>
 {
     public async Task<FundDto> Handle(CreateFundCommand request, CancellationToken cancellationToken)
@@ -50,16 +49,12 @@ public sealed class CreateFundCommandHandler(
 
         var planning = request.Planning ?? FundPlanningValues.Default;
         Fund.ValidatePlanning(planning);
-        if (planningValidator is not null)
-        {
-            await planningValidator.EnsureAccountAsync(planning, cancellationToken);
-        }
 
         var today = businessDateProvider is null ? (DateOnly?)null : (await businessDateProvider.GetAsync(cancellationToken)).Today;
         // #125: a new fund counts from the business date of its creation (the start date is no longer entered).
         var fund = Fund.Create(
             FundId.New(), request.Name, request.TargetAmount, currencyId, request.CreditorName,
-            today ?? DateOnly.FromDateTime(DateTime.UtcNow), linkedLoanId: null, planning, today, request.Kind ?? FundKind.Unclassified);
+            today ?? DateOnly.FromDateTime(DateTime.UtcNow), linkedLoanId: null, planning, request.Kind ?? FundKind.Unclassified);
 
         repository.Add(fund);
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -59,7 +59,6 @@ public sealed class FinancialPlanMatrixAttributionTests
         public bool Fund { get; init; }
         public bool RentPaidWithFoodType { get; init; }
         public List<PlanLedgerOperationInput> Extra { get; } = [];
-        public List<PlanReserveOccurrenceInput> Reserves { get; } = [];
         public List<FinancialPlanEntryView> ExtraEntries { get; } = [];
     }
 
@@ -198,7 +197,7 @@ public sealed class FinancialPlanMatrixAttributionTests
         var input = new FinancialPlanInput(
             asOf, from, to, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()),
             [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1))], closings,
-            occurrences, loans, ledger, [], Budgets: budgets, Funds: funds, ReserveOccurrences: s.Reserves)
+            occurrences, loans, ledger, [], Budgets: budgets, Funds: funds)
         {
             AssignmentPlans = [GetFinancialPlanQueryHandler.ToAssignmentPlan(plan)],
         };
@@ -206,17 +205,23 @@ public sealed class FinancialPlanMatrixAttributionTests
         return FinancialPlanCalculator.Calculate(input, rates);
     }
 
-    private static FinancialPlanMatrix Matrix(Scenario s, IReadOnlyList<MatrixFundRecord>? records = null, IReadOnlyList<MatrixIntent>? intents = null)
+    private static FinancialPlanMatrix Matrix(
+        Scenario s, IReadOnlyList<MatrixFundRecord>? records = null, IReadOnlyList<MatrixIntent>? intents = null,
+        IReadOnlyList<MatrixFundMonthFact>? facts = null)
     {
         var plan = Definition(s);
-        return FinancialPlanMatrixBuilder.Build(plan, Project(s, plan), new MatrixInputs(intents ?? [], records ?? [], [], [], null));
+        return FinancialPlanMatrixBuilder.Build(plan, Project(s, plan), new MatrixInputs(intents ?? [], records ?? [], facts ?? [], [], null));
     }
+
+    /// <summary>#139: the reserve movements of the goal fund of a month (plan currency).</summary>
+    private static MatrixFundMonthFact Fact(DateOnly date, decimal? amount) =>
+        new(Goal.Value, new DateOnly(date.Year, date.Month, 1), false, amount, [new MatrixFundFact(Goal.Value, date, amount)]);
 
     private static MatrixFundRecord Record(DateOnly original, decimal planned, decimal executed, bool cancelled = false, bool valued = true) => new(
         Goal.Value, FixedSchedule, $"{FixedSchedule}:1:{original:yyyy-MM-dd}", original, Usd, planned, executed,
         valued ? planned : null, valued ? executed : null, cancelled);
 
-    private static FinancialPlanExpansionView Expansion(Scenario s, IReadOnlyList<MatrixFundFact>? fundFacts = null)
+    private static FinancialPlanExpansionView Expansion(Scenario s, IReadOnlyList<MatrixFundMonthFact>? fundFacts = null)
     {
         var plan = Definition(s);
         return FinancialPlanExpansionService.Map(plan, Project(s, plan), fundFacts ?? []);
@@ -360,55 +365,40 @@ public sealed class FinancialPlanMatrixAttributionTests
         december.Expense.Actual.Should().Be(300m, "not 600");
     }
 
-    // ---- 2. An executed fund contribution stays assigned ----
-
-    private static PlanReserveOccurrenceInput Contribution(DateOnly date, decimal amount, DateOnly? original = null) =>
-        new(FixedSchedule, Goal, Cash, Main, Usd, date, amount, DateTimeOffset.UnixEpoch)
-        {
-            IsStrategy = true,
-            Strategy = "Fixed",
-            OriginalDate = original ?? date,
-        };
+    // ---- 2. A legacy executed fund contribution stays assigned (#139: read from the history, no schedule) ----
 
     [Fact]
-    public void Executed_fixed_contribution_keeps_assigned_100_actual_100_rest_0_and_unallocated()
+    public void Executed_legacy_contribution_keeps_assigned_100_actual_100_rest_0_and_unallocated()
     {
-        var before = new Scenario { Fund = true, AsOf = D(12, 10) };
-        before.Reserves.Add(Contribution(D(12, 15), 100m));
-        before.Reserves.Add(Contribution(D(1, 15), 100m));
-        var planned = Month(Matrix(before), 12);
-        Item(planned, Goal.Value).Amounts.Planned.Should().Be(100m);
-
-        // Executed on the 15th: Funds no longer lists the occurrence, the fact is 100 by the occurrence date.
         var after = new Scenario { Fund = true, AsOf = D(12, 20) };
-        after.Reserves.Add(Contribution(D(1, 15), 100m));
-        var facts = new[] { new MatrixFundFact(Goal.Value, D(12, 15), 100m) };
-        var december = Month(Matrix(after, [Record(D(12, 15), 100m, 100m)]), 12);
+        var facts = new[] { Fact(D(12, 15), 100m) };
+        var december = Month(Matrix(after, [Record(D(12, 15), 100m, 100m)], facts: facts), 12);
         var fund = Item(december, Goal.Value);
         fund.Amounts.Planned.Should().Be(100m);
         fund.Amounts.Actual.Should().Be(100m);
         fund.Amounts.Remaining.Should().Be(0m);
         fund.Amounts.Forecast.Should().Be(100m);
-        december.Unallocated.Should().Be(planned.Unallocated, "an execution does not free the assignment");
         Expansion(after, facts).Months.Single(m => m.Month == D(12, 1)).Assigned.Should().Be(600m);
+        Month(Matrix(after), 1).Items.Single(i => i.SourceId == Goal.Value).Amounts.Planned
+            .Should().BeNull("#139: no contribution of an old schedule is planned in a future month");
     }
 
     [Fact]
-    public void Partially_executed_and_cancelled_contributions_keep_executed_plus_still_expected()
+    public void Partially_executed_and_cancelled_contributions_keep_the_executed_part_and_never_plan_the_rest()
     {
-        // 60 of 100 executed on the 15th, the rest 40 is open (Funds dates it at asOf).
+        // 60 of 100 executed on the 15th; #139: the rest 40 is not planned any more (no forecast of it).
+        var facts = new[] { Fact(D(12, 15), 60m) };
         var partial = new Scenario { Fund = true, AsOf = D(12, 20) };
-        partial.Reserves.Add(Contribution(D(12, 20), 40m, D(12, 15)));
-        var fund = Item(Month(Matrix(partial, [Record(D(12, 15), 100m, 60m)]), 12), Goal.Value).Amounts;
+        var fund = Item(Month(Matrix(partial, [Record(D(12, 15), 100m, 60m)], facts: facts), 12), Goal.Value).Amounts;
         fund.Planned.Should().Be(100m);
         fund.Actual.Should().Be(60m);
         fund.Remaining.Should().Be(40m);
-        fund.Forecast.Should().Be(100m);
+        fund.Forecast.Should().Be(60m);
 
         // The rest 40 cancelled (ADR-0025 §1 `Fund`): without a capture the open month keeps the planned amount of the record;
         // the explicit capture of the cancellation (Known 60) changes the planned amount of the open month.
         var records = new[] { Record(D(12, 15), 100m, 60m, cancelled: true) };
-        var uncaptured = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, records), 12), Goal.Value).Amounts;
+        var uncaptured = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, records, facts: facts), 12), Goal.Value).Amounts;
         uncaptured.Planned.Should().Be(100m);
         uncaptured.Forecast.Should().Be(60m);
         uncaptured.ForecastDeviation.Should().Be(-40m);
@@ -417,7 +407,7 @@ public sealed class FinancialPlanMatrixAttributionTests
             new MatrixIntent(D(12, 1), FinancialPlanEntryKind.Fund, Goal.Value, records[0].Key, D(12, 15), 60m, "Known", D(12, 20)),
             new MatrixIntent(D(12, 1), FinancialPlanEntryKind.Fund, Goal.Value, "*", null, null, "Captured", D(12, 20)),
         };
-        var cancelled = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, records, intents), 12), Goal.Value).Amounts;
+        var cancelled = Item(Month(Matrix(new Scenario { Fund = true, AsOf = D(12, 20) }, records, intents, facts), 12), Goal.Value).Amounts;
         cancelled.Planned.Should().Be(60m);
         cancelled.Remaining.Should().Be(0m);
     }
@@ -426,20 +416,19 @@ public sealed class FinancialPlanMatrixAttributionTests
     public void Closed_month_contribution_is_its_fact_and_an_unknown_fact_makes_the_month_partial_not_zero()
     {
         var scenario = new Scenario { Fund = true, AsOf = D(1, 12) };
-        scenario.Reserves.Add(Contribution(D(1, 15), 100m));
-        var december = Month(Matrix(scenario, [Record(D(12, 15), 100m, 100m)]), 12);
+        var december = Month(Matrix(scenario, [Record(D(12, 15), 100m, 100m)], facts: [Fact(D(12, 15), 100m)]), 12);
         december.Closed.Should().BeTrue();
         Item(december, Goal.Value).Amounts.Planned.Should().Be(100m);
         Item(december, Goal.Value).Amounts.Remaining.Should().Be(0m);
 
-        var unknown = Matrix(scenario, [Record(D(12, 15), 100m, 100m, valued: false)]);
+        var unknown = Matrix(scenario, [Record(D(12, 15), 100m, 100m, valued: false)], facts: [Fact(D(12, 15), null)]);
         var month = Month(unknown, 12);
         Item(month, Goal.Value).Status.Should().Be("RateMissing");
         month.EffectiveAssigned.Should().BeNull();
         month.Unallocated.Should().BeNull();
         month.CoverageStatus.Should().Be(PlanCoverageStatus.Partial);
         unknown.Totals.Unallocated.Should().BeNull();
-        var expansion = Expansion(scenario, [new MatrixFundFact(Goal.Value, D(12, 15), null)]);
+        var expansion = Expansion(scenario, [Fact(D(12, 15), null)]);
         expansion.Months.Single(m => m.Month == D(12, 1)).Assigned.Should().BeNull();
         expansion.CoverageStatus.Should().Be("Partial");
     }

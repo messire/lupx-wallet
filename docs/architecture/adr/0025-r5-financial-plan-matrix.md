@@ -2,6 +2,8 @@
 
 ## Статус
 
+> **#139 (2026-12-20):** §1 — план ссылки `Fund` в открытом месяце `null` (`NoPlannedAmount`), шаблон `NoAmount`; факт фонда — сальдированные движения журнала резервов; «Резерв вне плана» — ручные резервы фондов вне плана; §2 — порт `IFundReservePlansSource` заменён `IFundContributionFactsSource`; окно Surplus («Последствия») удалено — [ADR-0028](./0028-fund-contribution-schedules-removed.md).
+
 > **#125–#127 (2026-12-16):** §4: в группе «Цели и накопления» — «Накопление на цель» (выбор существующей цели) и «Погашение долгов»; полная форма фонда из плана не открывается; действие `EditItemAmount`, `fundBudget` и `debtQueue` в матрице — [ADR-0027](./0027-fund-kinds-debt-queue-and-plan-budget-items.md).
 
 > **#121 (2026-12-16):** «Создать новую» кредит в кабинете — одна форма с графиком из ежемесячного платежа и срока, второго шага «график» нет (§4) — [ADR-0026](./0026-loan-schedule-as-source-of-truth.md) §9.
@@ -60,7 +62,7 @@
 
 ### 2. Порты
 - `IFinancialPlansSource.ListIntentsAsync(id)` (Planning → Reporting): зафиксированные намерения плана (ADR-0024 §5). *Заменено 2026-12-16, #114: `GetRevisionAsync(id, number?)` — ревизия как baseline.*
-- `IFundReservePlansSource.ListContributionRecordsAsync(from, to)` (Funds → Reporting): все записи исполнения взносов с исходной датой в периоде — ключ, фонд, счёт и валюта, `PlannedAmount` (`null` — Surplus), `ExecutedAmount`, `RemainderCancelled` (в том числе записи с исполненным 0 — сверка, сохранённое обязательство). Заменяет `ListContributionFactsAsync` (факт = записи с исполненным > 0, как раньше); в валюту плана — по последнему курсу через `IExchangeRateLookup`. Новых таблиц у Funds нет.
+- ~~`IFundReservePlansSource.ListContributionRecordsAsync(from, to)` (Funds → Reporting): все записи исполнения взносов с исходной датой в периоде — ключ, фонд, счёт и валюта, `PlannedAmount` (`null` — Surplus), `ExecutedAmount`, `RemainderCancelled` (в том числе записи с исполненным 0 — сверка, сохранённое обязательство). Заменяет `ListContributionFactsAsync` (факт = записи с исполненным > 0, как раньше); в валюту плана — по последнему курсу через `IExchangeRateLookup`. Новых таблиц у Funds нет.~~ *Заменено 2026-12-20, #139 ([ADR-0028](./0028-fund-contribution-schedules-removed.md) §2): `IFundContributionFactsSource` (Funds → Reporting) — `ListReserveMovementsAsync(from, to)` (движения журнала резервов по фонду, счёту, дате и причине) и `ListContributionRecordsAsync(from, to)` (старые записи исполнения R3 — только плановый номинал прошлых месяцев и часть исполнения до начала журнала, `PreJournalAmount`). Факт фонда — сальдированные по месяцу движения, не текущий остаток.*
 - `FinancialPlanCalculator.BuildAssignments` для закрытых месяцев считает факт назначения (без оценки) — без изменений; ответы `GET /reporting/financial-plan` и `daily-finance` от этого не меняются.
 
 ### 3. Сверка с главной и применимость

@@ -125,7 +125,7 @@ public static class FinancialPlanCalculator
             BuildMovements();
             BuildBudgetEstimates();
             BuildAssignments();
-            BuildPlannedReservesAndReleases();
+            BuildPlannedReserves();
             BuildTrajectory();
             CollectGlobalForecastReasons();
 
@@ -475,17 +475,11 @@ public static class FinancialPlanCalculator
             // releases the reserve only on its known account: the pair (wallet, currency) of the payment — the plan wallet or the
             // loan's default wallet, and the payment currency. No account (no wallet, no such account, archived, outside the scope)
             // — no release, no guess from the reserves or the primary wallet, no spill (UnknownSource; the dependent metrics are
-            // partial). #95: a fund counts as linked when it has a reserve to release by the payment date — a real allocation now
-            // or an open reserve plan occurrence dated from asOf up to the payment; the amounts are simulated chronologically by
-            // ApplyReleases (ReserveReleaseSimulator over the real allocations and the covered planned reserves).
+            // partial). #95: a fund counts as linked when it has a reserve to release — a real allocation now (#139: a fund has no
+            // contribution schedule of its own any more); the amounts are simulated chronologically by ApplyReleases
+            // (ReserveReleaseSimulator over the real allocations and the covered planned reserves).
             var fundsWithReserve = input.FundAllocations.Where(f => f.Amount > 0m).Select(f => f.FundId).ToHashSet();
             var activeFunds = input.FundList.ToDictionary(f => f.FundId);
-            var firstPlannedReserve = input.ReserveOccurrenceList
-                .Where(o => o.Date >= _asOf)
-                .GroupBy(o => o.FundId)
-                .ToDictionary(g => g.Key, g => g.Min(o => o.Date));
-            bool HasReserveBy(FundId fundId, DateOnly date) =>
-                fundsWithReserve.Contains(fundId) || (firstPlannedReserve.TryGetValue(fundId, out var first) && first <= date);
             var accountOf = _accounts.Values
                 .GroupBy(a => (a.WalletId, a.CurrencyId))
                 .ToDictionary(g => g.Key, g => g.First());
@@ -500,11 +494,11 @@ public static class FinancialPlanCalculator
                 IReadOnlyList<FundId> funds = item.SourceType switch
                 {
                     PlanScheduleSourceType.PlannedOccurrence when linkedFundsOfPlan.TryGetValue(item.PlannedTransactionId!.Value, out var fundId)
-                                                                && activeFunds.ContainsKey(fundId) && HasReserveBy(fundId, date) => [fundId],
+                                                                && activeFunds.ContainsKey(fundId) && fundsWithReserve.Contains(fundId) => [fundId],
                     PlanScheduleSourceType.LoanScheduleItem => input.FundAllocations
                         .Where(f => f.LinkedLoanId == item.LoanId && f.Amount > 0m)
                         .Select(f => f.FundId)
-                        .Concat(input.FundList.Where(f => f.LinkedLoanId == item.LoanId && HasReserveBy(f.FundId, date)).Select(f => f.FundId))
+                        .Concat(input.FundList.Where(f => f.LinkedLoanId == item.LoanId && fundsWithReserve.Contains(f.FundId)).Select(f => f.FundId))
                         .Distinct()
                         .OrderBy(f => activeFunds.TryGetValue(f, out var fund) ? fund.CreatedAt : DateTimeOffset.MaxValue)
                         .ToList(),
@@ -534,7 +528,7 @@ public static class FinancialPlanCalculator
                 _movements.Add(Movement(item, date, PlanScopeMembership.InScope, PlanReserveReleaseStatus.Released));
             }
 
-            ApplyReleases([]);
+            ApplyReleases();
 
             // scope=Wallets: walletless plans and loan payments are still expected, but they are not attributed to the
             // chosen wallets (ADR-0017 §3) — listed as Unassigned movements, outside the trajectory and forecast totals.
@@ -585,25 +579,13 @@ public static class FinancialPlanCalculator
         /// <summary>The fund-linked forecast payments with a known account (status Released), in schedule order.</summary>
         private readonly List<(MovementKey Key, ReserveReleaseRequest Request)> _releaseRequests = [];
 
-        /// <summary>Total released by the last <see cref="ApplyReleases"/> (calculation currency).</summary>
-        private decimal _releasedTotal = -1m;
-
-        /// <summary>
-        /// How many times the planned reserves are recalculated with the releases they allow (#95); stops earlier once stable.
-        /// Each pass carries the chain reserve → release → next reserve at least one event further in date order, so the number of
-        /// planned reserves plus linked payments (+1 for the check pass) always reaches the end of the chain (review of PR #101: a
-        /// fixed cap of 4 left a fifth chained reserve uncovered).
-        /// </summary>
-        private int MaxReleaseIterations => _plannedReserves.Count + _releaseRequests.Count + 1;
-
         /// <summary>
         /// #95 (replaces the «current allocations only» limit of ADR-0022 §3): releases of the fund-linked payments simulated
-        /// chronologically by date, fund and account over the real allocations and the covered planned reserves
-        /// (<paramref name="topUps"/>, from their dates) — never more than the payment and what is reserved there and not
-        /// released yet; the real allocations are not changed. Sets <see cref="PlanForecastMovement.Releases"/>; true when the
-        /// total released changed.
+        /// chronologically by date, fund and account over the real allocations — never more than the payment and what is reserved
+        /// there and not released yet; the real allocations are not changed. Sets <see cref="PlanForecastMovement.Releases"/>. #139: the
+        /// planned reserves (budget items of a saved plan) have no account, so they never top up a release.
         /// </summary>
-        private bool ApplyReleases(IReadOnlyList<ReserveTopUp> topUps)
+        private void ApplyReleases()
         {
             var createdAt = input.FundList.ToDictionary(f => f.FundId, f => f.CreatedAt.UtcDateTime);
             var simulation = ReserveReleaseSimulator.Simulate(
@@ -611,7 +593,7 @@ public static class FinancialPlanCalculator
                     .Where(a => a.Amount > 0m && createdAt.ContainsKey(a.FundId))
                     .Select(a => new ReserveAllocationState(a.FundId, a.AccountId, createdAt[a.FundId], a.Amount))
                     .ToList(),
-                topUps.Where(t => createdAt.ContainsKey(t.FundId)).ToList(),
+                [],
                 _releaseRequests.Select(r => r.Request).ToList());
             var outcomes = simulation.Outcomes.ToDictionary(o => o.Key);
             var byKey = _releaseRequests.ToDictionary(r => r.Key, r => outcomes[r.Request.Key]);
@@ -631,34 +613,6 @@ public static class FinancialPlanCalculator
             }
 
             _attributedMovements = null;
-            var total = _movements.Sum(m => m.ReleasedConverted);
-            var changed = total != _releasedTotal;
-            _releasedTotal = total;
-            return changed;
-        }
-
-        /// <summary>The covered parts of the planned reserves as releasable top-ups from their dates (account currency).</summary>
-        private List<ReserveTopUp> PlannedTopUps()
-        {
-            var createdAt = input.FundList.ToDictionary(f => f.FundId, f => f.CreatedAt.UtcDateTime);
-            return _plannedReserves
-                .Where(p => p.AccountId is not null && p.CoveredInAccountCurrency is > 0m && createdAt.ContainsKey(p.FundId))
-                .Select(p => new ReserveTopUp(p.FundId, p.AccountId!.Value, createdAt[p.FundId], p.Date, p.CoveredInAccountCurrency!.Value))
-                .ToList();
-        }
-
-        /// <summary>
-        /// The planned reserves and the releases depend on each other (a release frees money for a later reserve of the account, a
-        /// covered reserve can be released by a later payment): recalculate both until the releases are stable (#95). The last
-        /// releases are always computed from the last planned reserves, so a release never exceeds a covered reserve.
-        /// </summary>
-        private void BuildPlannedReservesAndReleases()
-        {
-            BuildPlannedReserves();
-            for (var iteration = 1; _releaseRequests.Count > 0 && ApplyReleases(PlannedTopUps()) && iteration < MaxReleaseIterations; iteration++)
-            {
-                BuildPlannedReserves();
-            }
         }
 
         private void CollectGlobalForecastReasons()
@@ -864,21 +818,10 @@ public static class FinancialPlanCalculator
         private decimal ProjectedReserved(DateOnly date) => _trajectory.ReservedAt(date);
 
         /// <summary>
-        /// Open occurrences of the reserve schedules (manual plans and automatic strategies, R3) dated within [asOf, To] on the
-        /// accounts of the scope. Order: the obligations first — every non-Surplus occurrence by date, then priority (higher
-        /// first), fund id and schedule id (ADR-0020 §4: priority, then a stable id; replaces the CreatedAt order of ADR-0017
-        /// §14) — then the Surplus occurrences date by date. Covered = min(requested, max(0, free on the account at the end of
-        /// the day)), never more than what is left to set aside for the fund (target − spent − reserved − already covered
-        /// planned reserves, in the fund currency by Latest); the uncovered part is a shortfall, not a reserve; the part above
-        /// what is left to set aside is neither (TargetReached). Free on the account (account currency) = its balance on asOf −
-        /// the allocations of the active funds on it + the still expected movements of the account up to the day (a loan payment
-        /// goes to the account of the loan currency in the loan's default wallet, with its release) − the planned
-        /// reserves of the account covered earlier. A Surplus occurrence requests min(left to set aside, the lowest free on the
-        /// mandatory trajectory — obligations, necessary budgets, releases and the reserves already planned, without the
-        /// discretionary budgets — from its date up to the day before the next Surplus date, or To), shared by priority; nothing
-        /// free — NoSurplus, 0, and nobody else's reserve is touched. An archived, deleted or missing account gives a shortfall
-        /// of the whole amount (AccountUnavailable, the reserves are partial). Without a rate, or an automatic amount that needs
-        /// a missing rate, the occurrence is in the exclusions and outside the trajectory.
+        /// #126/#127, #139: the planned reserves are the distributions of the budget items of the applied saved plans («Погашение
+        /// долгов», «Накопление на цель») within [asOf, To] — a fund has no contribution schedule of its own any more (the legacy
+        /// reserve plans and strategies are never read). Each distribution shares the same «left to set aside» of every fund, so a
+        /// contribution is never reserved twice.
         /// </summary>
         private void BuildPlannedReserves()
         {
@@ -886,209 +829,16 @@ public static class FinancialPlanCalculator
             _fundBudgets.Clear();
             _fundCoveredOn.Clear();
             _fundRateMissing.Clear();
-            if (input.To < _asOf || (input.ReserveOccurrenceList.Count == 0 && input.FundBudgets.Count == 0))
+            if (input.To < _asOf || input.FundBudgets.Count == 0)
             {
                 return;
             }
 
             var funds = input.FundList.ToDictionary(f => f.FundId);
             var leftToSetAside = new Dictionary<FundId, decimal>();
-            // Covered reserves by account and date: a reserve takes money from its date on, so an earlier occurrence (a
-            // Surplus one, planned after the obligations) sees only the reserves dated up to its own date and may not take
-            // money a later covered reserve still needs (review of PR #89).
-            var coveredOnAccount = new List<(AccountId AccountId, DateOnly Date, decimal Amount)>();
-            var accountOf = _accounts.Values
-                .GroupBy(a => (a.WalletId, a.CurrencyId))
-                .ToDictionary(g => g.Key, g => g.First().AccountId);
-            var accountMovements = _items
-                // R1b: a loan payment with the loan's default wallet is debited from that account too (its release is added below,
-                // so the payment and the release cancel out and a later reserve plan cannot reserve money already paid out).
-                .Where(i => i.SourceType is PlanScheduleSourceType.PlannedOccurrence or PlanScheduleSourceType.LoanScheduleItem
-                            && i.WalletId is not null && i.ProjectionDate is not null)
-                .Where(i => accountOf.ContainsKey((i.WalletId!.Value, i.CurrencyId)))
-                .Select(i => (
-                    AccountId: accountOf[(i.WalletId!.Value, i.CurrencyId)],
-                    Date: i.ProjectionDate!.Value,
-                    Signed: i.Direction == PlanDirection.Income ? i.Remaining.Amount : -i.Remaining.Amount))
-                // R1b: a release on the account frees its money for the later reserve plans of the account.
-                .Concat(_movements.SelectMany(m => m.Releases.Select(r => (r.AccountId, Date: m.ProjectionDate, Signed: r.Amount.Amount))))
-                .ToList();
-
-            // #126/#127: in a month of a budget item of the saved plan the item is authoritative for its funds — their own schedule
-            // occurrences of that month are not added (an open remainder of an earlier occurrence, dated asOf, is kept).
-            var budgeted = BudgetedFundMonths(funds);
-            var open = input.ReserveOccurrenceList
-                .Where(o => o.Date >= _asOf && o.Date <= input.To)
-                .Where(o => !budgeted.Contains((o.FundId, MonthStartOf(o.OriginalDate ?? o.Date))))
-                .OrderBy(o => o.Date)
-                .ThenByDescending(o => o.Priority)
-                .ThenBy(o => o.FundId.Value)
-                .ThenBy(o => o.PlanCreatedAt)
-                .ThenBy(o => o.ReservePlanId)
-                .ToList();
-
-            // The obligations and the budget items date by date (a budget item after the occurrences of its date): the budget
-            // shares the same «left to set aside» of every fund, so a contribution is never reserved twice.
-            var budgetEvents = BudgetEvents();
-            var obligationDates = open.Where(o => !o.IsSurplus).Select(o => o.Date).Concat(budgetEvents.Select(b => b.Date)).Distinct().Order();
-            foreach (var date in obligationDates)
+            foreach (var budget in BudgetEvents())
             {
-                foreach (var o in open.Where(o => !o.IsSurplus && o.Date == date))
-                {
-                    Plan(o, o.Amount);
-                }
-
-                foreach (var budget in budgetEvents.Where(b => b.Date == date))
-                {
-                    DistributeBudget(budget.Input, budget.Date, budget.Distributable, funds, leftToSetAside);
-                }
-            }
-
-            // #95: a Surplus contribution keeps money for every obligation of the horizon — up to To, which is the end of the
-            // active saved plan in its own projection (option A, the amounts then come through SurplusAmounts) — not only up to
-            // the next Surplus date: a reserve stays until it is released, so an earlier contribution would otherwise leave a later
-            // obligation uncovered. Checkpoints are the intraday ones of R2 (obligations before the incomes of a day).
-            var surplusDates = open.Where(o => o.IsSurplus).Select(o => o.Date).Distinct().OrderBy(d => d).ToList();
-            foreach (var date in surplusDates)
-            {
-                var available = Math.Max(0m, MandatoryFreeMinimum(date, input.To));
-                foreach (var o in open.Where(o => o.IsSurplus && o.Date == date))
-                {
-                    var known = o.AccountId is { } id && _accounts.ContainsKey(id);
-                    decimal? requested = null;
-                    decimal? coveredCap = null;
-                    if (known && input.SurplusAmounts is { } horizon && horizon.TryGetValue((o.ReservePlanId, o.Date), out var fixedAmount))
-                    {
-                        // Option A: the amount of the window up to the end of the saved plan (never more than this window allows), and
-                        // no more covered than there — the account also keeps money for its mandatory reserves after To.
-                        requested = fixedAmount.Required is { } amount && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } windowMax
-                            ? Math.Min(amount, windowMax)
-                            : null;
-                        coveredCap = fixedAmount.Covered;
-                    }
-                    else if (known && ToBudgetCurrency(available, valuation.TargetCurrencyId, o.CurrencyId) is { } inAccount
-                             && !(funds.TryGetValue(o.FundId, out var surplusFund) && LeftInFundCurrency(surplusFund, leftToSetAside) is null))
-                    {
-                        requested = Math.Min(inAccount, LeftToSetAside(o, funds, leftToSetAside) ?? inAccount);
-                    }
-
-                    var planned = Plan(o, requested, surplus: true, coveredCap);
-                    available = Math.Max(0m, available - (planned?.Reserved ?? 0m));
-                }
-            }
-
-            PlanPlannedReserve? Plan(PlanReserveOccurrenceInput o, decimal? requested, bool surplus = false, decimal? coveredCap = null)
-            {
-                PlanAccountInput? account = null;
-                var known = o.AccountId is { } accountId && _accounts.TryGetValue(accountId, out account);
-                if (known ? !_scope.ContainsAccount(account!.WalletId, account.AccountId) : !_scope.UnassignedInScope)
-                {
-                    return null;
-                }
-
-                funds.TryGetValue(o.FundId, out var fund);
-                var amount = requested ?? 0m;
-                var covered = 0m;
-                var shortfall = amount;
-                var status = PlanPlannedReserveStatus.AccountUnavailable;
-                var setAsideKnown = requested is not null;
-                if (known && !account!.IsArchived && requested is not null)
-                {
-                    decimal? cap = null;
-                    var left = 0m;
-                    if (fund is not null)
-                    {
-                        // Critic M1: an unknown reserve of the fund — the cap and so the reserve are unknown (outside the trajectory).
-                        left = LeftInFundCurrency(fund, leftToSetAside) ?? 0m;
-                        cap = LeftInFundCurrency(fund, leftToSetAside) is null ? null : ToBudgetCurrency(left, fund.CurrencyId, account.CurrencyId);
-                        setAsideKnown = cap is not null;
-                    }
-
-                    var effective = cap is { } c ? Math.Min(amount, c) : amount;
-                    if (effective <= 0m)
-                    {
-                        shortfall = 0m;
-                        status = surplus && amount <= 0m ? PlanPlannedReserveStatus.NoSurplus : PlanPlannedReserveStatus.TargetReached;
-                    }
-                    else
-                    {
-                        var accountBase = account.CurrentBalance
-                                          - input.FundAllocations.Where(a => a.AccountId == account.AccountId).Sum(a => a.Amount);
-                        decimal FreeAt(DateOnly day) =>
-                            accountBase
-                            + accountMovements.Where(m => m.AccountId == account.AccountId && m.Date <= day).Sum(m => m.Signed)
-                            - coveredOnAccount.Where(c => c.AccountId == account.AccountId && c.Date <= day).Sum(c => c.Amount);
-                        var free = coveredOnAccount
-                            .Where(c => c.AccountId == account.AccountId && c.Date > o.Date)
-                            .Select(c => c.Date)
-                            .Distinct()
-                            .Aggregate(FreeAt(o.Date), (min, day) => Math.Min(min, FreeAt(day)));
-                        covered = Math.Min(Math.Min(effective, Math.Max(0m, free)), coveredCap ?? decimal.MaxValue);
-                        shortfall = effective - covered;
-                        status = shortfall == 0m
-                            ? effective < amount ? PlanPlannedReserveStatus.TargetReached : PlanPlannedReserveStatus.Covered
-                            : covered == 0m ? PlanPlannedReserveStatus.NotCovered : PlanPlannedReserveStatus.PartiallyCovered;
-                        coveredOnAccount.Add((account.AccountId, o.Date, covered));
-                        if (fund is not null && cap is { } capInAccount && covered > 0m)
-                        {
-                            // Covered up to the cap — nothing is left (no rounding residue of the conversion back).
-                            leftToSetAside[fund.FundId] = covered == capInAccount
-                                ? 0m
-                                : Math.Max(0m, left - (ToBudgetCurrency(covered, account.CurrencyId, fund.CurrencyId) ?? 0m));
-                            if (leftToSetAside[fund.FundId] == 0m)
-                            {
-                                _fundCoveredOn.TryAdd(fund.FundId, o.Date);
-                            }
-                        }
-                    }
-                }
-                else if (requested is null && known && !account!.IsArchived)
-                {
-                    // An automatic amount without a rate: unknown, not a shortfall.
-                    shortfall = 0m;
-                }
-
-                decimal? reserved = null;
-                decimal? shortfallConverted = null;
-                if (setAsideKnown && valuation.TryRate(o.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
-                {
-                    reserved = covered * rate;
-                    shortfallConverted = shortfall * rate;
-                }
-                else
-                {
-                    valuation.Exclude(
-                        PlanItemRef.FundReservePlan(o.ReservePlanId, o.FundId, known ? account!.WalletId : o.WalletId, o.AccountId, o.Date),
-                        amount, o.CurrencyId, PlanRateBasis.Latest, null, PlanMetric.ReservedBalance, PlanMetric.FreeBalance);
-                }
-
-                var planned = new PlanPlannedReserve(
-                    o.ReservePlanId,
-                    o.FundId,
-                    fund?.Name ?? string.Empty,
-                    o.AccountId,
-                    known ? account!.WalletId : o.WalletId,
-                    o.CurrencyId,
-                    o.Date,
-                    Latest(amount, o.CurrencyId),
-                    reserved,
-                    shortfallConverted,
-                    status)
-                {
-                    Revision = o.Revision,
-                    OriginalDate = o.OriginalDate ?? o.Date,
-                    IsStrategy = o.IsStrategy,
-                    Strategy = o.Strategy,
-                    Priority = o.Priority,
-                    OccurrenceStatus = o.Status,
-                    NeedsReconciliation = o.NeedsReconciliation,
-                    ExecutedAmount = o.ExecutedAmount,
-                    Required = requested,
-                    CoveredInAccountCurrency = requested is null ? null : covered,
-                    ShortfallInAccountCurrency = requested is null ? null : shortfall,
-                };
-                _plannedReserves.Add(planned);
-                return planned;
+                DistributeBudget(budget.Input, budget.Date, budget.Distributable, funds, leftToSetAside);
             }
         }
 
@@ -1098,7 +848,8 @@ public static class FinancialPlanCalculator
         private IReadOnlyList<PlanFundBudgetInput>? _budgets;
 
         /// <summary>
-        /// The budget items with their actual: the contributions of the month attributed by the fund kind at the time of the line
+        /// The budget items with their actual: the contributions of the month (the reserve movements netted per fund, never below 0 —
+        /// #139) attributed by the fund kind at the time of the line
         /// (critic C2, R2-M1) — the debt repayment takes the lines of any fund that was a Debt then, the goal saving the lines of its
         /// goal fund that was not a Debt then (Goal or Unclassified), so one line is never the actual of both items after a type
         /// change. Converted into the budget currency (open month — Latest, closed — the rate of the line's date; a contribution
@@ -1116,15 +867,26 @@ public static class FinancialPlanCalculator
             var closed = monthEnd < _asOf;
             decimal? actual = 0m;
             decimal? actualConverted = 0m;
-            foreach (var line in lines)
+            // #139: the movements of one fund in the month are netted — a reserve released on one account and reserved on another (a
+            // move between accounts) or released back (a correction) is not a new contribution — and a fund never contributes less than
+            // 0 (a withdrawal never enlarges the budget of the month, critic C1).
+            foreach (var fund in lines.GroupBy(l => l.FundId))
             {
-                var converted = closed
-                    ? ToCurrencyAt(line.Amount, line.CurrencyId, b.CurrencyId, line.Date)
-                    : ToBudgetCurrency(line.Amount, line.CurrencyId, b.CurrencyId);
-                actual = actual is { } sum && converted is { } c ? sum + c : null;
-                actualConverted = actualConverted is { } total && ToCurrencyAt(line.Amount, line.CurrencyId, valuation.TargetCurrencyId, line.Date) is { } t
-                    ? total + t
-                    : null;
+                decimal? fundActual = 0m;
+                decimal? fundConverted = 0m;
+                foreach (var line in fund)
+                {
+                    var converted = closed
+                        ? ToCurrencyAt(line.Amount, line.CurrencyId, b.CurrencyId, line.Date)
+                        : ToBudgetCurrency(line.Amount, line.CurrencyId, b.CurrencyId);
+                    fundActual = fundActual is { } sum && converted is { } c ? sum + c : null;
+                    fundConverted = fundConverted is { } total && ToCurrencyAt(line.Amount, line.CurrencyId, valuation.TargetCurrencyId, line.Date) is { } t
+                        ? total + t
+                        : null;
+                }
+
+                actual = actual is { } a && fundActual is { } f ? a + Math.Max(0m, f) : null;
+                actualConverted = actualConverted is { } ac && fundConverted is { } fc ? ac + Math.Max(0m, fc) : null;
             }
 
             // Critic R2-N1: a line missing before the journal start was recorded before the fund kinds existed (the migration that
@@ -1150,21 +912,6 @@ public static class FinancialPlanCalculator
             budget.Kind == PlanFundBudgetKind.DebtRepayment
                 ? funds.Values.Where(f => f.InDebtQueue).OrderByDescending(f => f.Priority).ThenBy(f => f.FundId.Value).ToList()
                 : budget.GoalFundId is { } goal && funds.TryGetValue(goal, out var fund) && fund.Kind == "Goal" ? [fund] : [];
-
-        /// <summary>(fund, month) pairs where a budget item of the plan is authoritative for the fund (its own schedule is not added).</summary>
-        private HashSet<(FundId, DateOnly)> BudgetedFundMonths(Dictionary<FundId, PlanFundInput> funds)
-        {
-            var result = new HashSet<(FundId, DateOnly)>();
-            foreach (var budget in Budgets.Where(b => MonthEndOf(b.Month) >= _asOf))
-            {
-                foreach (var fund in BudgetTargets(budget, funds))
-                {
-                    result.Add((fund.FundId, MonthStartOf(budget.Month)));
-                }
-            }
-
-            return result;
-        }
 
         /// <summary>
         /// The distribution events of the open months within [asOf, To]: the first day of a future month, asOf in the current month;
@@ -1296,9 +1043,6 @@ public static class FinancialPlanCalculator
                     OriginalDate = MonthStartOf(budget.Month),
                     Strategy = "PlanBudget",
                     Priority = fund.Priority,
-                    Required = take,
-                    CoveredInAccountCurrency = take,
-                    ShortfallInAccountCurrency = 0m,
                     BudgetEntryId = budget.EntryId,
                 });
                 allocations.Add(new PlanFundBudgetAllocation(
@@ -1433,44 +1177,9 @@ public static class FinancialPlanCalculator
             return left;
         }
 
-        /// <summary>What is left to set aside for the occurrence's fund, in the account currency; null — unknown fund, reserve or rate.</summary>
-        private decimal? LeftToSetAside(PlanReserveOccurrenceInput o, Dictionary<FundId, PlanFundInput> funds, Dictionary<FundId, decimal> leftToSetAside) =>
-            funds.TryGetValue(o.FundId, out var fund) && LeftInFundCurrency(fund, leftToSetAside) is { } left
-                ? ToBudgetCurrency(left, fund.CurrencyId, o.CurrencyId)
-                : null;
-
-        /// <summary>
-        /// The lowest free of [from, to] on the mandatory trajectory as planned so far (calculation currency), at the intraday
-        /// checkpoints of R2 — obligations before the incomes of a day, then the end of the day
-        /// (<see cref="ProjectionTrajectory.IntradayMinimumFree"/>, #95): cash and reserves now, the forecast movements with their
-        /// releases, the necessary budget estimates and the planned reserves already valued — the discretionary budget
-        /// estimates are not obligations (ADR-0020 §3–§4).
-        /// </summary>
-        private decimal MandatoryFreeMinimum(DateOnly from, DateOnly to) =>
-            ProjectionTrajectory.Build(
-                    _asOf,
-                    _cashNow,
-                    _reservedNow,
-                    MovementChanges()
-                        .Concat(_budgetOutflows.Where(b => b.Necessary).Select(b => new TrajectoryChange(b.Date, -b.Converted)))
-                        .Concat(ValuedPlannedReserves().Select(p => new TrajectoryChange(p.Date, 0m, p.Reserved!.Value))))
-                .IntradayMinimumFree(from, to)!.Value.Free;
-
-        /// <summary>R3: reasons that make the reserves (and free) partial up to <paramref name="to"/>.</summary>
+        /// <summary>Reasons that make the reserves (and free) partial up to <paramref name="to"/>.</summary>
         private IEnumerable<string> PlannedReserveReasons(DateOnly to)
         {
-            var reconcile = _plannedReserves.Where(p => p.NeedsReconciliation && p.Date <= to).Select(p => p.FundName).Distinct().ToList();
-            if (reconcile.Count > 0)
-            {
-                yield return $"Взнос требует сверки: {string.Join(", ", reconcile.Select(n => $"«{n}»"))}";
-            }
-
-            var unavailable = _plannedReserves.Count(p => p.Status == PlanPlannedReserveStatus.AccountUnavailable && p.Date <= to);
-            if (unavailable > 0)
-            {
-                yield return $"Счёт взноса недоступен: {unavailable}";
-            }
-
             // #126/#127: a budget item of the plan has no account or day of its own — the free of an account/day is an estimate.
             if (_plannedReserves.Any(p => p.Status == PlanPlannedReserveStatus.Estimated && p.Date <= to))
             {

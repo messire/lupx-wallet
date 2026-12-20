@@ -100,33 +100,31 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     });
   });
 
-  it('planned reserves show their own currency in the details and the shortfall as negative', () => {
+  it('#139: planned reserves are the plan item estimates in their own currency, the shortfall total stays negative', () => {
     const plan = decemberFinancialPlan();
     plan.totals.forecast.plannedReserveShortfall = { amount: '250', currencyId: FIXTURE_USD };
     plan.reserves.plannedReserves = [
       {
-        reservePlanId: 'rp-1',
+        reservePlanId: 'be-1',
         fundId: 'f-1',
         fundName: 'Отпуск',
-        accountId: 'a-1',
-        walletId: FIXTURE_WALLET,
+        accountId: null,
+        walletId: null,
         date: '2026-12-10',
         amount: { amount: { amount: '300', currencyId: FIXTURE_EUR }, convertedAmount: { amount: '330', currencyId: FIXTURE_USD }, valuationDate: '2026-12-06', rateBasis: 'Latest' },
-        reserved: { amount: '50', currencyId: FIXTURE_EUR },
-        shortfall: { amount: '250', currencyId: FIXTURE_EUR },
-        status: 'PartiallyCovered',
-        revision: 1,
+        reserved: null,
+        shortfall: null,
+        status: 'Estimated',
         originalDate: '2026-12-10',
-        strategy: 'Manual',
+        strategy: 'PlanBudget',
         priority: 0,
-        occurrenceStatus: 'Planned',
       },
     ];
     const reserves = card(buildPlanningOverviewViewModel(source({ plan })).cards, 'reserves');
     expect(value(reserves, 'planned-reserve-shortfall')).toMatchObject({ text: '250 USD', negative: true });
     expect(reserves.details[0]).toMatchObject({
       label: 'Отпуск · 10.12.2026',
-      text: '300 EUR · покрыто частично · дефицит 250 EUR',
+      text: '300 EUR · оценка',
       link: { path: '/funds', query: { fundId: 'f-1' } },
     });
   });

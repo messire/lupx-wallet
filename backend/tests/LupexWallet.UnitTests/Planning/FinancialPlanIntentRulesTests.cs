@@ -266,4 +266,33 @@ public sealed class FinancialPlanIntentRulesTests
         Row(closed, Jan, Goal, j05).State.Should().Be(FinancialPlanIntentState.Removed);
         Row(closed, Jan, Goal, j20).State.Should().Be(FinancialPlanIntentState.Removed);
     }
+
+    /// <summary>
+    /// #139: a fund has no contribution schedule any more — the capture says NotApplicable for every «Fund» link: the keys from asOf are
+    /// deleted, a passed key of the open month stays its intent (marker Captured), a month without one gets only NotApplicable.
+    /// </summary>
+    [Fact]
+    public void Fund_link_ends_its_old_schedule_keeps_the_passed_keys_and_is_not_applicable_from_as_of()
+    {
+        var months = Months(Entry(FinancialPlanItemKind.Fund, Goal));
+        const string d05 = "s:1:2026-12-05", d20 = "s:1:2026-12-20", j05 = "s:1:2027-01-05";
+        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 1), null,
+            Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(d05, 100m), Occ(d20, 100m)),
+            Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(j05, 100m)));
+
+        var asOf = new DateOnly(2026, 12, 16);
+        var (after, _) = Run(months, rows, asOf, null,
+            new FinancialPlanCapturedSource(Dec, FinancialPlanEntryKind.Fund, Goal, true, []),
+            new FinancialPlanCapturedSource(Jan, FinancialPlanEntryKind.Fund, Goal, true, []));
+
+        Row(after, Dec, Goal, d05).Should().Match<FinancialPlanIntent>(r => r.State == FinancialPlanIntentState.Known && r.Amount == 100m);
+        after.Should().NotContain(r => r.OccurrenceKey == d20 || r.OccurrenceKey == j05, "nothing is planned from an old schedule");
+        Row(after, Dec, Goal, FinancialPlanIntent.MarkerKey).State.Should().Be(FinancialPlanIntentState.Captured);
+        Row(after, Jan, Goal, FinancialPlanIntent.MarkerKey).State.Should().Be(FinancialPlanIntentState.NotApplicable);
+
+        var (_, again) = Run(months, after, asOf, null,
+            new FinancialPlanCapturedSource(Dec, FinancialPlanEntryKind.Fund, Goal, true, []),
+            new FinancialPlanCapturedSource(Jan, FinancialPlanEntryKind.Fund, Goal, true, []));
+        again.Count.Should().Be(0, "a repeated capture changes nothing");
+    }
 }

@@ -44,17 +44,6 @@ public sealed record FundDto(
 
     public int Priority { get; init; }
 
-    public FundStrategy Strategy { get; init; }
-
-    /// <summary>The automatic schedule; null for Manual.</summary>
-    public FundContributionSettingsDto? Contribution { get; init; }
-
-    /// <summary>The nearest open occurrence on or after today (its amount is what is needed, not what is coverable).</summary>
-    public FundNextContributionDto? NextContribution { get; init; }
-
-    /// <summary>Deadline: what no contribution date before the deadline can take, in the strategy's account currency.</summary>
-    public decimal? ScheduleDeficit { get; init; }
-
     // ---- #125 ----
 
     /// <summary>Goal, Debt or Unclassified (a legacy fund outside the debt queue until its type is chosen).</summary>
@@ -66,28 +55,6 @@ public sealed record FundDto(
     /// <summary>The fund takes part in the debt repayment queue of a financial plan (#126): an active Debt without a loan link.</summary>
     public bool InDebtQueue { get; init; }
 }
-
-/// <summary>Automatic schedule of a fund (R3): wallet + currency of the account, day, Fixed amount, start, revision.</summary>
-public sealed record FundContributionSettingsDto(
-    Guid WalletId,
-    Guid CurrencyId,
-    Guid? AccountId,
-    int Day,
-    decimal? Amount,
-    DateOnly? StartDate,
-    int Revision,
-    DateOnly EffectiveFrom);
-
-/// <summary>The nearest open occurrence: key, date, amount in the account currency (null — Surplus or no rate), status.</summary>
-public sealed record FundNextContributionDto(
-    Guid ScheduleId,
-    FundContributionScheduleKind ScheduleKind,
-    int Revision,
-    DateOnly OriginalDate,
-    DateOnly Date,
-    Guid CurrencyId,
-    decimal? Amount,
-    FundContributionStatus Status);
 
 /// <summary>
 /// Non-zero allocation of a fund on one account. Amount and DeficitAmount are in the account currency (CurrencyId);

@@ -21,10 +21,10 @@ namespace LupexWallet.IntegrationTests.Planning;
 /// <summary>
 /// S3 (#114 для #115, ADR-0024 §5): the planned intent of the open months is captured by the background writer of Planning (the
 /// hosted service is removed in the test host — the tests run its pass and its signals directly), and the closed months of the
-/// matrix are compared with it: a missed Fixed contribution stays 100 after the month closes without opening any screen; a retro
-/// edit of a loan schedule, a cancelled remainder, an unplanned reserve and a skipped contribution do not change the intent; an
-/// explicit change of the fund does (open months only); a source without occurrences in a captured month is 0; a failure of the
-/// capture never rolls back the source command; archived plans are captured. Today 12.12.2026, 10 000 USD.
+/// matrix are compared with it. #139 (ADR-0028): funds have no contribution schedule — the intents an old schedule captured keep
+/// the past months of a legacy «Fund» link, an explicit change of the fund ends the old schedule in the open months (no amount of
+/// its own); a retro edit of a loan schedule does not change the intent; a source without occurrences in a captured month is 0; a
+/// failure of the capture never rolls back the source command; archived plans are captured. Today 12.12.2026, 10 000 USD.
 /// </summary>
 public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
@@ -106,146 +106,102 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
 
     private static object Link(string kind, Guid sourceId) => new { Kind = kind, SourceId = sourceId };
 
-    private async Task<Guid> FundAsync(Setup setup, string strategy, decimal target, decimal? amount = null, DateOnly? targetDate = null)
+    private async Task<Guid> FundAsync(Setup setup, decimal target)
     {
-        var response = await Client.PostAsJsonAsync("/api/v1/funds", FundBody(setup, strategy, target, amount, targetDate));
+        var response = await Client.PostAsJsonAsync("/api/v1/funds", new
+        {
+            Name = "Отпуск", TargetAmount = target.ToString(CultureInfo.InvariantCulture), CurrencyId = setup.Usd, Kind = "Goal",
+        });
         return (await ReadAsync(response, HttpStatusCode.Created)).GetProperty("id").GetGuid();
     }
 
-    private static object FundBody(Setup setup, string strategy, decimal target, decimal? amount, DateOnly? targetDate) => new
+    /// <summary>
+    /// #139: the intents a capture wrote before #139 from the Fixed 100 schedule of the fund (the 5th and the 15th of December, the 15th
+    /// of January and February; captured on 01.12) — the existing data of a plan with a legacy «Fund» link.
+    /// </summary>
+    private async Task SeedOldScheduleIntentsAsync(Guid plan, Guid fund, Guid usd)
     {
-        Name = "Отпуск", TargetAmount = target.ToString(CultureInfo.InvariantCulture), CurrencyId = setup.Usd, Priority = 0, Strategy = strategy,
-        TargetDate = targetDate,
-        Contribution = new { WalletId = setup.WalletId, CurrencyId = setup.Usd, Day = 15, Amount = amount?.ToString(CultureInfo.InvariantCulture) },
-    };
+        var rows = new List<string>();
+        foreach (var (month, days) in new[] { ("2026-12-01", new[] { 5, 15 }), ("2027-01-01", new[] { 15 }), ("2027-02-01", new[] { 15 }) })
+        {
+            rows.Add($"('{plan}', '{month}', 'Fund', '{fund}', '*', NULL, NULL, NULL, 'Captured', '2026-12-01T10:00:00Z', '2026-12-01')");
+            foreach (var day in days)
+            {
+                var date = $"{month[..8]}{day:00}";
+                rows.Add($"('{plan}', '{month}', 'Fund', '{fund}', 'aaaaaaaa-0000-0000-0000-000000000001:1:{date}', '{date}', 100, '{usd}', 'Known', '2026-12-01T10:00:00Z', '2026-12-01')");
+            }
+        }
 
-    private async Task<JsonElement> ContributionAsync(Guid fundId, string originalDate)
-    {
-        var items = (await ReadAsync(await Client.GetAsync($"/api/v1/reporting/fund-contributions?fundId={fundId}"), HttpStatusCode.OK)).GetProperty("items");
-        return items.EnumerateArray().SingleOrDefault(i => i.GetProperty("originalDate").GetString() == originalDate) is { ValueKind: JsonValueKind.Object } item
-            ? item
-            : throw new InvalidOperationException(items.GetRawText());
+        await using var connection = new NpgsqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"""
+            INSERT INTO planning.financial_plan_intents
+                (financial_plan_id, month, kind, source_id, occurrence_key, occurrence_date, amount, currency_id, state, captured_at, captured_as_of)
+            VALUES {string.Join(", ", rows)}
+            """, connection);
+        await command.ExecuteNonQueryAsync();
     }
 
-    private static object Key(JsonElement item, decimal? executed = null) => new
-    {
-        ScheduleId = item.GetProperty("scheduleId").GetGuid(),
-        Revision = item.GetProperty("revision").GetInt32(),
-        OriginalDate = item.GetProperty("originalDate").GetString(),
-        ExecutedAmount = executed?.ToString(CultureInfo.InvariantCulture),
-    };
+    private static IEnumerable<string> Rows(string? intents, string month) =>
+        intents!.Split(',').Where(r => r.StartsWith(month, StringComparison.Ordinal)).Select(r => string.Join('|', r.Split('|')[..5]));
 
     [Fact]
-    public async Task Missed_fixed_contribution_of_a_closed_month_stays_100_without_opening_any_screen_and_the_capture_is_idempotent()
+    public async Task Old_schedule_intents_keep_the_passed_obligation_and_nothing_is_planned_from_the_old_schedule()
     {
+        // #139: a fund has no contribution schedule any more — the capture deletes the keys of the old schedule dated from asOf (12.12),
+        // keeps the passed obligation of 05.12 and never rewrites a closed month.
         var setup = await ArrangeAsync();
-        var fund = await FundAsync(setup, "Fixed", 1000m, amount: 100m);
+        var fund = await FundAsync(setup, 1000m);
         var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28), Link("Fund", fund));
+        await SeedOldScheduleIntentsAsync(plan, fund, setup.Usd);
 
-        // The startup/daily pass captures the open months; the matrix is never opened in December.
         await CaptureAsync(Fixture);
         var captured = await IntentsAsync(plan);
-        captured.Should().Contain("2026-12|Fund|").And.Contain("|Known|100|");
+        Rows(captured, "2026-12").Should().BeEquivalentTo("2026-12|Fund|*|Captured|-", "2026-12|Fund|aaaaaaaa-0000-0000-0000-000000000001:1:2026-12-05|Known|100");
+        Rows(captured, "2027-01").Should().Equal("2027-01|Fund|*|NotApplicable|-");
+        Rows(captured, "2027-02").Should().Equal("2027-02|Fund|*|NotApplicable|-");
         await CaptureAsync(Fixture);
         (await IntentsAsync(plan)).Should().Be(captured, "a repeated pass writes nothing");
 
-        // January: the contribution of 15.12 was never executed — Funds no longer plans it for December.
+        var matrix = await MatrixAsync(plan);
+        Amount(Cell(matrix, "2026-12", fund).GetProperty("planned")).Should().Be(100m, "the passed obligation stays the intent of its month");
+        var january = Cell(matrix, "2027-01", fund);
+        Amount(january.GetProperty("planned")).Should().BeNull();
+        january.GetProperty("unavailable").GetProperty("planned").GetString().Should().Be("NoPlannedAmount");
+        Amount(january.GetProperty("forecast")).Should().Be(0m, "nothing is forecast from the old schedule");
+
+        // January: December is closed and keeps 100 / 0 / −100.
         Today(2027, 1, 12);
         await CaptureAsync(Fixture);
         var december = Cell(await MatrixAsync(plan), "2026-12", fund);
         (Amount(december.GetProperty("planned")), Amount(december.GetProperty("actual")), Amount(december.GetProperty("deviation")))
             .Should().Be((100m, 0m, -100m));
-        (await IntentsAsync(plan))!.Split(',').Where(r => r.StartsWith("2026-12")).Should()
-            .Equal(captured!.Split(',').Where(r => r.StartsWith("2026-12")), "a closed month is never rewritten");
+        Rows(await IntentsAsync(plan), "2026-12").Should().Equal(Rows(captured, "2026-12"), "a closed month is never rewritten");
     }
 
     [Fact]
-    public async Task Skipped_contribution_and_an_unplanned_reserve_keep_the_planned_deadline_and_an_explicit_deadline_edit_changes_open_months()
+    public async Task Closing_a_fund_keeps_the_passed_obligations_and_removes_the_old_schedule_from_the_date_of_the_capture()
     {
         var setup = await ArrangeAsync();
-        // Deadline 1 200 by 31.05: six dates (15.12 … 15.05) — 200 each.
-        var fund = await FundAsync(setup, "Deadline", 1200m, targetDate: new DateOnly(2027, 5, 31));
-        var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 3, 31), Link("Fund", fund));
-        await CaptureAsync(Fixture);
-        Amount(Cell(await MatrixAsync(plan), "2027-01", fund).GetProperty("planned")).Should().Be(200m);
-
-        // 15.12 is skipped (not executed) and an unplanned reserve of 300 is made: Funds recalculates, the intent does not.
-        Today(2027, 1, 12);
-        await Client.ReserveFundAsync(fund, setup.WalletId, 300m);
-        await CaptureAsync(Fixture);
-        var matrix = await MatrixAsync(plan);
-        var january = Cell(matrix, "2027-01", fund);
-        Amount(january.GetProperty("planned")).Should().Be(200m, "a skip or an unplanned reserve does not change the plan");
-        Amount(january.GetProperty("forecastDeviation")).Should().NotBe(0m, "the recalculation of Funds is only in the forecast");
-        Amount(Cell(matrix, "2027-02", fund).GetProperty("planned")).Should().Be(200m, "the skip does not raise the next months");
-        Amount(Cell(matrix, "2026-12", fund).GetProperty("planned")).Should().Be(200m);
-
-        // An explicit edit of the deadline (FundUpdated.PlanningChanged): the open months take the new schedule.
-        var patch = await Client.PatchAsJsonAsync($"/api/v1/funds/{fund}", FundBody(setup, "Deadline", 1200m, null, new DateOnly(2027, 3, 31)));
-        patch.StatusCode.Should().Be(HttpStatusCode.OK, await patch.Content.ReadAsStringAsync());
-        await SignalsAsync(Fixture.Factory.Services);
-        matrix = await MatrixAsync(plan);
-        var newPlanned = Amount(Cell(matrix, "2027-02", fund).GetProperty("planned"));
-        newPlanned.Should().BeGreaterThan(200m, "the new schedule of the shorter deadline");
-        Amount(Cell(matrix, "2027-03", fund).GetProperty("planned")).Should().Be(newPlanned);
-        Amount(Cell(matrix, "2026-12", fund).GetProperty("planned")).Should().Be(200m, "the closed month keeps its intent");
-    }
-
-    [Fact]
-    public async Task Closing_a_fund_removes_its_keys_from_the_date_of_the_capture_and_keeps_the_missed_contribution()
-    {
-        // Review S3/S4 (R3): FundClosed is an explicit change of the planning of the fund from asOf.
-        var setup = await ArrangeAsync();
-        var fund = await FundAsync(setup, "Fixed", 1000m, amount: 100m);
+        var fund = await FundAsync(setup, 1000m);
         var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28), Link("Fund", fund));
-        await CaptureAsync(Fixture);
+        await SeedOldScheduleIntentsAsync(plan, fund, setup.Usd);
 
         // 15.12 is missed; 16.12 the fund is closed.
         Today(2026, 12, 16);
         (await Client.PostAsync($"/api/v1/funds/{fund}/close", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         await SignalsAsync(Fixture.Factory.Services);
 
-        var intents = (await IntentsAsync(plan))!.Split(',');
-        intents.Should().Contain(r => r.StartsWith("2026-12|Fund|") && r.Contains(":2026-12-15|Known|100|"), "the passed obligation stays");
-        intents.Should().Contain(r => r.StartsWith("2027-01|Fund|") && r.Contains(":2027-01-15|Removed|"));
-        intents.Should().Contain(r => r.StartsWith("2027-02|Fund|") && r.Contains(":2027-02-15|Removed|"));
-
+        var intents = await IntentsAsync(plan);
+        Rows(intents, "2026-12").Should().Contain("2026-12|Fund|aaaaaaaa-0000-0000-0000-000000000001:1:2026-12-15|Known|100", "the passed obligation stays");
+        Rows(intents, "2027-01").Should().Equal("2027-01|Fund|*|NotApplicable|-");
         var matrix = await MatrixAsync(plan);
         var december = Cell(matrix, "2026-12", fund);
-        (Amount(december.GetProperty("planned")), Amount(december.GetProperty("actual")), Amount(december.GetProperty("deviation")))
-            .Should().Be((100m, 0m, -100m));
-        var january = Cell(matrix, "2027-01", fund);
-        (Amount(january.GetProperty("planned")), Amount(january.GetProperty("forecastDeviation"))).Should().Be((0m, 0m));
+        (Amount(december.GetProperty("planned")), Amount(december.GetProperty("actual"))).Should().Be((200m, 0m));
+        Amount(Cell(matrix, "2027-01", fund).GetProperty("planned")).Should().BeNull();
         matrix.GetProperty("months").EnumerateArray().Single(m => m.GetProperty("month").GetString() == "2027-01")
             .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("sourceId").GetGuid() == fund)
             .GetProperty("reason").GetString().Should().Be("Фонд закрыт");
-
-        // A later daily pass does not bring the schedule back.
-        Today(2026, 12, 17);
-        await CaptureAsync(Fixture);
-        Amount(Cell(await MatrixAsync(plan), "2027-02", fund).GetProperty("planned")).Should().Be(0m);
-    }
-
-    [Fact]
-    public async Task Remainder_cancelled_after_the_month_closed_does_not_change_the_closed_month()
-    {
-        var setup = await ArrangeAsync();
-        var fund = await FundAsync(setup, "Fixed", 1000m, amount: 100m);
-        var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28), Link("Fund", fund));
-        await CaptureAsync(Fixture);
-
-        Today(2026, 12, 15);
-        var due = await ContributionAsync(fund, "2026-12-15");
-        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/funds/{fund}/contributions/execute", Key(due, 40m)), HttpStatusCode.OK);
-        await CaptureAsync(Fixture);
-
-        Today(2027, 1, 12);
-        await ReadAsync(await Client.PostAsJsonAsync($"/api/v1/funds/{fund}/contributions/cancel-remainder", Key(due)), HttpStatusCode.OK);
-        await CaptureAsync(Fixture);
-
-        var december = Cell(await MatrixAsync(plan), "2026-12", fund);
-        (Amount(december.GetProperty("planned")), Amount(december.GetProperty("actual")), Amount(december.GetProperty("deviation")))
-            .Should().Be((100m, 40m, -60m));
     }
 
     [Fact]
@@ -324,14 +280,13 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
     [InlineData(false)]
     public async Task Explicit_fund_change_whose_capture_failed_or_was_lost_is_applied_by_the_next_pass(bool captureFailed)
     {
-        // Codex review of PR #119 (ADR-0024 §5): an explicit change of the fund (here — closing it: the keys of its schedule stay,
-        // so without the explicit signal the passes only insert missing keys and keep the Known 100) whose capture failed, or whose
+        // Codex review of PR #119 (ADR-0024 §5): an explicit change of the fund (here — closing it) whose capture failed, or whose
         // in-memory signal was lost before the capture (a restart), must not leave the old intent forever: the next pass of any
-        // process applies it.
+        // process applies it. #139: the old schedule rows are seeded as the existing data.
         var setup = await ArrangeAsync();
-        var fund = await FundAsync(setup, "Fixed", 1000m, amount: 100m);
+        var fund = await FundAsync(setup, 1000m);
         var plan = await PlanAsync(setup, new DateOnly(2026, 12, 1), new DateOnly(2027, 2, 28), Link("Fund", fund));
-        await CaptureAsync(Fixture);
+        await SeedOldScheduleIntentsAsync(plan, fund, setup.Usd);
 
         await using var failing = Fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -346,14 +301,13 @@ public sealed class FinancialPlanIntentCaptureApiTests(ApiTestFixture fixture) :
             await SignalsAsync(failing.Services);
         }
 
-        (await IntentsAsync(plan))!.Split(',').Should().Contain(r => r.StartsWith("2027-01|Fund|") && r.Contains(":2027-01-15|Known|100|"));
+        Rows(await IntentsAsync(plan), "2027-01").Should().Contain(r => r.EndsWith(":2027-01-15|Known|100"));
 
-        // Another process (the signal is not in its memory): its daily pass applies the explicit change, once.
+        // Another process (the signal is not in its memory): its daily pass applies the change, once.
         await CaptureAsync(Fixture);
-        var intents = (await IntentsAsync(plan))!.Split(',');
-        intents.Should().Contain(r => r.StartsWith("2027-01|Fund|") && r.Contains(":2027-01-15|Removed|"));
-        intents.Should().Contain(r => r.StartsWith("2027-02|Fund|") && r.Contains(":2027-02-15|Removed|"));
-        Amount(Cell(await MatrixAsync(plan), "2027-01", fund).GetProperty("planned")).Should().Be(0m);
+        Rows(await IntentsAsync(plan), "2027-01").Should().Equal("2027-01|Fund|*|NotApplicable|-");
+        Rows(await IntentsAsync(plan), "2027-02").Should().Equal("2027-02|Fund|*|NotApplicable|-");
+        Amount(Cell(await MatrixAsync(plan), "2027-01", fund).GetProperty("planned")).Should().BeNull();
         (await ScalarAsync($"SELECT count(*)::text FROM planning.financial_plan_pending_explicit_funds WHERE fund_id = '{fund}'")).Should().Be("0", "applied");
     }
 

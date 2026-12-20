@@ -49,15 +49,8 @@ public static class FundsModuleExtensions
         services.AddScoped<FundReserveViewBuilder>();
         services.AddScoped<IFundReservesSource, FundReservesSource>();
 
-        // ADR-0017 §8, §14: reserve plans of a fund (CRUD) and their occurrences for the financial plan (Reporting).
-        services.AddScoped<FundReservePlanInputResolver>();
-        services.AddScoped<FundReservePlanViewBuilder>();
-        services.AddScoped<IFundReservePlansSource, FundReservePlansSource>();
-
-        // ADR-0020 §4 (R3): strategies, the schedule rule and the execution of its occurrences.
-        services.AddScoped<FundScheduleBuilder>();
-        services.AddScoped<FundPlanningValidator>();
-        services.AddScoped<FundContributionResolver>();
+        // #139 (ADR-0027 §4): the actual contributions — reserve journal movements and the legacy execution history (Reporting).
+        services.AddScoped<IFundContributionFactsSource, FundContributionFactsSource>();
 
         // ADR-0020 §2 (R1b): fund facts for the explicit link of a planned payment (Planning).
         services.AddScoped<IFundLinkLookup, FundLinkLookup>();

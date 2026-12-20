@@ -92,4 +92,83 @@ describe('LastOperationDate', () => {
 
     expect(service.recent()).toBe('2026-12-01');
   });
+
+  describe('the choice of the last created expense (issue #136)', () => {
+    const choice = { walletId: 'w-usd', operationTypeId: 'cafe', currencyId: 'c-rsd' };
+
+    it('is offered within the hour of the expense and forgotten at the hour', () => {
+      expect(service.recentExpense()).toBeNull();
+      service.remember('2026-12-01', choice);
+      expect(service.recentExpense()).toEqual(choice);
+      now += LAST_OPERATION_DATE_TTL_MS - 1;
+      expect(service.recentExpense()).toEqual(choice);
+      now += 1;
+      expect(service.recentExpense()).toBeNull();
+    });
+
+    it('is kept in localStorage next to the date, so a reloaded page still offers it', () => {
+      service.remember('2026-12-01', choice);
+      expect(JSON.parse(localStorage.getItem(LAST_OPERATION_DATE_KEY)!)).toEqual({
+        operationDate: '2026-12-01',
+        savedAt: now,
+        expense: { ...choice, savedAt: now },
+      });
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [{ provide: LAST_OPERATION_DATE_CLOCK, useValue: () => now }] });
+      expect(TestBed.inject(LastOperationDate).recentExpense()).toEqual(choice);
+    });
+
+    it('an income or an adjustment keeps the expense choice without prolonging it, and takes the date', () => {
+      service.remember('2026-12-01', choice);
+      now += 50 * 60_000;
+      service.remember('2026-12-05');
+      expect(service.recent()).toBe('2026-12-05');
+      expect(service.recentExpense()).toEqual(choice);
+      now += 10 * 60_000;
+      expect(service.recentExpense()).toBeNull();
+      expect(service.recent()).toBe('2026-12-05');
+    });
+
+    it('the next expense replaces the choice and restarts its hour', () => {
+      service.remember('2026-12-01', choice);
+      now += 50 * 60_000;
+      const next = { walletId: 'w-eur', operationTypeId: 'taxi', currencyId: 'c-eur' };
+      service.remember('2026-12-01', next);
+      now += 50 * 60_000;
+      expect(service.recentExpense()).toEqual(next);
+    });
+
+    it('a record of an older version (the date only) is read: the date without a choice', () => {
+      localStorage.setItem(LAST_OPERATION_DATE_KEY, JSON.stringify({ operationDate: '2026-12-01', savedAt: now }));
+      expect(service.recent()).toBe('2026-12-01');
+      expect(service.recentExpense()).toBeNull();
+    });
+
+    it('a broken choice is ignored, the date of the record stays', () => {
+      for (const expense of [null, 'x', { walletId: 'w', operationTypeId: 't' }, { ...choice, savedAt: 'now' }, { ...choice, walletId: '', savedAt: now }]) {
+        localStorage.setItem(LAST_OPERATION_DATE_KEY, JSON.stringify({ operationDate: '2026-12-01', savedAt: now, expense }));
+        expect(service.recentExpense(), JSON.stringify(expense)).toBeNull();
+        expect(service.recent()).toBe('2026-12-01');
+      }
+    });
+
+    it('a choice with an empty field is not remembered (the date is)', () => {
+      service.remember('2026-12-01', { ...choice, currencyId: '' });
+      expect(service.recent()).toBe('2026-12-01');
+      expect(service.recentExpense()).toBeNull();
+    });
+
+    it('is kept for the session when the storage is unavailable', () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('QuotaExceededError');
+      });
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('SecurityError');
+      });
+      service.remember('2026-12-01', choice);
+      expect(service.recentExpense()).toEqual(choice);
+      now += LAST_OPERATION_DATE_TTL_MS;
+      expect(service.recentExpense()).toBeNull();
+    });
+  });
 });

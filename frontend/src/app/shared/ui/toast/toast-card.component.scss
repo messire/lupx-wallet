@@ -1,12 +1,14 @@
 :host {
-  display: inline-flex;
+  display: block;
+  pointer-events: auto;
 }
 
 .app-toast {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--lw-space-3);
-  max-width: calc(100vw - 48px);
+  box-sizing: border-box;
+  width: 100%;
   padding: var(--lw-space-3) var(--lw-space-4);
   border: 1px solid var(--lw-success);
   border-radius: var(--lw-radius-panel);

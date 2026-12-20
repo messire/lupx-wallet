@@ -1,18 +1,18 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ToastComponent } from './toast.component';
+import { ToastCardComponent } from './toast-card.component';
 
-describe('ToastComponent', () => {
-  let fixture: ComponentFixture<ToastComponent>;
-  let component: ToastComponent;
+describe('ToastCardComponent', () => {
+  let fixture: ComponentFixture<ToastCardComponent>;
+  let component: ToastCardComponent;
 
   beforeEach(async () => {
     vi.useFakeTimers();
 
     await TestBed.configureTestingModule({
-      imports: [ToastComponent],
+      imports: [ToastCardComponent],
     }).compileComponents();
 
-    fixture = TestBed.createComponent(ToastComponent);
+    fixture = TestBed.createComponent(ToastCardComponent);
     component = fixture.componentInstance;
   });
 

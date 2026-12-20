@@ -49,4 +49,6 @@ export const RONIN: ThemeDefinition<'ronin'> = {
     fullTransitionMs: 420,
     ambient: () => import('./ambient/ronin-ambient.component').then((m) => m.RoninAmbientComponent),
   },
+  // Toast layer (#135).
+  toasts: { position: 'bottom-center', offset: 24, gap: 8, stack: 'up' },
 };

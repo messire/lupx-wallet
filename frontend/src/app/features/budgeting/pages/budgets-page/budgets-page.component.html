@@ -17,10 +17,10 @@
   <app-tabs #tabsRef [tabs]="tabs" [selectedId]="activeTab()" ariaLabel="Разделы бюджетов" (selectedIdChange)="selectTab($event)" />
 
   @if (successMessage(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
   @if (actionError(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="error" [autoDismiss]="false" (dismissed)="actionError.set(null)" />
+    <app-toast [message]="message" tone="error" [autoDismiss]="false" (dismissed)="actionError.set(null)" />
   }
   @if (lookupsError(); as message) {
     <app-error-state [message]="message" (retry)="loadLookups()" />

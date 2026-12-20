@@ -1,3 +1,4 @@
+import { shownToasts } from '@shared/ui/toast/toast.testing';
 import { provideRouter } from '@angular/router';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -266,6 +267,7 @@ describe('ExchangeRatesComponent', () => {
     expect(component.lastUpdateLabel()).not.toBe(labelBefore);
     expect(component.successMessage()).toBe('Курсы валют обновлены.');
     expect(fixture.nativeElement.querySelector('app-toast')).not.toBeNull();
+    expect(shownToasts()).toEqual(['Курсы валют обновлены.']);
   });
 
   it('does not show the "source unavailable" status on a normal page load, however stale lastSuccessfulUpdate is', () => {
@@ -440,8 +442,7 @@ describe('ExchangeRatesComponent', () => {
       fixture.detectChanges();
 
       expect(component.successMessage()).toBe('Список доступных валют обновлён.');
-      const toast = (fixture.nativeElement as HTMLElement).querySelector('app-toast');
-      expect(toast?.textContent).toContain('Список доступных валют обновлён.');
+      expect(shownToasts()).toContain('Список доступных валют обновлён.');
       // The state remains the "no primary wallet" one: no rows are fabricated.
       expect((fixture.nativeElement as HTMLElement).querySelector('table')).toBeNull();
       expect((fixture.nativeElement as HTMLElement).textContent).toContain('Основной кошелёк не назначен');
@@ -478,6 +479,7 @@ describe('ExchangeRatesComponent', () => {
       expect(status?.textContent).toContain('Не удалось обновить список доступных валют.');
       // No success toast and no "source unavailable" badge for the empty case.
       expect(root.querySelector('app-toast')).toBeNull();
+      expect(shownToasts()).toEqual([]);
       expect(component.successMessage()).toBeNull();
     });
 

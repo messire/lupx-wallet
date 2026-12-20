@@ -6,6 +6,7 @@ import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component'
 import { CreateOperationRequest } from '../../../../data-access/operations/operations-api.models';
 import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
 import { IconComponent, IconName } from '@shared/ui/icon/icon.component';
+import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { DashboardDailyComponent } from '../../components/dashboard-daily/dashboard-daily.component';
 import { DashboardQuickEntryComponent, QuickEntryWallet } from '../../components/dashboard-quick-entry/dashboard-quick-entry.component';
 import { FinancialSummaryComponent } from '../../components/financial-summary/financial-summary.component';
@@ -60,7 +61,7 @@ export const FOREGROUND_REFRESH_MIN_AGE_MS = 60_000;
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [RouterLink, ThemeSlotComponent, IconComponent, FinancialSummaryComponent, DashboardQuickEntryComponent],
+  imports: [RouterLink, ThemeSlotComponent, IconComponent, FinancialSummaryComponent, DashboardQuickEntryComponent, ToastComponent],
   providers: [DashboardFacade],
   templateUrl: './dashboard-page.component.html',
   styleUrl: './dashboard-page.component.scss',

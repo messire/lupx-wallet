@@ -196,7 +196,7 @@ public sealed class LoanScheduleProjectionTests
             [otherCurrency] = TransactionFacts.Expense(otherCurrency, Wallet, Account, Eur, 100m),
         });
 
-        var view = LoanScheduleViewBuilder.Build(loan, "Банк", facts, AsOf);
+        var view = LoanScheduleViewBuilder.Build(loan, facts, AsOf);
 
         view.CountedPaid.Should().Be(500m);
         view.Status.Should().Be("Active");
@@ -221,14 +221,14 @@ public sealed class LoanScheduleProjectionTests
             [op] = TransactionFacts.Expense(op, Wallet, Account, Usd, 300m),
         });
 
-        var repaidView = LoanScheduleViewBuilder.Build(repaid, "Банк", facts, AsOf);
+        var repaidView = LoanScheduleViewBuilder.Build(repaid, facts, AsOf);
         repaidView.Status.Should().Be("Repaid");
         repaidView.Items.Single().Status.Should().Be("Paid");
 
         var cancelled = LoanFixtures.New(Usd, 300m, new DateOnly(2026, 12, 20), 1, "Отменён");
         cancelled.Cancel();
 
-        var cancelledView = LoanScheduleViewBuilder.Build(cancelled, "Банк", PaymentFacts.Empty, AsOf);
+        var cancelledView = LoanScheduleViewBuilder.Build(cancelled, PaymentFacts.Empty, AsOf);
         cancelledView.Status.Should().Be("Cancelled");
         cancelledView.Items.Single().Should().BeEquivalentTo(new { RemainingAmount = 0m, CancelledAmount = 300m, Status = "Cancelled" });
     }

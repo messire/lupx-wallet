@@ -30,7 +30,6 @@ public interface ILoanScheduleSource
 public sealed record LoanScheduleView(
     Guid LoanId,
     string Name,
-    Guid CreditorId,
     string CreditorName,
     CurrencyId CurrencyId,
     decimal AmountToRepay,

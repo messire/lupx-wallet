@@ -39,7 +39,6 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
     public async Task<IReadOnlyList<OpenObligation>> ListOpenObligationsAsync(CancellationToken cancellationToken)
     {
         var (loans, facts) = await LoadOpenAsync(cancellationToken);
-        var creditorNames = await CreditorNamesAsync(loans.Select(l => l.CreditorId), cancellationToken);
 
         var result = new List<OpenObligation>();
 
@@ -49,8 +48,7 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
             if (remaining > 0m)
             {
                 result.Add(new OpenObligation(
-                    loan.Id.Value, loan.Name, loan.CreditorId.Value,
-                    creditorNames.GetValueOrDefault(loan.CreditorId, string.Empty), loan.CurrencyId, remaining));
+                    loan.Id.Value, loan.Name, loan.CreditorName, loan.CurrencyId, remaining));
             }
         }
 
@@ -60,7 +58,6 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
     public async Task<IReadOnlyList<UnpaidLoanScheduleItem>> ListUnpaidScheduleItemsAsync(DateOnly to, CancellationToken cancellationToken)
     {
         var (loans, facts) = await LoadOpenAsync(cancellationToken);
-        var creditorNames = await CreditorNamesAsync(loans.Select(l => l.CreditorId), cancellationToken);
         var today = await factsReader.TodayAsync(cancellationToken);
 
         var result = new List<UnpaidLoanScheduleItem>();
@@ -91,7 +88,7 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
                 }
 
                 result.Add(new UnpaidLoanScheduleItem(
-                    loan.Id.Value, loan.Name, loan.CreditorId.Value, creditorNames.GetValueOrDefault(loan.CreditorId, string.Empty),
+                    loan.Id.Value, loan.Name, loan.CreditorName,
                     loan.CurrencyId, item.DueDate, item.Amount, item.PaidAmount, outstanding,
                     item.Status.ToString(), item.Status == LoanScheduleItemStatus.Overdue, item.Position));
             }
@@ -106,18 +103,5 @@ public sealed class DebtObligationsLookup(DebtsDbContext dbContext, PaymentFacts
 
         var facts = await factsReader.ReadAsync(loans.SelectMany(l => l.Payments.Select(p => p.OperationId)), cancellationToken);
         return (loans, facts);
-    }
-
-    private async Task<Dictionary<CreditorId, string>> CreditorNamesAsync(IEnumerable<CreditorId> ids, CancellationToken cancellationToken)
-    {
-        var distinct = ids.Distinct().ToList();
-        if (distinct.Count == 0)
-        {
-            return [];
-        }
-
-        return await dbContext.Creditors.AsNoTracking()
-            .Where(c => distinct.Contains(c.Id))
-            .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
     }
 }

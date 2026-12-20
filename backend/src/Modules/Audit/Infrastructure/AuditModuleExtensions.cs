@@ -102,11 +102,8 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateUpdateFailed>>, ExchangeRateUpdateFailedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateHistoryLoaded>>, ExchangeRateHistoryLoadedAuditHandler>();
 
-        // Debts (ADR-0010 §3, §8): creditors, loans; payments/schedule enrich the owner's record.
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorCreated>>, CreditorCreatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorRenamed>>, CreditorRenamedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorDeactivated>>, CreditorDeactivatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorDeleted>>, CreditorDeletedAuditHandler>();
+        // Debts (ADR-0010 §3, §8): loans; payments/schedule enrich the owner's record. The creditor dictionary was removed
+        // (issue #140): records of the entity type Creditor stay in the history as they are.
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanCreated>>, LoanCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanUpdated>>, LoanUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanCancelled>>, LoanCancelledAuditHandler>();

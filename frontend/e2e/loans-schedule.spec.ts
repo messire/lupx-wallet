@@ -76,9 +76,8 @@ test('кредит из ежемесячного платежа: создани�
   expect(wallet.status).toBe(201);
   const loanTypeId = await ensureOperationType(page, `E2E #121 кредит ${stamp}`, 'Расход');
   const otherTypeId = await ensureOperationType(page, `E2E #121 прочее ${stamp}`, 'Расход');
+  // #140: no creditor dictionary — the creditor is typed in the loan form as a new name.
   const creditorName = `E2E #121 банк ${stamp}`;
-  const creditor = await apiRequest<IdDto>(page, 'POST', '/creditors', { name: creditorName });
-  expect(creditor.status).toBe(201);
 
   // ---- 1. Create: monthly 1000 × 3 from today — one dialog, the total comes from the server preview ----
   const loanName = `E2E #121 кредит ${stamp}`;
@@ -87,7 +86,7 @@ test('кредит из ежемесячного платежа: создани�
   const form = page.getByRole('dialog', { name: 'Новый кредит' });
   await expect(form).toBeVisible();
   await expect(form.getByText('Сумма к погашению')).toHaveCount(0);
-  await chooseOption(form, 'creditorId', creditorName);
+  await form.getByTestId('loan-creditor-name').locator('input').fill(creditorName);
   await form.locator('input[formcontrolname="name"]').fill(loanName);
   await chooseOption(form, 'currencyId', `${currency.code} — ${currency.name}`);
   await form.getByTestId('loan-monthly-payment').fill('1000');
@@ -176,7 +175,7 @@ test('кредит из ежемесячного платежа: создани�
   expect(num(loan.scheduledAmount)).toBe(2400);
   expect(num(loan.remainingAmount)).toBe(1400);
 
-  const list = await apiRequest<{ data: LoanDto[] }>(page, 'GET', `/loans?creditorId=${creditor.body!.id}`);
+  const list = await apiRequest<{ data: LoanDto[] }>(page, 'GET', `/loans?creditorName=${encodeURIComponent(creditorName)}`);
   expect(num(list.body!.data.find((item) => item.id === loanId)?.remainingAmount)).toBe(1400);
 
   // Upcoming payments: the open items of the loan with their new outstanding amounts (600 and 800), the paid one is gone.
@@ -221,14 +220,12 @@ test('кредит с прошлыми датами: прошлые платеж
   expect(currencyList.length, 'an active currency is needed').toBeGreaterThan(0);
   const currency = currencyList[0];
   const creditorName = `E2E #121 банк прошлое ${stamp}`;
-  const creditor = await apiRequest<IdDto>(page, 'POST', '/creditors', { name: creditorName });
-  expect(creditor.status).toBe(201);
 
   const loanName = `E2E #121 прошлое ${stamp}`;
   await page.goto('/obligations/loans');
   await page.getByRole('button', { name: 'Добавить кредит' }).click();
   const form = page.getByRole('dialog', { name: 'Новый кредит' });
-  await chooseOption(form, 'creditorId', creditorName);
+  await form.getByTestId('loan-creditor-name').locator('input').fill(creditorName);
   await form.locator('input[formcontrolname="name"]').fill(loanName);
   await chooseOption(form, 'currencyId', `${currency.code} — ${currency.name}`);
   await form.getByTestId('loan-monthly-payment').fill('500');

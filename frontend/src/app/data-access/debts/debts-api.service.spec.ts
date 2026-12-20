@@ -17,23 +17,21 @@ describe('DebtsApiService', () => {
 
   afterEach(() => httpMock.verify());
 
-  it('listCreditors sends includeInactive only when requested', () => {
-    service.listCreditors().subscribe();
-    const plain = httpMock.expectOne((req) => req.url === `${base}/creditors`);
-    expect(plain.request.params.has('includeInactive')).toBe(false);
-    plain.flush({ items: [], nextCursor: null });
-
-    service.listCreditors({ includeInactive: true }).subscribe();
-    const withInactive = httpMock.expectOne((req) => req.url === `${base}/creditors`);
-    expect(withInactive.request.params.get('includeInactive')).toBe('true');
-    withInactive.flush({ items: [], nextCursor: null });
+  it('listCreditorNames reads the suggestions of saved loans (issue #140: no creditor dictionary)', () => {
+    let names: string[] = [];
+    service.listCreditorNames().subscribe((page) => (names = page.data));
+    const req = httpMock.expectOne(`${base}/loans/creditor-names`);
+    expect(req.request.method).toBe('GET');
+    req.flush({ data: ['Альфа', 'Банк'] });
+    expect(names).toEqual(['Альфа', 'Банк']);
   });
 
-  it('listLoans passes the creditor filter as a query parameter', () => {
-    service.listLoans({ creditorId: 'cr-1' }).subscribe();
+  it('listLoans passes the creditor name filter as a query parameter', () => {
+    service.listLoans({ creditorName: 'Банк' }).subscribe();
     const req = httpMock.expectOne((r) => r.url === `${base}/loans`);
     expect(req.request.method).toBe('GET');
-    expect(req.request.params.get('creditorId')).toBe('cr-1');
+    expect(req.request.params.get('creditorName')).toBe('Банк');
+    expect(req.request.params.has('creditorId')).toBe(false);
     req.flush({ items: [], nextCursor: null });
   });
 
@@ -92,14 +90,5 @@ describe('DebtsApiService', () => {
     const req = httpMock.expectOne(`${base}/loans/l-1/payments`);
     expect(req.request.method).toBe('POST');
     req.flush({});
-  });
-
-  it('deleteCreditor propagates 409 (creditor in use)', () => {
-    let status: number | undefined;
-    service.deleteCreditor('cr-1').subscribe({ error: (error) => (status = error.status) });
-    httpMock
-      .expectOne(`${base}/creditors/cr-1`)
-      .flush({ title: 'Conflict', status: 409 }, { status: 409, statusText: 'Conflict' });
-    expect(status).toBe(409);
   });
 });

@@ -17,17 +17,17 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     private static readonly DateOnly Today = DebtsTestHelpers.Today;
     private static readonly decimal[] FourBy500EightBy300 = [500m, 500m, 500m, 500m, 300m, 300m, 300m, 300m, 300m, 300m, 300m, 300m];
 
-    private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, CreditorResponse Creditor)> ArrangeAsync()
+    private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, string Creditor)> ArrangeAsync()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
-        var creditor = await Client.CreateCreditorAsync("Банк");
+        var creditor = "Банк";
         return (wallet, expenseTypeId, creditor);
     }
 
-    private Task<HttpResponseMessage> PostLoanAsync(Guid creditorId, Guid currencyId, object terms) =>
-        Client.PostAsJsonAsync("/api/v1/loans", Merge(new { CreditorId = creditorId, Name = "Автокредит", CurrencyId = currencyId }, terms));
+    private Task<HttpResponseMessage> PostLoanAsync(string creditorName, Guid currencyId, object terms) =>
+        Client.PostAsJsonAsync("/api/v1/loans", Merge(new { CreditorName = creditorName, Name = "Автокредит", CurrencyId = currencyId }, terms));
 
     private static System.Text.Json.Nodes.JsonObject Merge(object a, object b)
     {
@@ -47,7 +47,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, LoanResponse Loan)> TwelveBy500With4PaidAsync()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
         await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
         loan = await Client.GetLoanAsync(loan.Id);
         foreach (var _ in Enumerable.Range(0, 4))
@@ -66,9 +66,9 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         var (wallet, _, creditor) = await ArrangeAsync();
         var first = new DateOnly(2027, 1, 15);
 
-        var byCount = await (await PostLoanAsync(creditor.Id, wallet.CurrencyId,
+        var byCount = await (await PostLoanAsync(creditor, wallet.CurrencyId,
             new { MonthlyPaymentAmount = "500", FirstPaymentDate = first, NumberOfPayments = 12 })).ReadAsync<LoanResponse>();
-        var byLast = await (await PostLoanAsync(creditor.Id, wallet.CurrencyId,
+        var byLast = await (await PostLoanAsync(creditor, wallet.CurrencyId,
             new { MonthlyPaymentAmount = 500m, FirstPaymentDate = first, LastPaymentDate = new DateOnly(2027, 12, 15) })).ReadAsync<LoanResponse>();
 
         byCount.Schedule.Should().HaveCount(12).And.OnlyContain(x => x.Amount.Value() == 500m && x.Status == "Expected" && x.CanChangeAmount);
@@ -89,17 +89,17 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     {
         var (wallet, _, creditor) = await ArrangeAsync();
 
-        var loan = await (await PostLoanAsync(creditor.Id, wallet.CurrencyId,
+        var loan = await (await PostLoanAsync(creditor, wallet.CurrencyId,
             new { MonthlyPaymentAmount = 100m, FirstPaymentDate = new DateOnly(2028, 1, 31), LastPaymentDate = new DateOnly(2028, 4, 15) })).ReadAsync<LoanResponse>();
         loan.Schedule.Select(x => x.DueDate).Should().Equal(
             new DateOnly(2028, 1, 31), new DateOnly(2028, 2, 29), new DateOnly(2028, 3, 31), new DateOnly(2028, 4, 15));
         loan.AmountToRepay.Value().Should().Be(400m);
 
-        (await PostLoanAsync(creditor.Id, wallet.CurrencyId, new { MonthlyPaymentAmount = 100m, FirstPaymentDate = Today, NumberOfPayments = 1 }))
+        (await PostLoanAsync(creditor, wallet.CurrencyId, new { MonthlyPaymentAmount = 100m, FirstPaymentDate = Today, NumberOfPayments = 1 }))
             .StatusCode.Should().Be(HttpStatusCode.Created);
-        (await PostLoanAsync(creditor.Id, wallet.CurrencyId, new { MonthlyPaymentAmount = 100m, FirstPaymentDate = Today, LastPaymentDate = Today }))
+        (await PostLoanAsync(creditor, wallet.CurrencyId, new { MonthlyPaymentAmount = 100m, FirstPaymentDate = Today, LastPaymentDate = Today }))
             .StatusCode.Should().Be(HttpStatusCode.Created);
-        var max = await (await PostLoanAsync(creditor.Id, wallet.CurrencyId, new { MonthlyPaymentAmount = 1m, FirstPaymentDate = Today, NumberOfPayments = 600 }))
+        var max = await (await PostLoanAsync(creditor, wallet.CurrencyId, new { MonthlyPaymentAmount = 1m, FirstPaymentDate = Today, NumberOfPayments = 600 }))
             .ReadAsync<LoanResponse>();
         max.Schedule.Should().HaveCount(600);
     }
@@ -125,7 +125,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     {
         var (wallet, _, creditor) = await ArrangeAsync();
         var body = System.Text.Json.Nodes.JsonNode.Parse(termsJson)!.AsObject();
-        body["creditorId"] = creditor.Id;
+        body["creditorName"] = creditor;
         body["name"] = "Кредит";
         body["currencyId"] = wallet.CurrencyId;
 
@@ -196,7 +196,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task SameDates_TargetByPosition_StableAfterReload_OverdueEditable_PaidNot()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(-2), numberOfPayments: 2);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(-2), numberOfPayments: 2);
         await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
         loan = await Client.GetLoanAsync(loan.Id);
         var due = Today.AddMonths(1);
@@ -227,7 +227,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task Partial150Of500_NewAmount300_LeavesExactly150_100Rejected_BulkRejectedAsAWhole()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(1), numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(1), numberOfPayments: 3);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 150m)).ReadAsync<LoanResponse>();
         loan.Schedule[0].Status.Should().Be("Partial");
 
@@ -247,14 +247,14 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task AlternativeWriteRoutes_CannotChangeTotalIndependently_OrBypassPaidProtection()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(-1), numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(-1), numberOfPayments: 3);
         await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
         loan = await Client.GetLoanAsync(loan.Id);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 100m)).ReadAsync<LoanResponse>();
 
-        (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorId = creditor.Id, Name = "x", AmountToRepay = 999m }))
+        (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorName = creditor, Name = "x", AmountToRepay = 999m }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var renamed = await (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorId = creditor.Id, Name = "Ипотека" }))
+        var renamed = await (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorName = creditor, Name = "Ипотека" }))
             .ReadAsync<LoanResponse>();
         (renamed.Name, renamed.AmountToRepay.Value(), renamed.StartDate, renamed.ScheduleRevision)
             .Should().Be(("Ипотека", 300m, loan.StartDate, loan.ScheduleRevision));
@@ -347,12 +347,12 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task CancelledAndRepaidLoans_AreRejected()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var repaid = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 1);
+        var repaid = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 1);
         repaid = await (await Client.PayAsync($"/api/v1/loans/{repaid.Id}/payments", wallet.Id, expenseTypeId, 100m)).ReadAsync<LoanResponse>();
         repaid.Status.Should().Be("Repaid");
         (await Client.ChangeAmountAsync(repaid.Id, 0, 150m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        var cancelled = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 2);
+        var cancelled = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 2);
         cancelled = await (await Client.PostAsync($"/api/v1/loans/{cancelled.Id}/cancel", null)).ReadAsync<LoanResponse>();
         cancelled.Schedule.Should().OnlyContain(x => !x.CanChangeAmount && x.ChangeAmountUnavailableReason == "LoanCancelled");
         (await Client.ChangeAmountAsync(cancelled.Id, 0, 150m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -364,7 +364,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task Payments_MatchEarliestUnpaidItems_StatusesOverdueAndPartial_NextPaymentAndRemaining()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(-2), numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(-2), numberOfPayments: 3);
         await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
         loan = await Client.GetLoanAsync(loan.Id);
         await (await Client.PutScheduleAsync(loan.Id, new
@@ -405,7 +405,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task SoftDeletedPayment_ReturnsItemsToUnpaid_RestoreCountsAgain()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 2);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 2);
         var paid = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 100m)).ReadAsync<LoanResponse>();
         paid.Schedule[0].Status.Should().Be("Paid");
         var operationId = paid.Payments.Single().OperationId;
@@ -432,7 +432,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task EditSchedule_TwoEqualItems_AreStoredAndReplacedAsTwoItems()
     {
         var (wallet, _, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 300m);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 300m);
         var due = Today.AddMonths(1);
 
         async Task<LoanResponse> PutAsync(params (DateOnly DueDate, decimal Amount)[] items) =>
@@ -459,9 +459,9 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task ScheduleWrites_AreAudited_CreatedCarriesTheSchedule()
     {
         var (wallet, _, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 2);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 2);
         await (await Client.ChangeAmountAsync(loan.Id, 1, 150m)).ReadAsync<LoanResponse>();
-        await (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorId = creditor.Id, Name = "Ипотека" })).ReadAsync<LoanResponse>();
+        await (await Client.PatchAsJsonAsync($"/api/v1/loans/{loan.Id}", new { CreditorName = creditor, Name = "Ипотека" })).ReadAsync<LoanResponse>();
 
         var entries = await (await Client.GetAsync($"/api/v1/audit-entries?entityType=Loan&entityId={loan.Id}&limit=50")).ReadAsync<AuditEntryPageResponse>();
         entries.Data.Select(e => e.Action).Should().BeEquivalentTo(["Created", "ScheduleChanged", "Updated"]);
@@ -475,10 +475,10 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task Lifecycle_DeleteWithScheduleOnly_CancelWithPayments()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 50m, Today.AddMonths(1), numberOfPayments: 2);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 50m, Today.AddMonths(1), numberOfPayments: 2);
         (await Client.DeleteAsync($"/api/v1/loans/{loan.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var withPayment = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m);
+        var withPayment = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m);
         (await Client.PayAsync($"/api/v1/loans/{withPayment.Id}/payments", wallet.Id, expenseTypeId, 10m)).EnsureSuccessStatusCode();
         (await Client.DeleteAsync($"/api/v1/loans/{withPayment.Id}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
@@ -495,7 +495,7 @@ public sealed class LoansApiTests(ApiTestFixture fixture) : IntegrationTestBase(
     public async Task ConcurrentPayments_DoNotExceedRemaining()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
             Fixture.Factory.CreateClient().WithToken(Fixture.Token).PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 60m)));

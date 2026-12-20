@@ -170,8 +170,8 @@ public sealed class WalletsNestedCommandErrorsTests(ApiTestFixture fixture) : In
     {
         var world = await WorldAsync();
         var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m));
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, world.Gbp, 1000m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, world.Gbp, 1000m);
         // The spilled EUR part is applied after the GBP account is created (the GBP delta itself is 0 and is not applied).
         var (factory, client) = FaultyHost(new Failure(world.Eur, OnApply: () => AccountIsLastException.ForLastActive()));
         await using var _ = factory;

@@ -203,7 +203,7 @@ of about a minute between them.
   removes its data at the end; archives other open plans over its 12 months first. USD only, no exchange rates. One `login()`.
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
   `lw.theme.preview = '1'`). Every main route (Главная, Свободные средства, Кошельки, Операции, Переводы, Финансовый план с вкладками,
-  Бюджеты, Планы расходов, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
+  Бюджеты, Планы расходов, Кредиты, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
   the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
   bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
   операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;

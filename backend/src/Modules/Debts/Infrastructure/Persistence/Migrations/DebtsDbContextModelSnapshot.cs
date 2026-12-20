@@ -23,39 +23,6 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("LupexWallet.Debts.Domain.Creditor", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("name");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.HasKey("Id")
-                        .HasName("pk_creditors");
-
-                    b.HasIndex("Name", "CreatedAt")
-                        .HasDatabaseName("ix_creditors_name");
-
-                    b.ToTable("creditors", "debts");
-                });
-
             modelBuilder.Entity("LupexWallet.Debts.Domain.Loan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -70,9 +37,11 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<Guid>("CreditorId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("creditor_id");
+                    b.Property<string>("CreditorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("creditor_name");
 
                     b.Property<Guid>("CurrencyId")
                         .HasColumnType("uuid")
@@ -114,15 +83,14 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("ix_loans_created_at");
 
-                    b.HasIndex("CreditorId")
-                        .HasDatabaseName("ix_loans_creditor");
-
                     b.HasIndex("CurrencyId")
                         .HasDatabaseName("ix_loans_currency");
 
                     b.ToTable("loans", "debts", t =>
                         {
                             t.HasCheckConstraint("ck_loans_amount_to_repay_positive", "amount_to_repay > 0");
+
+                            t.HasCheckConstraint("ck_loans_creditor_name", "creditor_name = btrim(creditor_name) AND char_length(creditor_name) BETWEEN 1 AND 200");
                         });
                 });
 
@@ -151,13 +119,6 @@ namespace LupexWallet.Debts.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("LupexWallet.Debts.Domain.Loan", b =>
                 {
-                    b.HasOne("LupexWallet.Debts.Domain.Creditor", null)
-                        .WithMany()
-                        .HasForeignKey("CreditorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_loans_creditor");
-
                     b.OwnsMany("LupexWallet.Debts.Domain.LoanScheduleEntry", "Schedule", b1 =>
                         {
                             b1.Property<Guid>("LoanId")

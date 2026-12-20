@@ -175,8 +175,8 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
     {
         var world = await WorldAsync();
         var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m));
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, world.Gbp, 1000m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, world.Gbp, 1000m);
 
         var paid = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, world.ExpenseTypeId, 40m))
             .ReadAsync<LoanResponse>();

@@ -363,7 +363,7 @@ public static class ReportingEndpointsExtensions
         dto.Items.Select(i => new UpcomingPaymentResponse(
             i.Kind, i.Date, i.IsOverdue, Money(i.Amount, i.CurrencyId), Money(i.ConvertedAmount, dto.CurrencyId),
             i.PlannedTransactionId, i.OccurrenceDate, i.OperationTypeId, i.WalletId, i.LoanId, i.LoanName,
-            i.CreditorId, i.CreditorName, i.ScheduleItemStatus))
+            i.CreditorName, i.ScheduleItemStatus))
             .ToList(),
         Coverage(dto.Coverage));
 
@@ -372,7 +372,7 @@ public static class ReportingEndpointsExtensions
     private static DebtsSummaryReportResponse ToResponse(DebtsSummaryReportDto dto)
     {
         ObligationRemainingResponse Obligation(ObligationRemainingDto o) => new(
-            o.Id, o.Name, o.CreditorId, o.CreditorName, Money(o.RemainingAmount, o.CurrencyId), Money(o.ConvertedAmount, dto.CurrencyId));
+            o.Id, o.Name, o.CreditorName, Money(o.RemainingAmount, o.CurrencyId), Money(o.ConvertedAmount, dto.CurrencyId));
 
         return new DebtsSummaryReportResponse(
             Money(dto.TotalLoanRemainingAmount, dto.CurrencyId),

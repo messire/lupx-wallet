@@ -18,11 +18,11 @@ public sealed class LoanScheduleExactTotalApiTests(ApiTestFixture fixture) : Int
     private const string TooPrecise = "7.922816251426433759354395033";
     private static readonly DateOnly Today = DebtsTestHelpers.Today;
 
-    private async Task<(WalletResponse Wallet, CreditorResponse Creditor)> ArrangeAsync()
+    private async Task<(WalletResponse Wallet, string Creditor)> ArrangeAsync()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m);
-        var creditor = await Client.CreateCreditorAsync("Банк");
+        var creditor = "Банк";
         return (wallet, creditor);
     }
 
@@ -32,7 +32,7 @@ public sealed class LoanScheduleExactTotalApiTests(ApiTestFixture fixture) : Int
     public async Task AmountChange_AndItsPreview_Overflow_400_NothingWritten(string scope)
     {
         var (wallet, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(1), numberOfPayments: 12);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(1), numberOfPayments: 12);
 
         var preview = await Client.PostAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule/0/amount/preview", new { Amount = Max, Scope = scope });
         preview.StatusCode.Should().Be(HttpStatusCode.BadRequest, await preview.Content.ReadAsStringAsync());
@@ -50,7 +50,7 @@ public sealed class LoanScheduleExactTotalApiTests(ApiTestFixture fixture) : Int
     public async Task ReplaceSchedule_AndItsPreview_Overflow_400()
     {
         var (wallet, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(1), numberOfPayments: 2);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(1), numberOfPayments: 2);
         var items = new[] { new { DueDate = Today.AddMonths(1), Amount = Max }, new { DueDate = Today.AddMonths(2), Amount = Max } };
 
         var preview = await Client.PostAsJsonAsync($"/api/v1/loans/{loan.Id}/schedule/preview", new { Items = items });
@@ -67,7 +67,7 @@ public sealed class LoanScheduleExactTotalApiTests(ApiTestFixture fixture) : Int
 
         var response = await Client.PostAsJsonAsync("/api/v1/loans", new
         {
-            CreditorId = creditor.Id, Name = "Кредит", CurrencyId = wallet.CurrencyId, MonthlyPaymentAmount = TooPrecise,
+            CreditorName = creditor, Name = "Кредит", CurrencyId = wallet.CurrencyId, MonthlyPaymentAmount = TooPrecise,
             FirstPaymentDate = Today.AddMonths(1), NumberOfPayments = 12,
         });
 
@@ -78,7 +78,7 @@ public sealed class LoanScheduleExactTotalApiTests(ApiTestFixture fixture) : Int
     public async Task SameAmount_WritesNothing_RemovedPosition_NeverReused_AuditNamesPositions()
     {
         var (wallet, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, Today.AddMonths(1), numberOfPayments: 3);
 
         var preview = await (await Client.PostAsJsonAsync(
             $"/api/v1/loans/{loan.Id}/schedule/1/amount/preview", new { Amount = "100", Scope = "ThisAndFollowing" }))

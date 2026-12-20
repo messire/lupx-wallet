@@ -10,7 +10,7 @@ const page = (data: unknown[]) => ({ data, pagination: { nextCursor: null, hasMo
 const money = (amount: string) => ({ amount, currencyId: 'c-rub' });
 const loan = (status: string) => ({
   id: 'l-1',
-  creditorId: 'cr-1',
+  creditorName: 'Сбербанк',
   name: 'Автокредит',
   currencyId: 'c-rub',
   amountToRepay: money('1200'),
@@ -57,7 +57,7 @@ describe('LoansComponent cross-links', () => {
     const fixture = TestBed.createComponent(LoansComponent);
     fixture.detectChanges();
     httpMock
-      .match((req) => /\/(creditors|currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds|loans)$/.test(req.url))
+      .match((req) => /\/(loans\/creditor-names|currencies|wallets|operation-types|operation-types\/tree|operation-behavior-kinds|loans)$/.test(req.url))
       .forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
     httpMock.match(`${api}/reporting/debts-summary`).forEach((req) => req.flush({}, { status: 404, statusText: 'Not Found' }));
     return fixture;
@@ -84,10 +84,31 @@ describe('LoansComponent cross-links', () => {
     expect(fixture.componentInstance.detailsLoan()?.id).toBe('l-1');
   });
 
-  it('filters the list by the creditor from ?creditorId=', () => {
-    const fixture = setup({ creditorId: 'cr-9' });
-    expect(fixture.componentInstance.filterForm.getRawValue().creditorId).toBe('cr-9');
+  it('filters the list by the creditor name from ?creditorName= (issue #140)', () => {
+    const fixture = setup({ creditorName: 'Сбербанк' });
+    expect(fixture.componentInstance.filterForm.getRawValue().creditorName).toBe('Сбербанк');
     expect(fixture.componentInstance.hasActiveFilter()).toBe(true);
+  });
+
+  it('offers the creditor names of saved loans in the filter and the form, never calling the old dictionary API (issue #140)', () => {
+    TestBed.configureTestingModule({
+      imports: [LoansComponent, HttpClientTestingModule],
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } }],
+    });
+    httpMock = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(LoansComponent);
+    fixture.detectChanges();
+    httpMock.expectOne(`${api}/loans/creditor-names`).flush({ data: ['Альфа', 'Сбербанк'] });
+    httpMock.expectNone((req) => req.url.includes('/creditors'));
+    httpMock.match(() => true).forEach((req) => req.flush(req.request.url.endsWith('/operation-behavior-kinds') ? [] : page([])));
+    expect(fixture.componentInstance.creditorNames()).toEqual(['Альфа', 'Сбербанк']);
+
+    fixture.componentInstance.filterForm.setValue({ creditorName: 'Сбербанк' });
+    fixture.componentInstance.loadLoans();
+    const request = httpMock.expectOne((req) => req.url === `${api}/loans`);
+    expect(request.request.params.get('creditorName')).toBe('Сбербанк');
+    request.flush(page([loan('Active')]));
+    expect(fixture.componentInstance.loansListVm().loans[0].creditorName).toBe('Сбербанк');
   });
 
   it('reports a missing loan instead of failing silently', () => {
@@ -118,7 +139,7 @@ describe('LoansComponent cross-links', () => {
   it('tells an empty list from an empty filter result', () => {
     expect(setup({}).componentInstance.loansListVm().status).toBe('empty');
     TestBed.resetTestingModule();
-    expect(setup({ creditorId: 'cr-9' }).componentInstance.loansListVm().status).toBe('empty-filtered');
+    expect(setup({ creditorName: 'Сбербанк' }).componentInstance.loansListVm().status).toBe('empty-filtered');
   });
 
   it('opens «Изменить сумму платежа» of the exact item from the calendar link (?action=change-amount&position=N)', () => {
@@ -169,13 +190,18 @@ describe('LoansComponent cross-links', () => {
     const component = fixture.componentInstance;
     component.openCreateForm();
     component.saveLoan({
-      creditorId: 'cr-1', name: 'Кредит', currencyId: 'c-rub', startDate: '', defaultWalletId: '', expenseOperationTypeId: '',
+      creditorName: 'Новый банк', name: 'Кредит', currencyId: 'c-rub', startDate: '', defaultWalletId: '', expenseOperationTypeId: '',
       terms: { monthlyPaymentAmount: '500', firstPaymentDate: '2027-01-31', numberOfPayments: 12 },
     });
     const request = httpMock.expectOne((req) => req.method === 'POST' && req.url === `${api}/loans`);
     expect(request.request.body).toMatchObject({ monthlyPaymentAmount: '500', numberOfPayments: 12 });
     expect(request.request.body).not.toHaveProperty('amountToRepay');
+    expect(request.request.body).toMatchObject({ creditorName: 'Новый банк' });
+    expect(request.request.body).not.toHaveProperty('creditorId');
     request.flush({ ...loan('Active'), schedule: [scheduleItem(0, '2027-01-31', false)] });
+    // A new name joins the suggestions after the save.
+    httpMock.expectOne(`${api}/loans/creditor-names`).flush({ data: ['Новый банк'] });
+    expect(component.creditorNames()).toEqual(['Новый банк']);
     component.closeForm();
     expect(component.scheduleLoan()).toBeNull();
     expect(component.amountChange()).toBeNull();

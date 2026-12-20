@@ -7,6 +7,8 @@
 -- FundKindAndReserveJournal: kind читается через to_jsonb(f) ->> 'kind' — до миграции колонки нет и выводится
 -- «(до миграции)». Тип фонда скрипт НЕ меняет: linked_debt_id — только подсказка («был долгом»), а решение принимает
 -- владелец в UI (ADR-0027 §1: legacy-фонды остаются Unclassified до явного выбора типа).
+-- Кредитор (issue #140, ADR-0026 §11): справочника debts.creditors больше нет, название читается из creditor_name кредита
+-- и legacy-долга через to_jsonb(...) ->> 'creditor_name' — до миграции Debts LoanCreditorName колонки нет и выводится NULL.
 --
 -- Когда: на копии production (ADR-0016, POST /api/v1/maintenance/prod-copy) до и после выкладки #125.
 -- Запуск:
@@ -30,12 +32,11 @@ SELECT f.id                                          AS fund_id,
        f.linked_loan_id,
        (l.id IS NOT NULL)                            AS loan_exists,
        l.name                                        AS loan_name,
-       c.name                                        AS creditor_name,
+       to_jsonb(l) ->> 'creditor_name'               AS creditor_name,
        (l.cancelled_at IS NOT NULL)                  AS loan_cancelled,
        f.linked_debt_id IS NOT NULL                  AS also_linked_debt
 FROM funds.funds f
 LEFT JOIN debts.loans l ON l.id = f.linked_loan_id
-LEFT JOIN debts.creditors c ON c.id = l.creditor_id
 WHERE f.linked_loan_id IS NOT NULL
 ORDER BY f.status, f.name, f.id;
 
@@ -47,7 +48,7 @@ SELECT f.id                                          AS fund_id,
        f.linked_debt_id,
        (d.id IS NOT NULL)                            AS debt_exists,
        d.name                                        AS debt_name,
-       c.name                                        AS creditor_name,
+       to_jsonb(d) ->> 'creditor_name'               AS creditor_name,
        f.creditor_name                               AS fund_creditor_name,
        (d.cancelled_at IS NOT NULL)                  AS debt_cancelled,
        CASE
@@ -59,7 +60,6 @@ SELECT f.id                                          AS fund_id,
        END                                           AS suggestion
 FROM funds.funds f
 LEFT JOIN debts.debts d ON d.id = f.linked_debt_id
-LEFT JOIN debts.creditors c ON c.id = d.creditor_id
 WHERE f.linked_debt_id IS NOT NULL
 ORDER BY f.status, f.name, f.id;
 

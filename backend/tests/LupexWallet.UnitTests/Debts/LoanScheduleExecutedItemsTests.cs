@@ -197,7 +197,7 @@ public sealed class LoanScheduleExecutedItemsTests
     {
         var loan = Created();
 
-        var view = LoanScheduleViewBuilder.Build(loan, "Банк", PaymentFacts.Empty, Today);
+        var view = LoanScheduleViewBuilder.Build(loan, PaymentFacts.Empty, Today);
 
         view.Items.Take(3).Should().OnlyContain(x => x.IsExecuted && x.ExecutedAmount == 500m && x.RemainingAmount == 0m && x.PaidAmount == 0m && x.Status == "Paid");
         view.Items.Skip(3).Sum(x => x.RemainingAmount).Should().Be(4500m);

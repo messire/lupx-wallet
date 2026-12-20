@@ -99,6 +99,22 @@ describe('saved plan issues (#142, ADR-0031)', () => {
     expect(view.freeNotes.get('2027-01')).toEqual({ text: 'не учтено сумм: 2 — нет курса EUR → USD', tone: 'warning' });
   });
 
+  it('a reason that names the currency without a rate (an assignment) offers both the refresh and the manual rate of that pair', () => {
+    const assignment = reason({ code: 'AssignmentRateMissing', text: 'Назначение «Еда» без курса — не в прогнозе', rateCurrencyId: 'c-eur', planId: 'fp-1', entryId: 'e-1' });
+    const coverage = { status: 'Partial' as const, reasons: [assignment.text], details: [assignment] };
+    const matrix = matrixFixture({ currencyId: 'c-usd', months: [matrixMonthFixture({ month: '2026-12', coverage, closingFreeCoverage: coverage })] });
+    const [issue] = buildSavedPlanIssueView(matrix, names).issues;
+    expect(issue.actions.map((action) => action.id)).toEqual(['refresh-rates', 'enter-rate']);
+    expect(issue.rate).toEqual({ fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', fromCode: 'EUR', toCode: 'USD', date: null });
+
+    // The calculation currency itself is never a pair to enter.
+    const own = reason({ ...assignment, rateCurrencyId: 'c-usd' });
+    const ownCoverage = { status: 'Partial' as const, reasons: [own.text], details: [own] };
+    const [same] = buildSavedPlanIssueView(matrixFixture({ currencyId: 'c-usd', months: [matrixMonthFixture({ month: '2026-12', coverage: ownCoverage, closingFreeCoverage: ownCoverage })] }), names).issues;
+    expect(same.rate).toBeNull();
+    expect(same.actions.map((action) => action.id)).toEqual(['refresh-rates']);
+  });
+
   it('an answer older than the fields (no closingFreeCoverage, no details) gives no notes and no issues', () => {
     const matrix = matrixFixture({ months: [matrixMonthFixture({ coverage: { status: 'Partial', reasons: ['x'] } })] });
     const view = buildSavedPlanIssueView(matrix, names);

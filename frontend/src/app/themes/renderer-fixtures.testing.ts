@@ -541,8 +541,8 @@ export const matrixFixture: PlanningMatrixViewModel = {
     { id: 'forecast', label: 'Прогноз' },
   ],
   columns: [
-    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, incomplete: true, calendarLink: { path: '/planning/calendar', query: { month: '2026-12' } } },
-    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, incomplete: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
+    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, calendarLink: { path: '/planning/calendar', query: { month: '2026-12' } } },
+    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
   ],
   sections: [
     {
@@ -570,7 +570,7 @@ export const matrixFixture: PlanningMatrixViewModel = {
   ],
   noMovements: false,
   undated: [{ key: 'undated-l-2', label: 'Долг другу', amountText: '500.00 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
-  incompleteNote: 'Неполно · не учтено: 1',
+  incompleteNote: 'Нет курса EUR → USD — не учтено: 1 (Дек 2026)',
 };
 
 /**

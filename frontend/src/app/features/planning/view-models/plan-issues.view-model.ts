@@ -332,14 +332,29 @@ export function buildPlanIssues(source: PlanIssueSource): PlanIssue[] {
   for (const { reason, key } of reasons.values()) {
     const link = REASON_LINKS[reason.code];
     const actions: IssueListAction[] = [];
+    // A reason that names the currency without a rate (an assignment of a saved plan) is a missing last known rate of the
+    // pair «that currency → calculation currency»: it can be entered by hand as well.
+    const rate: PlanIssueRate | null =
+      reason.rateCurrencyId && reason.rateCurrencyId !== source.currencyId
+        ? {
+            fromCurrencyId: reason.rateCurrencyId,
+            toCurrencyId: source.currencyId,
+            fromCode: names.currencyCode(reason.rateCurrencyId),
+            toCode: names.currencyCode(source.currencyId),
+            date: null,
+          }
+        : null;
     if (reason.kind === 'RateMissing' || reason.rateCurrencyId) {
       actions.push({ id: PLAN_ISSUE_ACTIONS.refreshRates, label: 'Обновить курсы', link: null });
+    }
+    if (rate) {
+      actions.push({ id: PLAN_ISSUE_ACTIONS.enterRate, label: 'Указать вручную', link: null });
     }
     if (link) {
       actions.push({ id: `open:${link.path}`, label: link.label, link: { path: link.path, query: {} } });
     }
     usedCodes.add(reason.code);
-    finish({ key, text: reason.text, items: source.itemsByCode?.[reason.code] ?? [], actions, rate: null });
+    finish({ key, text: reason.text, items: source.itemsByCode?.[reason.code] ?? [], actions, rate });
   }
   // Objects given for a reason the server did not name (an answer older than the codes) are still shown.
   for (const [code, items] of Object.entries(source.itemsByCode ?? {})) {

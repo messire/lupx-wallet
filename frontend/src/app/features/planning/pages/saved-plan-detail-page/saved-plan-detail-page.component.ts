@@ -331,6 +331,8 @@ export class SavedPlanDetailPageComponent implements OnInit {
           this.plan.set(null);
           this.matrix.set(null);
           this.loadError.set(error ?? 'Не удалось загрузить план.');
+          // #142: no matrix will be asked for — a recalculation of an issue command ends here.
+          this.issueRecalculating.set(false);
         }
       });
 
@@ -1063,6 +1065,8 @@ export class SavedPlanDetailPageComponent implements OnInit {
     this.saveState.set({ status: 'idle' });
     this.activeTab.set(this.explicitTab);
     this.matrixRequests.next(null);
+    // #142: the matrix request in flight is cancelled with the plan it was for.
+    this.issueRecalculating.set(false);
     this.requestRevision();
     this.load();
   }
@@ -1075,6 +1079,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
   private requestMatrix(): void {
     const plan = this.plan();
     if (!plan || plan.id !== this.id()) {
+      this.issueRecalculating.set(false);
       return;
     }
     this.matrixError.set(null);

@@ -1,27 +1,27 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, effect, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, output, untracked } from '@angular/core';
+import { ToastService, ToastTone } from './toast.service';
 
-export type ToastTone = 'success' | 'info' | 'error';
+export type { ToastTone } from './toast.service';
 
 /**
- * A single toast notification (docs/design/ui-kit.md §5 "Empty, loading, error,
- * feedback"): `role="status"`/`aria-live="polite"` (for an error tone —
- * `role="alert"`/`aria-live="assertive"`), auto-dismiss for success, not
- * for a critical error ("an important error stays until closed/resolved"). This
- * is only the presentational "capsule" for one toast — a queue of multiple
- * toasts, their on-screen positioning, and a global display service are not
- * implemented here (TODO for the slice where the first real toast caller shows up).
+ * Declares a toast where its state lives (docs/design/ui-kit.md §5 "Empty, loading, error, feedback"), e.g.
+ * `@if (successMessage(); as m) { <app-toast [message]="m" tone="success" (dismissed)="successMessage.set(null)" /> }`.
  *
- * Toast is not the only place a form error is reported — this component does not
- * replace `app-field`/`app-error-state`.
+ * Renders nothing in place (#135): the message goes to the app-wide layer (`ToastService` → `app-toast-overlay`), fixed
+ * to the viewport where the active theme puts it, so showing/closing it never changes the page geometry or scroll.
+ * A changed message replaces this toast in the layer (new capsule: the timer restarts and it is announced once);
+ * destroying the element removes it. `dismissed` fires on the close button and on auto-dismiss (6 s, not for errors).
+ *
+ * Only for transient notifications: field validation errors (`app-field`) and persistent page warnings stay inline.
  */
 @Component({
   selector: 'app-toast',
   standalone: true,
-  templateUrl: './toast.component.html',
-  styleUrl: './toast.component.scss',
+  template: '',
+  styles: ':host { display: none; }',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ToastComponent implements OnDestroy {
+export class ToastComponent {
   readonly message = input.required<string>();
   readonly tone = input<ToastTone>('info');
   /** Auto-dismisses after 6 seconds; ignored for `tone === 'error'` regardless of the value. */
@@ -29,31 +29,34 @@ export class ToastComponent implements OnDestroy {
 
   readonly dismissed = output<void>();
 
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly toasts = inject(ToastService);
+  private id: number | null = null;
 
   constructor() {
     effect(() => {
       const message = this.message();
-      const shouldAutoDismiss = this.autoDismiss() && this.tone() !== 'error';
-      this.clearTimer();
-      if (shouldAutoDismiss && message) {
-        this.timer = setTimeout(() => this.dismissed.emit(), 6000);
-      }
+      const tone = this.tone();
+      const autoDismiss = this.autoDismiss();
+      untracked(() => {
+        if (!message) {
+          this.clear();
+          return;
+        }
+        this.id = this.toasts.show({ message, tone, autoDismiss, onDismiss: () => this.onDismiss() }, this.id);
+      });
     });
+    inject(DestroyRef).onDestroy(() => this.clear());
   }
 
-  ngOnDestroy(): void {
-    this.clearTimer();
-  }
-
-  onDismissClick(): void {
+  private onDismiss(): void {
+    this.id = null;
     this.dismissed.emit();
   }
 
-  private clearTimer(): void {
-    if (this.timer !== undefined) {
-      clearTimeout(this.timer);
-      this.timer = undefined;
+  private clear(): void {
+    if (this.id !== null) {
+      this.toasts.remove(this.id);
+      this.id = null;
     }
   }
 }

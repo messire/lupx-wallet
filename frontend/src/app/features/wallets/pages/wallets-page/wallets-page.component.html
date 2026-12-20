@@ -7,7 +7,7 @@
   </div>
 
   @if (successMessage(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 
   <!-- Summary (03 §3.1 «Список»): actual / reserve / free in the primary currency, with its own states. -->

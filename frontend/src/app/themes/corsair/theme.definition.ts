@@ -65,4 +65,6 @@ export const CORSAIR: ThemeDefinition<'corsair'> = {
     fullTransitionMs: 400,
     ambient: () => import('./ambient/corsair-ambient.component').then((m) => m.CorsairAmbientComponent),
   },
+  // Toast layer (#135).
+  toasts: { position: 'top-right', offset: 20, gap: 10, stack: 'down' },
 };

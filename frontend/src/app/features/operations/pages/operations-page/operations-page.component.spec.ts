@@ -1,3 +1,4 @@
+import { shownToast, shownToasts } from '@shared/ui/toast/toast.testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -315,7 +316,7 @@ describe('OperationsComponent', () => {
 
     expect(component.successMessage()).toBe('Операция восстановлена');
     expect(component.restoreError()).toBeNull();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Операция восстановлена');
+    expect(shownToasts()).toContain('Операция восстановлена');
     expect((fixture.nativeElement as HTMLElement).querySelector('tbody tr')?.classList.contains('is-deleted')).toBe(false);
   });
 
@@ -340,9 +341,8 @@ describe('OperationsComponent', () => {
 
     expect(component.restoreError()).toBe('Операция не удалена.');
     expect(component.successMessage()).toBeNull();
-    const toast = (fixture.nativeElement as HTMLElement).querySelector('app-toast .app-toast') as HTMLElement;
-    expect(toast.textContent).toContain('Операция не удалена.');
-    expect(toast.getAttribute('role')).toBe('alert');
+    // #135: an error toast of the app-wide layer (announced as an alert by its capsule).
+    expect(shownToast('Операция не удалена.')?.tone).toBe('error');
     expect((fixture.nativeElement as HTMLElement).querySelector('app-error-state')).toBeNull();
     expect((fixture.nativeElement as HTMLElement).querySelector('tbody tr')?.classList.contains('is-deleted')).toBe(false);
   });
@@ -999,7 +999,6 @@ describe('OperationsComponent', () => {
   it('shows the success toast as a status message for 201 and for 200', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
-    const toast = () => (fixture.nativeElement as HTMLElement).querySelector('app-toast .app-toast') as HTMLElement;
 
     component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-1', date: '2026-09-10', amount: '350' });
     httpMock
@@ -1007,8 +1006,8 @@ describe('OperationsComponent', () => {
       .flush(positiveCorrection, { status: 201, statusText: 'Created' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
     fixture.detectChanges();
-    expect(toast().textContent).toContain('Баланс на 2026-09-10 указан');
-    expect(toast().getAttribute('role')).toBe('status');
+    expect(shownToasts()).toEqual(['Баланс на 2026-09-10 указан']);
+    expect(shownToast('Баланс на 2026-09-10 указан')?.tone).toBe('success');
 
     component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-1', date: '2026-09-10', amount: '350' });
     httpMock
@@ -1016,7 +1015,8 @@ describe('OperationsComponent', () => {
       .flush(positiveCorrection, { status: 200, statusText: 'OK' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
     fixture.detectChanges();
-    expect(toast().textContent).toContain('Баланс на 2026-09-10 заменён');
+    // One source — one toast: the new message replaces the previous one instead of stacking.
+    expect(shownToasts()).toEqual(['Баланс на 2026-09-10 заменён: прежнее значение обновлено']);
   });
 
   it('shows the 409 detail of the server inside the dialog, reloads the list and keeps what the user typed', () => {

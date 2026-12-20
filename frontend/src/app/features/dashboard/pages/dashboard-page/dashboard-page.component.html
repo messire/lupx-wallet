@@ -49,6 +49,6 @@
   </div>
 
   @if (successMessage(); as message) {
-    <p class="visually-hidden" role="status">{{ message }}</p>
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 </div>

@@ -60,7 +60,8 @@ async function chooseIconBySearch(page: Page, query: string, label: string): Pro
 
 async function save(page: Page): Promise<void> {
   await editor(page).locator('form.ote__form').getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(editor(page).getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
+  // #135: the confirmation is a toast of the app-wide layer, outside the editor.
+  await expect(page.locator('app-toast-overlay').getByRole('status').filter({ hasText: 'Сохранено' })).toBeVisible();
 }
 
 test('icon picker: search in Russian, save, reload and a theme switch keep the icon everywhere', async ({ page }) => {

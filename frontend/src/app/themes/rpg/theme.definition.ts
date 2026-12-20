@@ -51,4 +51,6 @@ export const RPG: ThemeDefinition<'rpg'> = {
     // «Раскрытие журнала» and the page-turn of a form, capped by the theme contract (≤ 450 ms).
     fullTransitionMs: 320,
   },
+  // Toast layer (#135).
+  toasts: { position: 'top-center', offset: 16, gap: 10, stack: 'down' },
 };

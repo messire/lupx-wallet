@@ -2,10 +2,11 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { MotionService } from './core/motion/motion.service';
 import { ThemeService } from './core/theme/theme.service';
+import { ToastOverlayComponent } from './shared/ui/toast/toast-overlay.component';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, ToastOverlayComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss'
 })

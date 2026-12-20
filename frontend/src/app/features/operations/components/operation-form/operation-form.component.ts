@@ -736,7 +736,12 @@ export class OperationFormComponent {
       this.rememberedWalletPending = false;
       const wallet = wallets.find((candidate) => candidate.id === choice.walletId && !candidate.isArchived);
       if (wallet && !this.presetWalletId() && !controls.walletId.value && !controls.walletId.dirty) {
+        // Setting the wallet resets the currency to the wallet's default: a currency picked by hand meanwhile is kept.
+        const manualCurrencyId = controls.currencyId.dirty ? controls.currencyId.value : null;
         controls.walletId.setValue(wallet.id);
+        if (manualCurrencyId !== null) {
+          controls.currencyId.setValue(manualCurrencyId);
+        }
         this.rememberedCurrencyPending = true;
       }
     }

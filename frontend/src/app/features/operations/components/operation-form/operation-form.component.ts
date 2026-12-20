@@ -39,7 +39,7 @@ import { OperationTypePickerComponent, OperationTypePickerDirection } from '@sha
 import { OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
 import { OperationTypesStore } from '../../../../data-access/reference-data/operation-types.store';
 import { OperationTypeDirection } from '../../../../data-access/reference-data/operation-type-tree';
-import { LastOperationDate } from '../../last-operation-date';
+import { LastExpenseChoice, LastOperationDate } from '../../last-operation-date';
 
 /** Key of the form draft saved before «Открыть справочник» (issue #65 §6), create and edit alike. */
 export const OPERATION_FORM_DRAFT_KEY = 'operation-form';
@@ -69,6 +69,8 @@ export interface WalletOption {
   displayCurrencyId?: string;
   /** Accounts of the wallet, archived ones included (ADR-0012 §1). */
   accounts?: OperationAccountOption[];
+  /** An archived wallet is never filled in from the last created expense (issue #136). */
+  isArchived?: boolean;
 }
 
 /** What the expense split preview was computed for: its parts are only sent while the form still matches. */
@@ -203,6 +205,15 @@ export class OperationFormComponent {
   });
   private presetWalletApplied = false;
   private draftRestored = false;
+  /**
+   * Issue #136: the wallet, type and currency of the expense created within the last hour, offered to a new expense.
+   * `undefined` — not decided yet (decided on the first run, once the inputs are set); null — nothing to offer.
+   */
+  private rememberedExpense: LastExpenseChoice | null | undefined = undefined;
+  /** Each remembered field is tried once, when its reference list has arrived (see {@link applyRememberedExpense}). */
+  private rememberedWalletPending = true;
+  private rememberedCurrencyPending = false;
+  private rememberedTypePending = true;
   readonly selectedBehaviorKindCode = signal<OperationTypeOption['behaviorKindCode'] | null>(null);
   readonly isAdjustment = computed(() => this.selectedBehaviorKindCode() === 'DeltaAdjustment');
   readonly isExpense = computed(() => this.selectedBehaviorKindCode() === 'Expense');
@@ -375,6 +386,20 @@ export class OperationFormComponent {
           this.form.controls.walletId.setValue(walletId);
         }
       });
+    });
+
+    // Issue #136: the choice of the last created expense fills a new expense once the reference lists arrive.
+    effect(() => {
+      this.wallets();
+      this.operationTypes();
+      this.currencies();
+      this.presetWalletId();
+      this.presetKind();
+      // A list that arrived while the segment showed another kind is applied once the user is back on «Расход».
+      this.kind();
+      this.editingOperation();
+      this.restoreDraft();
+      untracked(() => this.applyRememberedExpense());
     });
 
     // The accounts of the chosen wallet may arrive after the wallet itself (a reload): fill the default currency then.
@@ -683,6 +708,59 @@ export class OperationFormComponent {
       this.form.controls.currencyId.setValue(value.currencyId);
     }
     this.updateSelectedBehaviorKind(value.operationTypeId ?? null);
+  }
+
+  /**
+   * Issue #136: a new expense opens with the wallet, «Тип» and operation currency of the expense created within the last
+   * hour. Each field waits for its reference list and is tried once: a value entered by hand meanwhile, the draft of
+   * «Открыть справочник», an explicit wallet of the opening (a wallet, the journal filter) and the edit mode win; an
+   * income or an adjustment gets nothing. An unavailable value (an archived or deleted wallet, an inactive type or
+   * currency) leaves the usual default of that field and keeps the other ones. The remembered currency follows the
+   * remembered wallet only — another wallet gets its own default currency.
+   */
+  private applyRememberedExpense(): void {
+    if (this.isEditMode() || this.restoreDraft()) {
+      this.rememberedExpense = null;
+    }
+    if (this.rememberedExpense === undefined) {
+      this.rememberedExpense = (this.presetKind() ?? 'Expense') === 'Expense' ? this.lastOperationDate.recentExpense() : null;
+    }
+    const choice = this.rememberedExpense;
+    if (!choice || this.kind() !== 'Expense') {
+      return;
+    }
+    const controls = this.form.controls;
+
+    const wallets = this.wallets();
+    if (this.rememberedWalletPending && wallets.length > 0) {
+      this.rememberedWalletPending = false;
+      const wallet = wallets.find((candidate) => candidate.id === choice.walletId && !candidate.isArchived);
+      if (wallet && !this.presetWalletId() && !controls.walletId.value && !controls.walletId.dirty) {
+        controls.walletId.setValue(wallet.id);
+        this.rememberedCurrencyPending = true;
+      }
+    }
+
+    const currencies = this.currencies();
+    if (this.rememberedCurrencyPending && currencies.length > 0) {
+      this.rememberedCurrencyPending = false;
+      if (
+        controls.walletId.value === choice.walletId &&
+        !controls.currencyId.dirty &&
+        currencies.some((currency) => currency.id === choice.currencyId)
+      ) {
+        controls.currencyId.setValue(choice.currencyId);
+      }
+    }
+
+    const types = this.operationTypes();
+    if (this.rememberedTypePending && types.length > 0) {
+      this.rememberedTypePending = false;
+      const type = types.find((candidate) => candidate.id === choice.operationTypeId && candidate.behaviorKindCode === 'Expense');
+      if (type && !controls.operationTypeId.value && !controls.operationTypeId.dirty) {
+        controls.operationTypeId.setValue(type.id);
+      }
+    }
   }
 
   private today(): string {

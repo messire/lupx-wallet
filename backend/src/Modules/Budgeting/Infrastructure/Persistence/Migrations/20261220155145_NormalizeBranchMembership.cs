@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace LupexWallet.Budgeting.Infrastructure.Persistence.Migrations
 {
     /// <summary>
-    /// Issue #141, ADR-0028 §2: a category stores selected tree nodes and covers their whole branches, so a node whose nearest
+    /// Issue #141, ADR-0010 §5: a category stores selected tree nodes and covers their whole branches, so a node whose nearest
     /// explicitly assigned strict ancestor is a node of the <b>same</b> category is redundant («Еда и напитки» and «Еда и
     /// напитки / Мясо» in one category). Such rows are removed: the coverage of every category — and so every budget
     /// execution, analytics and plan — stays exactly the same. A node under an exception of another category («Еда и

@@ -16,7 +16,7 @@ public delegate Task<string> BudgetNoRateReason(CurrencyId from, CurrencyId to, 
 /// Общая политика исполнения бюджета (ADR-0010 §5, B8; ADR-0017 §8): одна и та же для
 /// <see cref="GetBudgetExecutionQuery"/> и порта <see cref="IBudgetAnalyticsSource"/>. По каждой категории с лимитом —
 /// сумма неудалённых расходов её типов операций с датой в месяце бюджета, во всех кошельках. Категория расхода
-/// определяется единым разрешением по веткам дерева (<see cref="ExpenseCategoryMembershipMap.CategoryOf"/>, ADR-0028)
+/// определяется единым разрешением по веткам дерева (<see cref="ExpenseCategoryMembershipMap.CategoryOf"/>, ADR-0010 §5, #141)
 /// <b>до</b> проверки лимита: тип категории без лимита в этом бюджете — «Без бюджета», даже если у родительской ветки
 /// лимит есть. Расход — транзакция вида
 /// <see cref="OperationKind.Expense"/> (ADR-0014 §4); считается сумма транзакции в её валюте (добор на других счетах

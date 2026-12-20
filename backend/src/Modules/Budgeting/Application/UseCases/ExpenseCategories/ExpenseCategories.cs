@@ -13,7 +13,7 @@ public sealed record ExpenseCategoryDto(Guid Id, string Name, bool IsActive, IRe
     /// <summary>The stored selected nodes (a command result: the selection was just normalized).</summary>
     public static ExpenseCategoryDto FromDomain(ExpenseCategory entity) => FromDomain(entity, entity.OperationTypeIds.ToList());
 
-    /// <summary>ADR-0028: <paramref name="selectedNodes"/> — the minimal set of selected nodes by the current tree.</summary>
+    /// <summary>ADR-0010 §5, #141: <paramref name="selectedNodes"/> — the minimal set of selected nodes by the current tree.</summary>
     public static ExpenseCategoryDto FromDomain(ExpenseCategory entity, IReadOnlyList<OperationTypeId> selectedNodes) =>
         new(entity.Id.Value, entity.Name, entity.IsActive, selectedNodes.Select(x => x.Value).ToList())
         {
@@ -24,7 +24,7 @@ public sealed record ExpenseCategoryDto(Guid Id, string Name, bool IsActive, IRe
 public sealed record ExpenseCategoryPageDto(IReadOnlyList<ExpenseCategoryDto> Data, string? NextCursor, bool HasMore);
 
 /// <summary>
-/// Checks and normalizes the selected tree nodes of a category (ADR-0010 §5, ADR-0028): each exists and has Expense
+/// Checks and normalizes the selected tree nodes of a category (ADR-0010 §5, #141): each exists and has Expense
 /// behavior; a node newly added must be active (a member kept as is may have been archived); a node explicitly assigned
 /// to another category is a conflict (one node — one category). A node inside another category's branch is allowed — it
 /// is an exception of that branch. The result is the minimal set: repeats and nodes already covered by a selected
@@ -220,7 +220,7 @@ public sealed class ListExpenseCategoriesQueryHandler(IExpenseCategoryRepository
         var nextCursor = page.HasMore && page.Items.Count > 0
             ? new CategoryCursor(page.Items[^1].Name, page.Items[^1].CreatedAt).Encode()
             : null;
-        // ADR-0028: the minimal set of selected nodes by the current tree (a move may have made a stored node redundant).
+        // ADR-0010 §5, #141: the minimal set of selected nodes by the current tree (a move may have made a stored node redundant).
         var membership = await membershipReader.ReadAsync(cancellationToken);
         return new ExpenseCategoryPageDto(
             page.Items.Select(c => ExpenseCategoryDto.FromDomain(c, membership.SelectedNodesOf(c.Id))).ToList(), nextCursor, page.HasMore);

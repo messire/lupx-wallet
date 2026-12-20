@@ -17,7 +17,7 @@ using Xunit;
 namespace LupexWallet.IntegrationTests.Budgeting;
 
 /// <summary>
-/// Issue #141, ADR-0028: a budget category covers whole branches of the operation type tree. The budget execution, the
+/// Issue #141, ADR-0010 §5: a budget category covers whole branches of the operation type tree. The budget execution, the
 /// analytics port (Reporting, Planning), the ReferenceData usage card and the stored selection resolve membership in one
 /// place; old data with listed descendants is normalized by migration <c>NormalizeBranchMembership</c>.
 /// </summary>

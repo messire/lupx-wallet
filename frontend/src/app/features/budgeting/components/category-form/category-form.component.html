@@ -5,18 +5,68 @@
 
   <app-checkbox label="Обязательная категория" formControlName="isNecessary" data-testid="category-necessary" />
 
-  <fieldset class="type-choices" formGroupName="types">
+  <fieldset class="type-choices">
     <legend class="type-choices__legend">Типы расхода в категории</legend>
-    <p class="metadata entity-form__intro">Расходы этих типов считаются фактом категории в бюджете. Тип может входить только в одну категорию.</p>
-    @if (choices().length === 0) {
+    @if (rows().length === 0) {
       <p class="metadata">Нет типов операций с поведением «Расход» — добавьте их в «Справочниках».</p>
     }
-    @for (choice of choices(); track choice.type.id) {
-      @if (types.controls[choice.type.id]) {
-        <app-checkbox [label]="choiceLabel(choice)" [formControlName]="choice.type.id" />
+    <ul class="type-tree" role="tree" aria-label="Типы расхода" aria-multiselectable="true">
+      @for (item of rows(); track item.row.type.id) {
+        <li
+          class="type-tree__row"
+          role="treeitem"
+          [attr.aria-level]="item.row.level + 1"
+          [attr.aria-expanded]="item.row.hasChildren ? item.row.expanded : null"
+          [attr.aria-selected]="item.checked"
+          [attr.data-type-id]="item.row.type.id"
+          [attr.data-state]="item.state.kind"
+          [style.padding-inline-start.px]="item.row.level * 20"
+        >
+          @if (item.row.hasChildren) {
+            <button
+              type="button"
+              class="type-tree__chevron"
+              [class.is-expanded]="item.row.expanded"
+              [attr.aria-label]="(item.row.expanded ? 'Свернуть ' : 'Развернуть ') + item.row.type.name"
+              (click)="toggleExpanded(item.row.type.id)"
+            >
+              <app-icon name="chevron" [size]="16" />
+            </button>
+          } @else {
+            <span class="type-tree__chevron-space" aria-hidden="true"></span>
+          }
+          <app-checkbox
+            [label]="item.label"
+            [ngModel]="item.checked"
+            [ngModelOptions]="{ standalone: true }"
+            [disabled]="item.disabled || isSubmitting()"
+            (ngModelChange)="toggle(item.row.type.id)"
+          />
+        </li>
       }
-    }
+    </ul>
   </fieldset>
+
+  <section class="type-summary" aria-label="Выбрано">
+    <h3 class="type-summary__title">Выбрано</h3>
+    @if (summary().length === 0) {
+      <p class="metadata" data-testid="category-summary-empty">Ничего не выбрано</p>
+    } @else {
+      <ul class="type-summary__list" data-testid="category-summary">
+        @for (item of summary(); track item.id) {
+          <li class="type-summary__item">
+            <span>{{ item.path }}</span>
+            @if (item.exceptionOf) {
+              <span class="metadata"> — исключение из «{{ categoryName(item.exceptionOf) }}»</span>
+            }
+            @for (exclusion of item.exclusions; track exclusion.id) {
+              <span class="metadata type-summary__exclusion">кроме {{ exclusion.path }} — в «{{ categoryName(exclusion.categoryId) }}»</span>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </section>
 
   @if (errorMessage()) {
     <p class="form-error" role="alert">{{ errorMessage() }}</p>

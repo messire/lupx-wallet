@@ -5,7 +5,7 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Budgeting.Infrastructure;
 
 /// <summary>
-/// ADR-0018 §1, §5 п. 3; ADR-0028: Budgeting implementation of the ReferenceData port — the expense category each
+/// ADR-0018 §1, §5 п. 3; ADR-0010 §5 (#141): Budgeting implementation of the ReferenceData port — the expense category each
 /// operation type belongs to by branches of the current tree (the nearest explicitly assigned node among the type and
 /// its ancestors; one category at most), the same resolution as the budget execution. ReferenceData uses it for the usage
 /// card and to reject a merge whose source is in a category the target is not in; the membership itself is never

@@ -8,7 +8,7 @@ using Xunit;
 
 namespace LupexWallet.UnitTests.Budgeting;
 
-/// <summary>Issue #141, ADR-0028: membership by branches of the tree and the budget execution on top of it.</summary>
+/// <summary>Issue #141, ADR-0010 §5: membership by branches of the tree and the budget execution on top of it.</summary>
 public sealed class ExpenseCategoryMembershipResolverTests
 {
     private static readonly CurrencyId Eur = CurrencyId.New();

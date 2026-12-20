@@ -1,10 +1,8 @@
 .type-choices {
   display: grid;
   gap: var(--lw-space-2);
-  max-height: 320px;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   border: none;
 }
 
@@ -13,4 +11,73 @@
   padding: 0;
   font-size: var(--lw-type-small);
   font-weight: 500;
+}
+
+// Issue #141: the expense type tree; one row per node, children indented by level.
+.type-tree {
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.type-tree__row {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-1);
+}
+
+.type-tree__chevron,
+.type-tree__chevron-space {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.type-tree__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lw-radius-sm);
+  background: transparent;
+  color: var(--lw-text-muted);
+  cursor: pointer;
+
+  app-icon {
+    transition: transform var(--lw-motion-fast) ease-out;
+  }
+
+  &.is-expanded app-icon {
+    transform: rotate(90deg);
+  }
+
+  &:hover {
+    color: var(--lw-text);
+    background: var(--lw-surface-hover, var(--lw-accent-soft));
+  }
+}
+
+.type-summary {
+  display: grid;
+  gap: var(--lw-space-1);
+}
+
+.type-summary__title {
+  margin: 0;
+  font-size: var(--lw-type-small);
+  font-weight: 500;
+}
+
+.type-summary__list {
+  display: grid;
+  gap: var(--lw-space-1);
+  margin: 0;
+  padding-inline-start: var(--lw-space-4);
+}
+
+.type-summary__exclusion {
+  display: block;
 }

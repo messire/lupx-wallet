@@ -102,7 +102,7 @@ public sealed class BudgetAnalyticsSource(
 
     public async Task<IReadOnlyList<ExpenseCategoryMembership>> ListCategoryMembershipAsync(CancellationToken cancellationToken)
     {
-        // ADR-0028: the coverage by branches of the current tree, the same resolution as the budget execution.
+        // ADR-0010 §5, #141: the coverage by branches of the current tree, the same resolution as the budget execution.
         var membership = await membershipReader.ReadAsync(cancellationToken);
         return membership.Categories
             .OrderBy(c => c.Name, StringComparer.CurrentCulture)

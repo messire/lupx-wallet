@@ -1,5 +1,30 @@
 # Прогресс проекта
 
+## Issue #141 — бюджетные категории по веткам дерева типов, без длинных списков (2026-12-20)
+
+Ветка `i141` от `origin/staging` (c36a8d2). Сценарий — [UC-57](requirements/user-scenarios.md); решение — [ADR-0010](architecture/adr/0010-financial-planning.md) §5 (точечный пересмотр, отдельный ADR не заводится: тема уже есть в таблице ADR), [ADR-0018](architecture/adr/0018-operation-type-hierarchy.md) §1 и §5 п. 3; контракт — `docs/api/openapi.yaml` (`ExpenseCategory.operationTypeIds`, запросы создания/правки, `GET /budgets/{id}/execution`, `OperationTypeUsage.budgetCategory`), `api-design.md`.
+
+### Что сделано
+
+- **Единое разрешение принадлежности (backend, Budgeting.Application, `Policies/ExpenseCategoryMembershipResolver.cs`).** `ExpenseCategoryMembershipResolver.Resolve(categories, tree)` → `ExpenseCategoryMembershipMap`: `CategoryOf(typeId)` — категория ближайшего явно выбранного узла среди типа и его предков по актуальному дереву; `CoveredTypesOf(categoryId)` — охват категории (все её типы, не зависит от лимитов); `SelectedNodesOf(categoryId)` — минимальный набор выбранных узлов; `ExplicitOwners`. `ExpenseCategoryMembershipResolver.NormalizeSelection(...)` — нормализация входного выбора. `ExpenseCategoryMembershipReader.ReadAsync()` (scoped) читает категории и дерево (`IOperationTypeTreeLookup` ReferenceData), два запроса.
+- **Потребители:** `BudgetExecutionPolicy.EvaluateAsync` (принимает `ExpenseCategoryMembershipMap`; принадлежность — до проверки лимита), `GetBudgetExecutionQueryHandler`, `BudgetAnalyticsSource.ListMonthExecutionsAsync` и `ListCategoryMembershipAsync` (Reporting — финансовый план, Planning — проверки назначений/пересечений: `ExpenseCategoryMembership.OperationTypeIds` теперь охват по дереву, новое `SelectedOperationTypeIds`), `BudgetingOperationTypePort` (ReferenceData: категория типа в карточке использования и проверка слияния — по ближайшему назначению), `GET /expense-categories[/{id}]` (минимальный набор), `ExpenseCategoryMembershipPolicy` (POST/PATCH: нормализация, 409 при явном узле другой категории; узел внутри чужой ветки разрешён — исключение). Выбор типа операции не менялся.
+- **Миграция** `Budgeting/20261220155145_NormalizeBranchMembership` — только данные: удаляет строки, ближайший явно назначенный строгий предок которых — узел той же категории (охват не меняется; исключение внутри чужого исключения остаётся). `Down` — пустой (удалённые строки избыточны). Проверена интеграционным тестом на старых данных (перечисленные потомки + узел под чужим исключением): Down→Up, строки и исполнение до/после.
+- **Frontend.** `features/budgeting/category-membership.ts` — клиентское зеркало правил (минимальный набор, состояние узла, сводка, переключение). Редактор категории (`category-form`) — дерево типов расхода с раскрытием (общий режим сортировки), отметка узла охватывает ветку, потомки выбранного — отмечены и недоступны, явный узел другой категории — «в «…»» и недоступен, узел в чужой ветке — «сейчас в «…»», выбранный — «исключение из «…»»; сводка «Выбрано» с «кроме … — в «…»». Страница «Бюджеты → Категории расходов»: удалён блок «Типы расхода вне категорий…» (вычисления `uncategorizedTypes`, `typeNameList`, стиль `notices`) и вводный абзац (правило владельца — без поясняющих абзацев; текст про «один тип — одна категория» стал неверным), из формы — абзац-пояснение; в таблице — минимальный набор полными путями. Строка «Без бюджета» бюджета месяца не менялась. Темы: форма и вкладка категорий — не слоты тем, рендереры не менялись.
+
+### Решения и умолчания
+
+- Деактивированные категории участвуют в разрешении (их явные назначения продолжают действовать, как прежде держали тип по уникальному индексу).
+- Перемещение, из-за которого выбранный узел оказался под выбранным узлом той же категории, скрывает его из ответов (минимальный набор); строка остаётся до следующего сохранения категории и снова видна, если ветку переместить обратно.
+- Принадлежность в порте ReferenceData (`budgetCategory` в usage, проверка слияния) — по ближайшему назначению: иначе слияние ребёнка выбранного узла в тип вне категории молча выводило бы его операции из бюджета.
+- Удаление избыточных строк миграцией не пишет аудит (данные служебно нормализуются, состав категорий не меняется).
+
+### Тесты
+
+- Unit (backend): `ExpenseCategoryMembershipResolverTests` (приёмка 1–3, исключение без лимита, снятие исключения, перемещение, архив, скрытие/показ при перемещении, нормализация), `ExpenseCategoryMembershipPolicyTests` (оба порядка, исключение в исключении, 409).
+- Integration: `Budgeting/BudgetBranchMembershipApiTests` (оба порядка и повторное открытие, 60 → 65 с новым ребёнком, порт аналитики = эндпоинт, архив; исключение без лимита/с лимитом, usage, перемещения и снятие исключения; перемещение ветки в другую категорию; миграция на старых данных).
+- Angular: `category-membership.spec.ts`, `category-form.component.spec.ts` (дерево, порядок выбора, наследование, повторное открытие старых данных, исключения), `budgets-page.component.spec.ts` (минимальный набор в таблице, нет блока «вне категорий»).
+- Итоговые прогоны: backend unit 1871/1871, integration 859/859, `node scripts/check-architecture.mjs` OK; frontend `npm run build` OK, `npm test` 196 файлов / 2682 теста, `check:boundaries` OK. e2e не запускались (по брифу); спеки e2e удалённых текстов не используют.
+
 ## Единый PR #125–#128, #130: проверка (2026-12-17)
 
 - Ветка `claude/project-thread-t72kzs` от `staging` 14d2be4 (после PR #129). Пять issues реализованы тремя исполнителями и сведены в одну ветку.

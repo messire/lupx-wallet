@@ -233,6 +233,47 @@ public sealed class BudgetBranchMembershipApiTests(ApiTestFixture fixture) : Int
         ActualOf(await ExecutionAsync(budget), food.Id).Should().Be(20m);
     }
 
+    /// <summary>
+    /// Codex, PR #148: «Еда» holds stale rows of a node and of its child. Another category takes the node: both stale
+    /// rows leave «Еда», so the child does not stay an exception of «Еда» inside the transferred branch.
+    /// </summary>
+    [Fact]
+    public async Task TransferringAStaleNode_DropsEveryStaleRowOfTheOldCategory_SoTheWholeBranchMoves()
+    {
+        await AuthenticateAsync();
+        var drinks = await TypeAsync("Еда и напитки");
+        var meat = await TypeAsync("Мясо", drinks);
+        var chicken = await TypeAsync("Курица", meat);
+        var food = await CreateCategoryAsync("Еда", drinks);
+        await using (var connection = await Fixture.OpenConnectionAsync())
+        {
+            foreach (var type in new[] { meat, chicken })
+            {
+                await using var insert = new NpgsqlCommand(
+                    "INSERT INTO budgeting.expense_category_operation_types (expense_category_id, operation_type_id) VALUES (@c, @t)", connection);
+                insert.Parameters.AddWithValue("c", food.Id);
+                insert.Parameters.AddWithValue("t", type);
+                await insert.ExecuteNonQueryAsync();
+            }
+        }
+
+        var meatCategory = await CreateCategoryAsync("Мясное", meat);
+
+        var rows = new List<(Guid Category, Guid Type)>();
+        await using (var connection = await Fixture.OpenConnectionAsync())
+        {
+            await using var select = new NpgsqlCommand(
+                "SELECT expense_category_id, operation_type_id FROM budgeting.expense_category_operation_types", connection);
+            await using var reader = await select.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                rows.Add((reader.GetGuid(0), reader.GetGuid(1)));
+            }
+        }
+
+        rows.Should().BeEquivalentTo([(food.Id, drinks), (meatCategory.Id, meat)]);
+    }
+
     [Fact]
     public async Task Migration_RemovesRedundantDescendantsOfTheSameCategory_AndKeepsExceptionsAndTheExecution()
     {

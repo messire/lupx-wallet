@@ -79,10 +79,12 @@ public sealed class ExpenseCategoryMembershipPolicy(
         }
 
         // Only after every node passed: a rejected request changes nothing.
-        foreach (var group in stale.GroupBy(x => x.Owner, x => x.TypeId))
+        // The owner keeps its minimal set only: every stale row goes, not just the transferred one. A stale row left under
+        // the transferred node (R → X → Y, X moves to another category) would turn into an exception of the old category
+        // inside the new one, although no response ever showed it.
+        foreach (var owner in stale.Select(x => x.Owner).Distinct())
         {
-            var dropped = group.ToHashSet();
-            group.Key.Update(null, group.Key.OperationTypeIds.Where(t => !dropped.Contains(t)).ToList());
+            owner.Update(null, stored.SelectedNodesOf(owner.Id).ToList());
         }
 
         if (ids.Count < 2)

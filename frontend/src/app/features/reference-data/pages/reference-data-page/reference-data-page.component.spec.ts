@@ -1,3 +1,4 @@
+import { shownToasts } from '@shared/ui/toast/toast.testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -455,8 +456,7 @@ describe('ReferenceDataComponent', () => {
       flushReload([{ id: 'c-2', code: 'EUR', name: 'Euro' }], availableCurrencies);
       fixture.detectChanges();
 
-      const toast = (fixture.nativeElement as HTMLElement).querySelector('app-toast');
-      expect(toast?.textContent).toContain('Валюта добавлена; курсы и история загружаются в фоне');
+      expect(shownToasts()).toContain('Валюта добавлена; курсы и история загружаются в фоне');
     });
 
     it('shows no success toast when the add fails', () => {
@@ -469,6 +469,7 @@ describe('ReferenceDataComponent', () => {
 
       expect(component.successMessage()).toBeNull();
       expect((fixture.nativeElement as HTMLElement).querySelector('app-toast')).toBeNull();
+      expect(shownToasts()).toEqual([]);
     });
 
     it('a 409 on add re-reads both lists (they were stale) and clears the now-invalid chosen code', () => {

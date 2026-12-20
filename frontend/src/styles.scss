@@ -353,11 +353,6 @@ body {
   font-size: var(--lw-type-small);
 }
 
-.page-toast {
-  display: block;
-  margin: 0 0 var(--lw-section-gap);
-}
-
 /* Общий стиль таблицы (ui-kit §5 «Таблица / строка списка») — единственное
    определение вместо повторения в каждом feature-компоненте (Operations,
    Transfers, BalanceHistory, ExchangeRates, ReferenceData, Audit). Экраны

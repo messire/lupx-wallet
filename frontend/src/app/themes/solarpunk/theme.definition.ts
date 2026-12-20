@@ -51,4 +51,6 @@ export const SOLARPUNK: ThemeDefinition<'solarpunk'> = {
     fullTransitionMs: 420,
     ambient: () => import('./ambient/solarpunk-ambient.component').then((m) => m.SolarpunkAmbientComponent),
   },
+  // Toast layer (#135).
+  toasts: { position: 'bottom-right', offset: 24, gap: 12, stack: 'up' },
 };

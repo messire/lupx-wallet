@@ -118,7 +118,7 @@
         }
       </div>
       @if (model.accountNotice; as message) {
-        <app-toast class="detail__notice" [message]="message" tone="success" (dismissed)="dismiss('account')" />
+        <app-toast [message]="message" tone="success" (dismissed)="dismiss('account')" />
       }
       <p class="muted small">Счёт — часть кошелька в одной валюте. Расход, которому не хватает денег своего счёта, добирается с других счетов по курсу.</p>
       <ul class="account-list">
@@ -261,7 +261,7 @@
     <section class="detail__section detail__section--settings" aria-labelledby="wallet-detail-settings">
       <h3 class="detail__section-title" id="wallet-detail-settings">Настройки</h3>
       @if (model.walletNotice; as message) {
-        <app-toast class="detail__notice" [message]="message" tone="success" (dismissed)="dismiss('wallet')" />
+        <app-toast [message]="message" tone="success" (dismissed)="dismiss('wallet')" />
       }
       @if (model.walletError; as error) {
         <p class="form-error" role="alert">{{ error }}</p>

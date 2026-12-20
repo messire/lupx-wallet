@@ -16,7 +16,7 @@
   </header>
 
   @if (successMessage(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 
   <lw-theme-slot name="planning.spending-detail" [fallback]="detailRenderer" [vm]="vm()" (action)="onAction($event)" />

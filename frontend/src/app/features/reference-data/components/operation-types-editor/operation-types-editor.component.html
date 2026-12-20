@@ -13,10 +13,7 @@
 />
 
 @if (notice(); as message) {
-  <p class="ote-notice" role="status">
-    {{ message }}
-    <button type="button" class="ote-notice__close" aria-label="Скрыть" (click)="notice.set(null)">×</button>
-  </p>
+  <app-toast [message]="message" tone="success" (dismissed)="notice.set(null)" />
 }
 @if (actionError(); as message) {
   <p class="form-error" role="alert">{{ message }}</p>

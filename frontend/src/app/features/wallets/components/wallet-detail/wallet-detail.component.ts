@@ -96,7 +96,7 @@ export class WalletDetailComponent {
   readonly walletTypes = input<ReferenceItem[]>([]);
   /** The page's wallets — names of the other side of a transfer in the history. */
   readonly wallets = input<readonly Wallet[]>([]);
-  /** The outcome of an account action (archived / deleted), shown here — the page toast is under the drawer (C1). */
+  /** The outcome of an account action (archived / deleted), declared here, so it lives with the drawer (C1; shown by the toast layer, #135). */
   readonly notice = input<string | null>(null);
   readonly noticeDismissed = output<void>();
   /**

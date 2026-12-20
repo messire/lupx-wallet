@@ -64,6 +64,27 @@ export interface ThemeMotionProfile {
   readonly fullTransitionMs: number;
 }
 
+/** Corner or edge centre of the viewport the toast stack is attached to (#135). */
+export type ToastPosition = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right';
+
+/**
+ * Where the app-wide toast layer sits in this theme (#135, `shared/ui/toast/toast-overlay.component.ts`). The layer is
+ * fixed to the viewport, outside the page grid and scrolling panels; a theme switch moves open toasts at once.
+ * Below 768 px every theme uses the full width at the top edge (the bottom edge holds the mobile navigation).
+ */
+export interface ThemeToastPlacement {
+  readonly position: ToastPosition;
+  /** Distance from the viewport edges, px; safe-area insets are added on top. */
+  readonly offset: number;
+  /** Space between two toasts, px. */
+  readonly gap: number;
+  /** Where a newer toast goes relative to the older ones: `down` — below them, `up` — above them. */
+  readonly stack: 'down' | 'up';
+}
+
+/** Base placement (top right) — Indigo Glass and the fallback the other themes start from. */
+export const DEFAULT_TOAST_PLACEMENT: ThemeToastPlacement = { position: 'top-right', offset: 16, gap: 8, stack: 'down' };
+
 /**
  * Everything the app knows about one theme. Built in `themes/<id>/theme.definition.ts` from the
  * `themes.json` entry ({@link ThemeMeta}) plus the code-only parts below; listed in `themes/index.ts`.
@@ -80,6 +101,8 @@ export interface ThemeDefinition<Id extends string = string> extends ThemeMeta<I
   /** Alternative presentations of page blocks; a slot without an entry uses the page's default renderer. */
   readonly renderers: Partial<Record<ContentSlotId, RendererLoader>>;
   readonly motion: ThemeMotionProfile;
+  /** Placement of the toast layer (#135); every theme states it explicitly. */
+  readonly toasts: ThemeToastPlacement;
 }
 
 /**

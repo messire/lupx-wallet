@@ -1,4 +1,4 @@
-import { ThemeDefinition } from '../../core/theme/theme-definition';
+import { DEFAULT_TOAST_PLACEMENT, ThemeDefinition } from '../../core/theme/theme-definition';
 import { themeMeta } from '../theme-catalog';
 
 /**
@@ -37,4 +37,6 @@ export const INDIGO_GLASS: ThemeDefinition<'indigo-glass'> = {
     fullTransitionMs: 200,
     ambient: () => import('./ambient/indigo-ambient.component').then((m) => m.IndigoAmbientComponent),
   },
+  // Toast layer (#135): the base placement, top right.
+  toasts: DEFAULT_TOAST_PLACEMENT,
 };

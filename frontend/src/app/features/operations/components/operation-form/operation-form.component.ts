@@ -395,6 +395,8 @@ export class OperationFormComponent {
       this.currencies();
       this.presetWalletId();
       this.presetKind();
+      // A list that arrived while the segment showed another kind is applied once the user is back on «Расход».
+      this.kind();
       this.editingOperation();
       this.restoreDraft();
       untracked(() => this.applyRememberedExpense());

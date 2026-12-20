@@ -272,6 +272,21 @@ describe('OperationFormComponent — the choice of the last created expense (iss
     expect(value()).toMatchObject({ operationTypeId: '', walletId: 'w-usd', currencyId: 'c-rsd' });
   });
 
+  it('lists that arrive while «Доход» is shown are applied once the user is back on «Расход»', () => {
+    remember('2026-12-01', rsdExpense);
+    open({ wallets: [], operationTypes: [], currencies: [] });
+    component.selectKind('Income');
+    fixture.componentRef.setInput('wallets', wallets);
+    fixture.componentRef.setInput('operationTypes', operationTypes);
+    fixture.componentRef.setInput('currencies', currencies);
+    fixture.detectChanges();
+    expect(value()).toMatchObject({ walletId: '', operationTypeId: '', currencyId: '' });
+
+    component.selectKind('Expense');
+    fixture.detectChanges();
+    expect(value()).toMatchObject({ walletId: 'w-usd', operationTypeId: 'cafe', currencyId: 'c-rsd' });
+  });
+
   it('the form itself never writes the choice: only a created expense does (cancel and a failure keep it)', () => {
     remember('2026-12-01', rsdExpense);
     const service = TestBed.inject(LastOperationDate);

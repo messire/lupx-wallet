@@ -122,7 +122,10 @@ public static class FinancialPlanIntentRules
             var references = month.Entries
                 .Where(e => e.Kind is not (FinancialPlanItemKind.Everyday or FinancialPlanItemKind.BudgetCategory))
                 .Select(e => e.Key).Distinct().ToHashSet();
-            foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && !references.Contains((r.Key.Kind, r.Key.SourceId))))
+            // The rows of a category link captured before #143 are the source of the migration PlanCategoryLimitAmounts: they
+            // are never deleted here (a future month included), so the amounts a plan showed stay recoverable.
+            foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && r.Key.Kind != FinancialPlanItemKind.BudgetCategory
+                                                         && !references.Contains((r.Key.Kind, r.Key.SourceId))))
             {
                 removed.AddRange(rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey && r.OccurrenceDate is { } d && d >= asOf));
             }

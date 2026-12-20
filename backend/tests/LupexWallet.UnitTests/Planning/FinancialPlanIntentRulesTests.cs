@@ -130,7 +130,7 @@ public sealed class FinancialPlanIntentRulesTests
     public void Category_limit_is_not_captured_its_amount_is_kept_by_the_plan_itself()
     {
         // #143: the amount of a category limit is the plan's own (override, then template) — as an everyday assignment, it has no
-        // intent rows; a row captured before #143 for a month that is still ahead is dropped, a passed one stays as stored.
+        // intent rows; the rows captured before #143 (the source of the migration) stay as stored, a month still ahead included.
         var category = Guid.NewGuid();
         var months = Months(new FinancialPlanEntry(FinancialPlanItemKind.BudgetCategory, category, Amount: 100m));
         var (rows, changes) = Run(months, [], new DateOnly(2026, 12, 5), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ("2027-01-01", 400m)));
@@ -142,8 +142,13 @@ public sealed class FinancialPlanIntentRulesTests
             FinancialPlanIntent.Create(PlanId, Dec, FinancialPlanItemKind.BudgetCategory, category, "2026-12", Dec, 300m, Usd.Value, FinancialPlanIntentState.Known, Now, Dec),
             FinancialPlanIntent.Create(PlanId, Jan, FinancialPlanItemKind.BudgetCategory, category, "2027-01", Jan, 400m, Usd.Value, FinancialPlanIntentState.Known, Now, Dec),
         };
-        var (after, _) = Run(months, legacy, new DateOnly(2026, 12, 6));
-        after.Should().ContainSingle().Which.Month.Should().Be(Dec);
+        var (after, kept) = Run(months, legacy, new DateOnly(2026, 12, 6));
+        kept.Count.Should().Be(0);
+        after.Select(r => (r.Month, r.Amount, r.State)).Should().BeEquivalentTo(new[]
+        {
+            (Dec, (decimal?)300m, FinancialPlanIntentState.Known),
+            (Jan, (decimal?)400m, FinancialPlanIntentState.Known),
+        });
     }
 
     [Fact]

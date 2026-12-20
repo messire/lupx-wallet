@@ -14,6 +14,12 @@ import {
 import { FinancialPositionComponent } from '../financial-position/financial-position.component';
 
 /**
+ * Rates exist only for the active currencies (ADR-0004 §4, §7): a currency of the switch that the user has not added to
+ * the active ones cannot be valued. The words are those of «Справочники → Валюты», where it is added.
+ */
+const NOT_ACTIVE_REASON = 'не добавлена в активные валюты';
+
+/**
  * Balances of the main page (ADR-0020 §3, R2) — owner of slot `dashboard.position` (ADR-0015 §4): reads the page's
  * {@link DashboardFacade} and turns GET /reporting/daily-finance (as the server returned it) into the display view model of
  * the slot. Free funds (the hero) and the reserves are the operational scope SpendableIncluded; «Общий баланс» (`actualText`)
@@ -62,8 +68,7 @@ export class FinancialSummaryComponent {
     const code = this.facade.positionCurrency();
     const currencyId = this.facade.positionCurrencyId();
     if (currencyId === null) {
-      const reason = `Валюты ${code} нет в справочнике валют`;
-      return { ...common, status: 'success', error: null, stale: false, amounts: null, currency: this.currency(reason) };
+      return { ...common, status: 'success', error: null, stale: false, amounts: null, currency: this.currency(NOT_ACTIVE_REASON) };
     }
 
     const state = this.facade.positionReport.value();
@@ -118,7 +123,7 @@ export class FinancialSummaryComponent {
         value: code,
         label: code,
         selected: code === selected,
-        unavailableReason: code === selected ? unavailableReason : known.has(code) ? null : `Валюты ${code} нет в справочнике валют`,
+        unavailableReason: code === selected ? unavailableReason : known.has(code) ? null : NOT_ACTIVE_REASON,
       })),
       unavailable: unavailableReason === null ? null : { code: selected, reason: unavailableReason },
     };

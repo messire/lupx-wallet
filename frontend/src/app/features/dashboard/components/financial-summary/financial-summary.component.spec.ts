@@ -73,12 +73,12 @@ describe('FinancialSummaryComponent — the USD | EUR | RSD switch (#138)', () =
     httpMock.expectOne((request) => request.url === `${api}/reporting/daily-finance` && request.params.get('currencyId') === currencyId);
   const noCardRequest = () => httpMock.expectNone((request) => request.url === `${api}/reporting/daily-finance` && request.params.has('currencyId'));
 
-  function open(daily: DailyFinance = usdReport): void {
+  function open(daily: DailyFinance = usdReport, activeCurrencies = currencies): void {
     fixture = TestBed.createComponent(FinancialSummaryComponent);
     facade.loadAll();
     reportRequest().flush(daily);
     httpMock.expectOne(`${api}/wallets?limit=100`).flush(page([]));
-    httpMock.expectOne(`${api}/currencies?limit=100`).flush(page(currencies));
+    httpMock.expectOne(`${api}/currencies?limit=100`).flush(page(activeCurrencies));
     fixture.detectChanges();
     TestBed.tick();
     fixture.detectChanges();
@@ -170,6 +170,34 @@ describe('FinancialSummaryComponent — the USD | EUR | RSD switch (#138)', () =
     expect(eurButton.getAttribute('aria-pressed')).toBe('true');
     expect(eurButton.getAttribute('title')).toBe('Нет курса USD → EUR');
     expect(eurButton.classList).toContain('segmented-choice__item--unavailable');
+  });
+
+  it('a currency the user has not added to the active ones is unavailable without a request; the report currency still works', () => {
+    // Rates are loaded for the active currencies only (ADR-0004): a user with USD wallets alone has neither EUR nor RSD.
+    open(usdReport, [currencies[0]]);
+
+    expect(pressed()).toEqual(['USD']);
+    expect(compact()).toContain('1600.00USD');
+    const option = (code: string) => buttons().find((button) => button.textContent?.trim().startsWith(code))!;
+    expect(option('EUR').getAttribute('title')).toBe('не добавлена в активные валюты');
+    expect(option('RSD').classList).toContain('segmented-choice__item--unavailable');
+    expect(option('USD').classList).not.toContain('segmented-choice__item--unavailable');
+
+    click('EUR');
+    TestBed.tick();
+    fixture.detectChanges();
+
+    noCardRequest();
+    expect(option('EUR').getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('EUR недоступна: не добавлена в активные валюты');
+    expect(compact()).not.toContain('1600');
+
+    click('USD');
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(compact()).toContain('1600.00USD');
+    expect(text()).not.toContain('EUR недоступна');
+    noCardRequest();
   });
 
   it('keeps the partial-sum warnings and the rate date of the converted answer; a negative free balance stays negative', () => {

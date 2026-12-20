@@ -105,7 +105,8 @@ test('Главная: показатели с сервера, быстрый р�
     expect(Number(afterCreate.balances.free.amount)).toBeCloseTo(Number(before.balances.free.amount) - amount, 2);
     // No reload: the page re-read the server metrics after its own write.
     await expectMetricsOf(page, afterCreate);
-    await expect(page.locator('app-dashboard-recent, [data-slot="dashboard.recent"]').first()).toContainText(typeName);
+    // Issue #137: no «Последние операции» block on the main page; the journal lives in «Операции».
+    await expect(page.getByRole('heading', { name: 'Последние операции' })).toHaveCount(0);
 
     // ---- Delete the operation: the metrics return ----
     const deleted = await apiRequest(page, 'DELETE', `/operations/${operationId}`);

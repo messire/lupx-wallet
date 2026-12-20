@@ -6,7 +6,7 @@
  * |----------------------|--------------------------------|-------------------------------------------------------------------------------|
  * | `shell.layout`       | layout/shell ShellComponent    | layout/shell/view-models/shell-layout.view-model.ts                           |
  * | `dashboard.position` | features/dashboard Financial…  | features/dashboard/view-models/dashboard-position.view-model.ts               |
- * | `dashboard.alerts|payments|forecast|wallets|funds|budget|recent` | features/dashboard DashboardPage | features/dashboard/view-models/dashboard-<block>.view-model.ts |
+ * | `dashboard.alerts|payments|forecast|wallets|funds|budget` | features/dashboard DashboardPage | features/dashboard/view-models/dashboard-<block>.view-model.ts |
  * | `wallets.list`       | features/wallets WalletsPage   | features/wallets/view-models/wallets-list.view-model.ts                       |
  * | `funds.list`         | features/funds FundsPage       | features/funds/view-models/funds-list.view-model.ts                           |
  * | `operations.journal` | features/operations Operations…| features/operations/view-models/operations-journal.view-model.ts              |
@@ -33,7 +33,7 @@
  * Adding a slot: add its id here, create `<owner>/view-models/<slot>.view-model.ts` (types only), move the current
  * markup into a default renderer next to the owner, render `<lw-theme-slot>` in the owner — see 03-theme-system.md.
  */
-export const CONTENT_SLOT_IDS = ['dashboard.position', 'dashboard.alerts', 'dashboard.payments', 'dashboard.forecast', 'dashboard.wallets', 'dashboard.funds', 'dashboard.budget', 'dashboard.recent','wallets.list', 'funds.list', 'operations.journal', 'transfers.list', 'wallets.detail', 'funds.detail', 'loans.list', 'creditors.list', 'analytics.forecast', 'analytics.total', 'analytics.balance-history', 'liquidity.wallets', 'liquidity.payments', 'planning.overview', 'planning.matrix', 'planning.calendar', 'planning.list', 'budgets.list', 'planning.spending-list', 'planning.spending-detail', 'dashboard.spending', 'dashboard.daily'] as const;
+export const CONTENT_SLOT_IDS = ['dashboard.position', 'dashboard.alerts', 'dashboard.payments', 'dashboard.forecast', 'dashboard.wallets', 'dashboard.funds', 'dashboard.budget', 'wallets.list', 'funds.list', 'operations.journal', 'transfers.list', 'wallets.detail', 'funds.detail', 'loans.list', 'creditors.list', 'analytics.forecast', 'analytics.total', 'analytics.balance-history', 'liquidity.wallets', 'liquidity.payments', 'planning.overview', 'planning.matrix', 'planning.calendar', 'planning.list', 'budgets.list', 'planning.spending-list', 'planning.spending-detail', 'dashboard.spending', 'dashboard.daily'] as const;
 
 /** Slots rendered inside a page (`ThemeDefinition.renderers`). */
 export type ContentSlotId = (typeof CONTENT_SLOT_IDS)[number];

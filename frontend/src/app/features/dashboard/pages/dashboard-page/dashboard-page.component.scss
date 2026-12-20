@@ -2,8 +2,9 @@
 
 // Main page grid (ADR-0020 §3, R2; docs/design/v2/05-responsive-and-interactions.md "Dashboard grid"): container queries on
 // the page width, not the viewport. Wide: 12 columns; medium: 2 columns; narrow: one column in the DOM order (balances,
-// daily metrics, quick entry, journal, sections). Only --lw-* tokens; no colour literals. Themes may redefine the wide
-// areas (themes/*/theme.scss) — every theme that does declares all five: hero, daily, quick, rec, links.
+// daily metrics, quick entry, sections). Quick entry and the sections share a row (issue #137: no journal, no empty
+// column, the form never spans the whole width). Only --lw-* tokens; no colour literals. Themes may redefine the wide
+// areas (themes/*/theme.scss) — every theme that does declares all four: hero, daily, quick, links.
 
 :host {
   display: block;
@@ -52,7 +53,7 @@
   min-width: 0;
 }
 
-.dash-cell--fit {
+.dash-cell--links {
   align-self: start;
 }
 
@@ -62,9 +63,13 @@
   }
 
   .dash-cell--hero,
-  .dash-cell--daily,
-  .dash-cell--links {
+  .dash-cell--daily {
     grid-column: span 2;
+  }
+
+  // Without the quick entry (no active wallets) the sections take the whole row.
+  .dash-grid:not(:has(.dash-cell--quick)) .dash-cell--links {
+    grid-column: 1 / -1;
   }
 }
 
@@ -73,17 +78,15 @@
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
       'hero hero hero hero hero hero daily daily daily daily daily daily'
-      'quick quick quick quick rec rec rec rec rec rec rec rec'
-      'links links links links links links links links links links links links';
+      'quick quick quick quick quick links links links links links links links';
   }
 
   .dash-cell--hero { grid-area: hero; }
   .dash-cell--daily { grid-area: daily; }
   .dash-cell--quick { grid-area: quick; }
-  .dash-cell--recent { grid-area: rec; }
   .dash-cell--links { grid-area: links; }
 
-  // No primary wallet: the onboarding summary across the width, the independent blocks below in DOM order.
+  // No primary wallet: the onboarding summary across the width, the quick entry and the sections below in DOM order.
   .dash-grid--no-primary {
     grid-template-areas: none;
 
@@ -91,10 +94,21 @@
       grid-area: auto / span 6;
     }
 
-    .dash-cell--hero,
+    .dash-cell--quick {
+      grid-column: span 5;
+    }
+
     .dash-cell--links {
+      grid-column: span 7;
+    }
+
+    .dash-cell--hero {
       grid-column: 1 / -1;
     }
+  }
+
+  .dash-grid:not(:has(.dash-cell--quick)) .dash-cell--links {
+    grid-column: 1 / -1;
   }
 }
 
@@ -109,6 +123,7 @@
 .dash-links {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: var(--lw-space-2);
   margin: 0;
   padding: 0;

@@ -1,7 +1,6 @@
 // Dashboard ("Обзор") view models and pure presentation helpers (docs/design/v2/02-dashboard.md).
 // Money stays a decimal string everywhere (ADR-0005); JS numbers appear only as chart/bar coordinates.
 
-import { Operation } from '../../data-access/operations/operations-api.models';
 import { FinancialPlan, FinancialPlanForecastMovement, FinancialPlanMetric } from '../../data-access/reporting/financial-plan.models';
 import {
   DebtsSummaryReport,
@@ -90,28 +89,6 @@ export function buildComposition(funds: Pick<FreeFunds, 'actualAmount' | 'reserv
 }
 
 // D07 / D08 — progress percentages: `percentOf` / `meterWidth` from @shared/money/percent.
-
-// ---------------------------------------------------------------------------------------------------------------
-// D09 — recent operations
-// ---------------------------------------------------------------------------------------------------------------
-
-/**
- * The newest `count` active fact operations from a list sorted newest first (GET /operations order).
- * Soft-deleted operations and transfers are skipped: the block lists incomes, expenses and adjustments, as before
- * issue #46 (06-frontend-and-api.md R1).
- */
-export function selectRecentOperations(operations: Operation[], count: number): Operation[] {
-  const result: Operation[] = [];
-  for (const operation of operations) {
-    if (result.length >= count) {
-      break;
-    }
-    if (!operation.isDeleted && operation.kind !== 'Transfer') {
-      result.push(operation);
-    }
-  }
-  return result;
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // D02 — warnings

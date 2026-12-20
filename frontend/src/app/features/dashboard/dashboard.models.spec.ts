@@ -7,9 +7,8 @@ import {
   isForecastIncomplete,
   negativeCashPeriods,
   plural,
-  selectRecentOperations,
 } from './dashboard.models';
-import { financialPlanFixture, freeFundsFixture, operationFixture, upcomingFixture, usd } from './dashboard.testing';
+import { financialPlanFixture, freeFundsFixture, upcomingFixture, usd } from './dashboard.testing';
 
 describe('dashboard models', () => {
   describe('buildComposition (D01)', () => {
@@ -34,20 +33,6 @@ describe('dashboard models', () => {
     it('is neutral for a zero balance and draws nothing for a negative balance', () => {
       expect(buildComposition(freeFundsFixture({ actualAmount: usd('0.00'), reservedAmount: usd('0'), freeAmount: usd('0') })).kind).toBe('zero');
       expect(buildComposition(freeFundsFixture({ actualAmount: usd('-5'), reservedAmount: usd('0'), freeAmount: usd('0') })).kind).toBe('negative');
-    });
-  });
-
-  describe('selectRecentOperations (D09)', () => {
-    it('takes the newest active operations from a newest-first list, skipping deleted ones and transfers', () => {
-      const operations = [
-        operationFixture('o5', { operationDate: '2026-11-05' }),
-        operationFixture('o4', { operationDate: '2026-11-04' }),
-        operationFixture('o3', { operationDate: '2026-11-03', kind: 'Transfer', operationTypeId: null }),
-        operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
-        operationFixture('o1', { operationDate: '2026-11-01' }),
-      ];
-      expect(selectRecentOperations(operations, 2).map((operation) => operation.id)).toEqual(['o5', 'o4']);
-      expect(selectRecentOperations(operations, 5).map((operation) => operation.id)).toEqual(['o5', 'o4', 'o1']);
     });
   });
 

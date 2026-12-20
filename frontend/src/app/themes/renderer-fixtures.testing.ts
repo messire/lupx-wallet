@@ -3,7 +3,6 @@ import { DashboardForecastViewModel } from '../features/dashboard/view-models/da
 import { DashboardFundsViewModel } from '../features/dashboard/view-models/dashboard-funds.view-model';
 import { DashboardPaymentsViewModel } from '../features/dashboard/view-models/dashboard-payments.view-model';
 import { DashboardPositionViewModel } from '../features/dashboard/view-models/dashboard-position.view-model';
-import { DashboardRecentViewModel } from '../features/dashboard/view-models/dashboard-recent.view-model';
 import { DashboardWalletsViewModel } from '../features/dashboard/view-models/dashboard-wallets.view-model';
 import { FundCardViewModel, FundsListViewModel } from '../features/funds/view-models/funds-list.view-model';
 import { OperationJournalRowViewModel, OperationsJournalViewModel } from '../features/operations/view-models/operations-journal.view-model';
@@ -153,16 +152,6 @@ const dashboardPayments: DashboardPaymentsViewModel = {
     { key: 'p-1', kind: 'planned', title: 'Аренда', date: '2026-12-10', dateText: '10 дек.', isOverdue: false, amountText: '1 500.00 USD' },
   ],
   links: { calendar: '/planning/calendar' },
-};
-
-const dashboardRecent: DashboardRecentViewModel = {
-  ...block,
-  rows: [
-    { id: 'o-1', title: 'Продукты', meta: 'Карта · 29 ноя.', amountText: '−64.20 USD', tone: 'negative' },
-    { id: 't-1', title: 'Перевод', meta: 'Карта → Наличные', amountText: '300.00 USD', tone: 'neutral' },
-  ],
-  windowDays: 7,
-  links: { operations: '/operations', transfers: '/operations/transfers' },
 };
 
 const wallet: WalletCardViewModel = {
@@ -604,12 +593,6 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'loading', vm: { ...dashboardPayments, ...loading, summary: null, rows: [] }, intents: [] },
     { state: 'empty', vm: { ...dashboardPayments, status: 'empty', hasData: false, summary: null, rows: [] }, intents: [] },
     { state: 'error', vm: { ...dashboardPayments, ...failed, summary: null, rows: [] }, intents: ['retry'] },
-  ],
-  'dashboard.recent': [
-    { state: 'success', vm: dashboardRecent, intents: [] },
-    { state: 'loading', vm: { ...dashboardRecent, ...loading, rows: [] }, intents: [] },
-    { state: 'empty', vm: { ...dashboardRecent, status: 'empty', hasData: false, rows: [] }, intents: [] },
-    { state: 'error', vm: { ...dashboardRecent, ...failed, rows: [] }, intents: ['retry'] },
   ],
   'wallets.list': [
     { state: 'list', vm: walletsList, intents: ['menu'] },

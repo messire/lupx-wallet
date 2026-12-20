@@ -1883,13 +1883,29 @@ paths:
         (включая платежи по кредитам и расходы фондов; не резервы, переводы и корректировки) по историческому курсу даты
         операции, одна операция один раз, по счёту первой проводки в SpendableIncluded. freeEnd совпадает с
         totals.balances.freeEnd GET /reporting/financial-plan?scope=SpendableIncluded (период по умолчанию). Один
-        согласованный снимок данных на запрос. Параметров нет. Суммы — строки (ADR-0005).
+        согласованный снимок данных на запрос. Суммы — строки (ADR-0005).
+        #138: необязательный currencyId — валюта расчёта всего read model (карточка «Финансовое положение» показывает
+        балансы в USD/EUR/RSD); суммы считаются тем же механизмом курсов (последний известный курс, кросс-курс через
+        основную валюту, ADR-0013 §6) от точных значений, без округления. Без параметра — валюта отчёта (валюта отображения
+        основного кошелька), поведение прежнее. conversion сообщает валюту отчёта и доступна ли запрошенная валюта.
+      parameters:
+        - name: currencyId
+          in: query
+          required: false
+          description: >
+            Валюта расчёта (#138). Не задана — валюта отображения основного кошелька. Неизвестная или неактивная валюта — 400.
+          schema: { type: string, format: uuid }
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DailyFinance" }
+        "400":
+          description: currencyId неизвестна или неактивна.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404":
           description: Нет основного кошелька — нужна настройка (валюта главной не определена); нули не возвращаются.
@@ -5586,12 +5602,12 @@ components:
         назначенный повседневный лимит плана, применимого в месяце asOf (assignedBudget; R4, #114). Без применимого B граница
         B/N отсутствует.
         Сегодняшние траты уже в балансе и в остатке B и повторно не вычитаются.
-      required: [asOf, monthEnd, daysLeft, currencyId, scope, balances, spending, freeEnd, freeEndCoverage, availableToMonthEnd, availableCoverage, dailyLimit, ratesAsOfDate, rateSource, assignedBudget]
+      required: [asOf, monthEnd, daysLeft, currencyId, scope, balances, spending, freeEnd, freeEndCoverage, availableToMonthEnd, availableCoverage, dailyLimit, ratesAsOfDate, rateSource, assignedBudget, conversion]
       properties:
         asOf: { type: string, format: date, description: "Бизнес-дата расчёта." }
         monthEnd: { type: string, format: date, description: "Последний день месяца asOf." }
         daysLeft: { type: integer, description: "N — дней до конца месяца включительно (в последний день месяца — 1)." }
-        currencyId: { type: string, format: uuid, description: "Валюта отображения основного кошелька." }
+        currencyId: { type: string, format: uuid, description: "Валюта расчёта: валюта отображения основного кошелька или запрошенная currencyId (#138)." }
         scope: { type: string, enum: [SpendableIncluded], description: "Область свободных средств, трат и траекторий." }
         balances: { $ref: "#/components/schemas/DailyFinanceBalances" }
         spending: { $ref: "#/components/schemas/DailyFinanceSpending" }
@@ -5614,6 +5630,27 @@ components:
         ratesAsOfDate: { type: string, format: date, description: "Дата новейшего применённого курса (не позже asOf; без курсов — asOf)." }
         rateSource: { type: string, example: Frankfurter }
         assignedBudget: { $ref: "#/components/schemas/DailyFinanceAssignedBudget" }
+        conversion: { $ref: "#/components/schemas/DailyFinanceConversion" }
+    DailyFinanceConversion:
+      type: object
+      description: >
+        #138: валюта отчёта и доступность валюты расчёта. Все курсы идут через валюту отчёта P (ADR-0013 §6): сумма валюты C,
+        которую P учитывает (C = P или есть курс C→P), но которая в валюте расчёта не учтена, выпала только из-за курса к ней —
+        валюта недоступна (RateMissing), показывать её числа нельзя. Суммы без курса к P неполны в обеих валютах — это обычная
+        неполная сумма (coverage), не этот статус.
+      required: [reportCurrencyId, status, reasons]
+      properties:
+        reportCurrencyId: { type: string, format: uuid, description: "Валюта отчёта — валюта отображения основного кошелька." }
+        status:
+          type: string
+          enum: [Native, Converted, RateMissing]
+          description: >
+            Native — расчёт в валюте отчёта (без параметра или currencyId = валюте отчёта); Converted — в другой валюте, все
+            суммы, учтённые в валюте отчёта, оценены; RateMissing — для части из них нет курса к валюте расчёта.
+        reasons:
+          type: array
+          items: { type: string }
+          description: "Для RateMissing — «Нет курса RSD → EUR» по каждой выпавшей валюте; иначе пусто."
     DailyFinanceAssignedBudget:
       type: object
       description: >

@@ -1,6 +1,9 @@
 using FluentAssertions;
+using LupexWallet.ExchangeRates.Application;
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.Reporting.Application;
 using LupexWallet.SharedKernel;
+using LupexWallet.Wallets.Application;
 using MediatR;
 using NSubstitute;
 using Xunit;
@@ -323,7 +326,7 @@ public sealed class DailyFinanceTests
         var projection = Substitute.For<IFinancialProjectionService>();
         projection.ProjectAsync(Arg.Any<ProjectionRequest>(), Arg.Any<CancellationToken>())
             .Returns(new FinancialProjectionOutcome(null, null, true));
-        var handler = new GetDailyFinanceQueryHandler(projection, Substitute.For<ISender>());
+        var handler = Handler(projection);
 
         var result = await handler.Handle(new GetDailyFinanceQuery(), CancellationToken.None);
 
@@ -331,6 +334,28 @@ public sealed class DailyFinanceTests
         result.Result.Should().BeNull();
         await projection.Received(1).ProjectAsync(
             Arg.Is<ProjectionRequest>(r => r.Scope == PlanScopeKind.SpendableIncluded && r.CurrencyId == null && r.To == null), Arg.Any<CancellationToken>());
+    }
+
+    private static GetDailyFinanceQueryHandler Handler(IFinancialProjectionService projection) =>
+        new(projection, Substitute.For<ISender>(), Substitute.For<IWalletScopeSource>(), Substitute.For<IExchangeRateLookup>(), Substitute.For<ICurrencyLookup>());
+
+    // ---- #138: the calculation currency of the card ----
+
+    [Fact]
+    public async Task Requested_currency_goes_to_the_projection_and_an_unknown_one_is_a_validation_error()
+    {
+        var currency = Guid.NewGuid();
+        var projection = Substitute.For<IFinancialProjectionService>();
+        projection.ProjectAsync(Arg.Any<ProjectionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new FinancialProjectionOutcome(null, "Валюта расчёта currencyId неизвестна или неактивна.", false));
+
+        var result = await Handler(projection).Handle(new GetDailyFinanceQuery(currency), CancellationToken.None);
+
+        result.ValidationError.Should().Be("Валюта расчёта currencyId неизвестна или неактивна.");
+        result.Result.Should().BeNull();
+        result.PrimaryWalletMissing.Should().BeFalse();
+        await projection.Received(1).ProjectAsync(
+            Arg.Is<ProjectionRequest>(r => r.Scope == PlanScopeKind.SpendableIncluded && r.CurrencyId == currency), Arg.Any<CancellationToken>());
     }
 
     // ---- DoD: archived and excluded accounts; the piggy bank «in total» counts less its reserves ----

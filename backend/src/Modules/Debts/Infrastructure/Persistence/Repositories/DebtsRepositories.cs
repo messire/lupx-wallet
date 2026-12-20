@@ -27,12 +27,17 @@ public sealed class LoanRepository(DebtsDbContext dbContext) : ILoanRepository
         var query = dbContext.Loans.AsNoTracking().AsSplitQuery();
         if (!string.IsNullOrWhiteSpace(creditorName))
         {
-            // Stored names are trimmed (ck_loans_creditor_name); the filter ignores case (issue #140). The exact name is
-            // compared as well: lower() of the database follows its LC_CTYPE (with "C" it leaves non-ASCII letters as they
-            // are), so a name picked from the suggestions is found whatever the database locale is.
+            // Stored names are trimmed (ck_loans_creditor_name); the filter ignores case (issue #140). Case is folded here,
+            // the same way as in ListCreditorNamesAsync, not by lower() of the database: that follows the database
+            // LC_CTYPE (with "C" it leaves non-ASCII letters as they are), so one suggestion would not find the loans
+            // that spell the name in another case.
             var trimmed = creditorName.Trim();
-            var lowered = trimmed.ToLower();
-            query = query.Where(x => x.CreditorName == trimmed || x.CreditorName.ToLower() == lowered);
+            var storedNames = await dbContext.Loans.AsNoTracking()
+                .Select(x => x.CreditorName).Distinct().ToListAsync(cancellationToken);
+            var spellings = storedNames
+                .Where(name => string.Equals(name.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            query = query.Where(x => spellings.Contains(x.CreditorName));
         }
 
         if (afterCreatedAt is { } after)

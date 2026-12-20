@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { EMPTY, Observable, catchError, of, tap } from 'rxjs';
 import { CreateOperationRequest, Operation } from '../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../data-access/operations/operations-api.service';
@@ -11,6 +11,8 @@ import { WalletsApiService } from '../../data-access/wallets/wallets-api.service
 import { formatMoney } from '@shared/money/money';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { DashboardQuery } from './dashboard-query';
+import { defaultPositionCurrency } from './dashboard-position-currency';
+import { DashboardPositionCurrencyCode } from './view-models/dashboard-position.view-model';
 
 /** Page limit of a list endpoint (openapi LimitParam maximum). */
 const PAGE_LIMIT = 100;
@@ -50,8 +52,42 @@ export class DashboardFacade {
 
   private readonly queries = [this.daily];
 
+  // --- #138: the card «Финансовое положение» in USD / EUR / RSD (only the card; `daily` stays the report) ---
+  /** The last successful report (a reference: changes only with a new answer, not with the loading flags). */
+  private readonly dailyData = computed(() => this.daily.value().data);
+  /** Code of the report currency (display currency of the primary wallet); '' — unknown yet or the lookup failed. */
+  readonly reportCurrencyCode = computed(() => this.currencyCode(this.dailyData()?.currencyId));
+  private readonly positionChoice = signal<DashboardPositionCurrencyCode | null>(null);
+  /** The selected currency of the card: the user's choice, otherwise the report currency when in the list, otherwise USD. */
+  readonly positionCurrency = computed(() => this.positionChoice() ?? defaultPositionCurrency(this.reportCurrencyCode()));
+  /** The card reads its own report in {@link positionCurrency} (the report currency is known and is another one). */
+  readonly positionConverts = computed(() => this.reportCurrencyCode() !== '' && this.positionCurrency() !== this.reportCurrencyCode());
+  /** Id of {@link positionCurrency} in the currencies lookup; null — not there. */
+  readonly positionCurrencyId = computed(() => this.currencies().find((currency) => currency.code === this.positionCurrency())?.id ?? null);
+  /**
+   * GET /reporting/daily-finance?currencyId= of the card while {@link positionConverts}: a separate query, so `daily` (the
+   * daily limit and the other blocks) is never replaced by the card's numbers. A new currency resets it (no old numbers with
+   * the new code) and cancels the request in flight (the last click wins).
+   */
+  readonly positionReport = new DashboardQuery<DailyFinance>(() => this.reporting.getDailyFinance(this.positionRequestedId ?? undefined), {
+    errorText: 'Не удалось загрузить показатели в выбранной валюте.',
+    notFoundMeansNoPrimary: true,
+  });
+  private positionRequestedId: string | null = null;
+
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.queries.forEach((query) => query.destroy()));
+    inject(DestroyRef).onDestroy(() => [...this.queries, this.positionReport].forEach((query) => query.destroy()));
+    // The card's report follows the selected currency and every new answer of the report (a write, a new day, a retry).
+    effect(() => {
+      this.dailyData();
+      const currencyId = this.positionConverts() ? this.positionCurrencyId() : null;
+      untracked(() => this.loadPositionReport(currencyId));
+    });
+  }
+
+  /** #138: the switch of the card. */
+  selectPositionCurrency(code: DashboardPositionCurrencyCode): void {
+    this.positionChoice.set(code);
   }
 
   /** Starts every source in parallel. */
@@ -89,6 +125,19 @@ export class DashboardFacade {
   /** Amount with its currency code (server-provided code first, then the currencies lookup). */
   formatMoneyText(value: { amount: string; currencyId: string; currencyCode?: string }): string {
     return formatMoney(value, value.currencyCode ?? (this.currencyCode(value.currencyId) || undefined));
+  }
+
+  private loadPositionReport(currencyId: string | null): void {
+    if (currencyId === null) {
+      this.positionRequestedId = null;
+      this.positionReport.reset();
+      return;
+    }
+    if (currencyId !== this.positionRequestedId) {
+      this.positionRequestedId = currencyId;
+      this.positionReport.reset();
+    }
+    this.positionReport.load();
   }
 
   private loadLookups(): void {

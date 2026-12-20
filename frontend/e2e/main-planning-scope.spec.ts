@@ -68,7 +68,8 @@ test('#99: главная и «Финансовый план» — один scop
     expect(Number(shown.totals.balances.freeEnd!.amount)).toBe(Number(daily.freeEnd.amount));
     await expect(page.locator('#main-content').getByRole('button', { name: 'Доступные счета', includeHidden: true }).first()).toHaveAttribute('aria-pressed', 'true');
 
-    const dailyResponse = page.waitForResponse((r) => r.url().includes('/reporting/daily-finance'));
+    // The report of the page, not the card's own report in another currency (#138: ?currencyId=).
+    const dailyResponse = page.waitForResponse((r) => r.url().includes('/reporting/daily-finance') && !r.url().includes('currencyId='));
     await page.goto('/');
     const mainPage = (await (await dailyResponse).json()) as DailyDto;
     expect(mainPage.freeEnd.amount).toBe(daily.freeEnd.amount);

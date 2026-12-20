@@ -94,7 +94,29 @@ const position: DashboardPositionViewModel = {
     ratesAsOf: '30 ноября',
     rateSource: 'Frankfurter',
   },
+  currency: {
+    options: [
+      { value: 'USD', label: 'USD', selected: true, unavailableReason: null },
+      { value: 'EUR', label: 'EUR', selected: false, unavailableReason: null },
+      { value: 'RSD', label: 'RSD', selected: false, unavailableReason: null },
+    ],
+    unavailable: null,
+  },
   links: { wallets: '/wallets', details: '/dashboard/liquidity' },
+};
+
+/** #138: the selected EUR has no rate — no numbers, the reason instead. */
+export const positionCurrencyUnavailable: DashboardPositionViewModel = {
+  ...position,
+  amounts: null,
+  currency: {
+    options: [
+      { value: 'USD', label: 'USD', selected: false, unavailableReason: null },
+      { value: 'EUR', label: 'EUR', selected: true, unavailableReason: 'Нет курса USD → EUR' },
+      { value: 'RSD', label: 'RSD', selected: false, unavailableReason: null },
+    ],
+    unavailable: { code: 'EUR', reason: 'Нет курса USD → EUR' },
+  },
 };
 
 const dashboardWallets: DashboardWalletsViewModel = {
@@ -558,14 +580,16 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'theme menu open', vm: { ...shellLayoutVm, openMenu: 'theme' }, intents: ['select-theme'] },
   ],
   'dashboard.position': [
-    { state: 'deficit, excluded', vm: position, intents: [] },
-    { state: 'stale', vm: { ...position, stale: true, amounts: { ...position.amounts!, freeNegative: false, composition: { kind: 'bar', freeShare: 60, reservedShare: 40 } } }, intents: [] },
-    { state: 'zero', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'zero', freeShare: 0, reservedShare: 0 } } }, intents: [] },
-    { state: 'negative', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'negative', freeShare: 0, reservedShare: 0 } } }, intents: [] },
-    { state: 'loading', vm: { ...position, status: 'loading', amounts: null }, intents: [] },
-    { state: 'empty', vm: { ...position, status: 'empty', noWallets: true, amounts: null }, intents: [] },
-    { state: 'no-primary', vm: { ...position, status: 'no-primary', amounts: null }, intents: [] },
-    { state: 'error', vm: { ...position, status: 'error', error: 'Нет связи с сервером', amounts: null }, intents: ['retry'] },
+    { state: 'deficit, excluded', vm: position, intents: ['select-currency'] },
+    { state: 'stale', vm: { ...position, stale: true, amounts: { ...position.amounts!, freeNegative: false, composition: { kind: 'bar', freeShare: 60, reservedShare: 40 } } }, intents: ['select-currency'] },
+    { state: 'zero', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'zero', freeShare: 0, reservedShare: 0 } } }, intents: ['select-currency'] },
+    { state: 'negative', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'negative', freeShare: 0, reservedShare: 0 } } }, intents: ['select-currency'] },
+    { state: 'currency unavailable', vm: positionCurrencyUnavailable, intents: ['select-currency'] },
+    { state: 'converting', vm: { ...position, status: 'loading', amounts: null }, intents: ['select-currency'] },
+    { state: 'loading', vm: { ...position, status: 'loading', amounts: null, currency: null }, intents: [] },
+    { state: 'empty', vm: { ...position, status: 'empty', noWallets: true, amounts: null, currency: null }, intents: [] },
+    { state: 'no-primary', vm: { ...position, status: 'no-primary', amounts: null, currency: null }, intents: [] },
+    { state: 'error', vm: { ...position, status: 'error', error: 'Нет связи с сервером', amounts: null }, intents: ['retry', 'select-currency'] },
   ],
   'dashboard.wallets': [
     { state: 'success', vm: dashboardWallets, intents: [] },

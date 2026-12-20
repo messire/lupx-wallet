@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MotionService } from '../core/motion/motion.service';
 import { RendererLoader } from '../core/theme/theme-definition';
 import { THEME_DEFINITIONS } from './index';
-import { FIXTURE_WALLET_RGB, PLANNING_PENDING, PLANNING_SLOTS, SLOT_FIXTURES } from './renderer-fixtures.testing';
+import { FIXTURE_WALLET_RGB, PLANNING_PENDING, PLANNING_SLOTS, SLOT_FIXTURES, positionCurrencyUnavailable } from './renderer-fixtures.testing';
 
 /**
  * Parametrized renderer contract (review RECOMMENDED-5, ADR-0015 §4): for every theme and every slot it overrides
@@ -94,6 +94,41 @@ describe('theme renderer contract', () => {
       expect(lines[0].closest('.type-col')).not.toBeNull();
       expect(lines[0].closest('.type-col')?.textContent).toContain('Продукты');
       expect(lines[0].getAttribute('title')).toBe('Guinness Draught');
+    });
+  }
+
+  // Issue #138: every theme's «Финансовое положение» offers the USD | EUR | RSD switch (adjacent buttons, the active one
+  // aria-pressed, each a select-currency intent) and shows an unavailable currency with its reason instead of numbers.
+  const positionRenderers: { theme: string; loader: RendererLoader }[] = [
+    { theme: 'default', loader: () => import('../features/dashboard/components/financial-position/financial-position.component').then((m) => m.FinancialPositionComponent) },
+    ...overridden.filter((entry) => entry.slot === 'dashboard.position'),
+  ];
+  it('every theme overrides or inherits dashboard.position (8 themes)', () => {
+    expect(positionRenderers.length).toBe(THEME_DEFINITIONS.filter((definition) => 'dashboard.position' in definition.renderers).length + 1);
+  });
+  for (const { theme, loader } of positionRenderers) {
+    it(`${theme} · dashboard.position shows the currency switch and an unavailable currency`, async () => {
+      const fixture = (SLOT_FIXTURES['dashboard.position'] ?? []).find((candidate) => candidate.state === 'deficit, excluded')!;
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      const actions: unknown[] = [];
+      (view.componentInstance as { action: { subscribe(fn: (value: unknown) => void): void } }).action.subscribe((value) => actions.push(value));
+      view.componentRef.setInput('vm', fixture.vm);
+      view.detectChanges();
+      const el = view.nativeElement as HTMLElement;
+      const group = el.querySelector('[role="group"][aria-label="Валюта карточки"]');
+      expect(group).not.toBeNull();
+      const buttons = Array.from(group!.querySelectorAll<HTMLButtonElement>('button'));
+      expect(buttons.map((button) => button.textContent?.trim())).toEqual(['USD', 'EUR', 'RSD']);
+      expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+      buttons[2].click();
+      expect(actions).toContainEqual({ type: 'select-currency', code: 'RSD' });
+
+      view.componentRef.setInput('vm', positionCurrencyUnavailable);
+      view.detectChanges();
+      const text = (el.textContent ?? '').replace(/\s+/g, ' ');
+      expect(text).toContain('EUR недоступна: Нет курса USD → EUR');
+      expect(text).not.toContain('1 645');
+      expect(el.querySelector('[role="group"] [aria-pressed="true"]')?.textContent).toContain('EUR');
     });
   }
 

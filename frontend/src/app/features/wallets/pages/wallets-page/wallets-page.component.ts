@@ -303,7 +303,7 @@ export class WalletsComponent implements OnInit {
    */
   readonly accountActionInProgress = signal(false);
   readonly accountActionError = signal<string | null>(null);
-  /** The outcome of an account action, shown inside the wallet detail (the page toast is under the drawer). */
+  /** The outcome of an account action, declared in the wallet detail, so it lives with the drawer (#135: shown by the toast layer). */
   readonly accountActionNotice = signal<string | null>(null);
 
   /** UC-03/UC-04 — archiving and deleting are irreversible, require confirmation. */
@@ -838,7 +838,7 @@ export class WalletsComponent implements OnInit {
         // The server may have activated the account's currency — the active list labels the balances.
         this.loadCurrencies();
         const message = `Счёт ${raw.currencyCode} добавлен в «${wallet.name}»`;
-        // Started from the wallet drawer: said next to its accounts (the page toast is under the drawer).
+        // Started from the wallet drawer: a toast declared in the drawer (lives with it, #135).
         if (this.isInDetail(wallet.id)) {
           this.accountActionNotice.set(message);
         } else {

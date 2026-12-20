@@ -1,0 +1,64 @@
+// App-wide toast layer (#135). Geometry comes from the applied theme (ThemeDefinition.toasts) through
+// data-position / data-stack / data-narrow and --lw-toast-offset / --lw-toast-gap on the host.
+
+:host {
+  --lw-toast-width: 420px;
+
+  position: fixed;
+  z-index: 1000;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--lw-toast-gap, 8px);
+  box-sizing: border-box;
+  width: min(var(--lw-toast-width), calc(100vw - 2 * var(--lw-toast-offset, 16px) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  height: auto;
+  max-height: calc(100dvh - 2 * var(--lw-toast-offset, 16px));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--lw-text);
+  pointer-events: none;
+}
+
+// The UA hides a popover that is not shown; an empty layer is never shown.
+:host([popover]:not(:popover-open)) {
+  display: none;
+}
+
+:host([data-stack='up']) {
+  flex-direction: column-reverse;
+}
+
+:host([data-position^='top']) {
+  top: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-top, 0px));
+}
+
+:host([data-position^='bottom']) {
+  bottom: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-bottom, 0px));
+}
+
+:host([data-position$='right']) {
+  right: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-right, 0px));
+}
+
+:host([data-position$='left']) {
+  left: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-left, 0px));
+}
+
+:host([data-position$='center']) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+// Narrow screens: full width at the top edge, whatever the theme's corner.
+:host([data-narrow]) {
+  top: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-top, 0px));
+  right: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-right, 0px));
+  bottom: auto;
+  left: calc(var(--lw-toast-offset, 16px) + env(safe-area-inset-left, 0px));
+  width: auto;
+  transform: none;
+}

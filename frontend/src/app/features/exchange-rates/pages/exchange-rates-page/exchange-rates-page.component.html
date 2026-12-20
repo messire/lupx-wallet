@@ -12,7 +12,7 @@
   </header>
 
   @if (successMessage(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 
   <section class="panel rates-status" aria-label="Состояние курсов">

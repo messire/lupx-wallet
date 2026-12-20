@@ -1,3 +1,4 @@
+import { ToastService } from '@shared/ui/toast/toast.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -386,7 +387,9 @@ describe('DashboardComponent', () => {
     expect(element.querySelector('[data-metric="daily-limit"]')?.textContent).toContain('75');
     expect(element.textContent).not.toContain('Последние операции');
     expect(amount.value).toBe('');
-    expect(element.querySelector('[role="status"]')?.textContent).toContain('Операция добавлена');
+    // #135: the success goes to the app-wide toast layer, not into the page (no hidden duplicate status either).
+    expect(TestBed.inject(ToastService).toasts().map((toast) => [toast.message, toast.tone])).toEqual([['Операция добавлена', 'success']]);
+    expect(element.textContent).not.toContain('Операция добавлена');
   });
 
   it('keeps the quick form filled and shows the server error when the write fails', () => {

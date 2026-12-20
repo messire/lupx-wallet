@@ -33,6 +33,7 @@ export const TEST_DUSK: ThemeDefinition = {
   preview: { background: '#101822', navigation: '#121d28', panel: '#182431', accent: '#9ce1cd', free: '#8edbc8', reserve: '#8499b9', line: '#2d3d4c' },
   renderers: {},
   motion: { fullTransitionMs: 300 },
+  toasts: { position: 'bottom-left', offset: 24, gap: 12, stack: 'up' },
 };
 
 export const TEST_DRAFT: ThemeDefinition = { ...TEST_DUSK, id: TEST_DRAFT_ID, label: 'Test Draft', released: false };

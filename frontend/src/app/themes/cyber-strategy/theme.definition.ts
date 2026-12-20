@@ -50,4 +50,6 @@ export const CYBER_STRATEGY: ThemeDefinition<'cyber-strategy'> = {
     fullTransitionMs: 420,
     ambient: () => import('./ambient/cs-ambient.component').then((m) => m.CsAmbientComponent),
   },
+  // Toast layer (#135).
+  toasts: { position: 'top-right', offset: 12, gap: 6, stack: 'down' },
 };

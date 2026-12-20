@@ -1,3 +1,4 @@
+import { shownToasts } from '@shared/ui/toast/toast.testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
@@ -467,7 +468,9 @@ describe('WalletsComponent — UI v2', () => {
       fixture.componentInstance.accountActionNotice.set('Счёт USD архивирован');
       fixture.detectChanges();
 
-      expect(detail.querySelector('app-toast')?.textContent).toContain('Счёт USD архивирован');
+      // #135: declared in the drawer, shown by the app-wide toast layer.
+      expect(detail.querySelector('app-toast')).not.toBeNull();
+      expect(shownToasts()).toContain('Счёт USD архивирован');
     });
 
     it('archiving the wallet from its drawer: the confirmation waits for the server, the outcome is shown in the drawer (C1)', () => {
@@ -488,7 +491,8 @@ describe('WalletsComponent — UI v2', () => {
       expect(component.successMessage()).toBeNull();
       expect(component.walletDetailNotice()).toBe('Кошелек архивирован');
       const settings = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail .detail__section--settings');
-      expect(settings?.querySelector('app-toast')?.textContent).toContain('Кошелек архивирован');
+      expect(settings?.querySelector('app-toast')).not.toBeNull();
+      expect(shownToasts()).toContain('Кошелек архивирован');
       // The list, the free funds and the drawer itself are re-read.
       httpMock.match(() => true);
     });

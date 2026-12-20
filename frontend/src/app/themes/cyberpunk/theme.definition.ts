@@ -52,4 +52,6 @@ export const CYBERPUNK: ThemeDefinition<'cyberpunk'> = {
     fullTransitionMs: 400,
     ambient: () => import('./motion/cyberpunk-ambient.component').then((m) => m.CyberpunkAmbientComponent),
   },
+  // Toast layer (#135).
+  toasts: { position: 'bottom-right', offset: 20, gap: 8, stack: 'up' },
 };

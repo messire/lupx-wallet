@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalog from '../../themes/themes.json';
 import { THEME_DEFINITIONS } from '../../themes';
+import { DEFAULT_TOAST_PLACEMENT } from './theme-definition';
 import { CONTENT_SLOT_IDS } from './theme-slots';
 import { APP_THEME_REGISTRY, DEFAULT_THEME, THEME_STORAGE_KEY, isThemeId, resolveStoredTheme, themeStylesheetHref } from './theme.registry';
 import { TEST_DRAFT_ID, TEST_DUSK_ID, TEST_THEME_REGISTRY } from './theme.testing';
@@ -29,6 +30,18 @@ describe('theme registry', () => {
       Object.keys(definition.renderers).forEach((slot) => expect(CONTENT_SLOT_IDS).toContain(slot));
       expect(definition.motion.fullTransitionMs).toBeLessThanOrEqual(450);
     }
+  });
+
+  it('every theme states its toast placement explicitly (#135); Indigo Glass keeps the base top right', () => {
+    const positions = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'];
+    for (const definition of THEME_DEFINITIONS) {
+      expect(positions).toContain(definition.toasts.position);
+      expect(['down', 'up']).toContain(definition.toasts.stack);
+      expect(definition.toasts.offset).toBeGreaterThanOrEqual(8);
+      expect(definition.toasts.gap).toBeGreaterThanOrEqual(4);
+    }
+    expect(THEME_DEFINITIONS.find((theme) => theme.id === DEFAULT_THEME)?.toasts).toEqual(DEFAULT_TOAST_PLACEMENT);
+    expect(DEFAULT_TOAST_PLACEMENT.position).toBe('top-right');
   });
 
   it('ships the eight UI v3 themes released, Indigo Glass by default, and keeps the storage key', () => {

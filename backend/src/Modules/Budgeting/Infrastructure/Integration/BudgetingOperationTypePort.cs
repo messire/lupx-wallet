@@ -1,28 +1,30 @@
+using LupexWallet.Budgeting.Application;
 using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
-using Microsoft.EntityFrameworkCore;
 
 namespace LupexWallet.Budgeting.Infrastructure;
 
 /// <summary>
-/// ADR-0018 §1, §5 п. 3: Budgeting implementation of the ReferenceData port — the expense category of each operation
-/// type (active or not; a type is in one category at most, ADR-0010 §5). ReferenceData uses it to reject a merge whose
-/// source is in a category the target is not in; the membership itself is never changed by ReferenceData.
+/// ADR-0018 §1, §5 п. 3; ADR-0010 §5 (#141): Budgeting implementation of the ReferenceData port — the expense category each
+/// operation type belongs to by branches of the current tree (the nearest explicitly assigned node among the type and
+/// its ancestors; one category at most), the same resolution as the budget execution. ReferenceData uses it for the usage
+/// card and to reject a merge whose source is in a category the target is not in; the membership itself is never
+/// changed by ReferenceData.
 /// </summary>
-public sealed class BudgetingOperationTypePort(BudgetingDbContext dbContext) : IOperationTypeBudgetMembershipPort
+public sealed class BudgetingOperationTypePort(ExpenseCategoryMembershipReader membershipReader) : IOperationTypeBudgetMembershipPort
 {
     public async Task<IReadOnlyDictionary<OperationTypeId, OperationTypeBudgetCategory>> GetAsync(
         IReadOnlyCollection<OperationTypeId> operationTypeIds, CancellationToken cancellationToken)
     {
-        var wanted = operationTypeIds.ToHashSet();
-        var categories = await dbContext.ExpenseCategories.AsNoTracking().ToListAsync(cancellationToken);
+        var membership = await membershipReader.ReadAsync(cancellationToken);
+        var categories = membership.Categories.ToDictionary(c => c.Id);
 
         var result = new Dictionary<OperationTypeId, OperationTypeBudgetCategory>();
-        foreach (var category in categories.OrderBy(c => c.Name, StringComparer.Ordinal))
+        foreach (var typeId in operationTypeIds.Distinct())
         {
-            foreach (var typeId in category.OperationTypeIds.Where(wanted.Contains))
+            if (membership.CategoryOf(typeId) is { } categoryId && categories.TryGetValue(categoryId, out var category))
             {
-                result.TryAdd(typeId, new OperationTypeBudgetCategory(category.Id.Value, category.Name));
+                result[typeId] = new OperationTypeBudgetCategory(category.Id.Value, category.Name);
             }
         }
 

@@ -718,7 +718,8 @@ CREATE TABLE budgeting.expense_categories (
 CREATE UNIQUE INDEX ux_expense_categories_active_name
     ON budgeting.expense_categories (lower(name)) WHERE is_active;
 
--- Типы операций (поведение Expense) в категории. Тип входит не более чем в одну категорию.
+-- Выбранные узлы дерева типов (поведение Expense) в категории; узел охватывает свою ветку (#141, ADR-0010 §5).
+-- Узел явно назначен не более чем одной категории. Избыточные потомки той же категории удалены миграцией NormalizeBranchMembership.
 CREATE TABLE budgeting.expense_category_operation_types (
     expense_category_id  uuid NOT NULL REFERENCES budgeting.expense_categories (id) ON DELETE CASCADE,
     operation_type_id    uuid NOT NULL,   -- reference_data.operation_types.id, без FK

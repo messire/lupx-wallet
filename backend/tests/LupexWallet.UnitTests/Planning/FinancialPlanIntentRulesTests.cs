@@ -127,18 +127,23 @@ public sealed class FinancialPlanIntentRulesTests
     }
 
     [Fact]
-    public void Budget_limit_that_became_a_conflict_replaces_the_known_amount_with_unknown()
+    public void Category_limit_is_not_captured_its_amount_is_kept_by_the_plan_itself()
     {
-        // Codex on PR #123: the category limit was captured as 400; then a second selected budget makes it a conflict.
+        // #143: the amount of a category limit is the plan's own (override, then template) — as an everyday assignment, it has no
+        // intent rows; a row captured before #143 for a month that is still ahead is dropped, a passed one stays as stored.
         var category = Guid.NewGuid();
-        var months = Months(Entry(FinancialPlanItemKind.BudgetCategory, category));
-        var key = "2027-01-01";
-        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 5), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ(key, 400m)));
-        Row(rows, Jan, category, key).Amount.Should().Be(400m);
+        var months = Months(new FinancialPlanEntry(FinancialPlanItemKind.BudgetCategory, category, Amount: 100m));
+        var (rows, changes) = Run(months, [], new DateOnly(2026, 12, 5), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ("2027-01-01", 400m)));
+        rows.Should().BeEmpty();
+        changes.Added.Should().BeEmpty();
 
-        var (after, _) = Run(months, rows, new DateOnly(2026, 12, 6), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ(key, null)));
-        Row(after, Jan, category, key).State.Should().Be(FinancialPlanIntentState.Unknown);
-        Row(after, Jan, category, key).Amount.Should().BeNull();
+        var legacy = new List<FinancialPlanIntent>
+        {
+            FinancialPlanIntent.Create(PlanId, Dec, FinancialPlanItemKind.BudgetCategory, category, "2026-12", Dec, 300m, Usd.Value, FinancialPlanIntentState.Known, Now, Dec),
+            FinancialPlanIntent.Create(PlanId, Jan, FinancialPlanItemKind.BudgetCategory, category, "2027-01", Jan, 400m, Usd.Value, FinancialPlanIntentState.Known, Now, Dec),
+        };
+        var (after, _) = Run(months, legacy, new DateOnly(2026, 12, 6));
+        after.Should().ContainSingle().Which.Month.Should().Be(Dec);
     }
 
     [Fact]

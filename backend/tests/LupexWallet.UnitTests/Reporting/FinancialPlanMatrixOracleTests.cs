@@ -73,6 +73,9 @@ public sealed class FinancialPlanMatrixOracleTests
         public List<PlanBudgetInput> Budgets { get; } = [];
         public List<PlanBudgetSelectionInput> Selections { get; } = [];
 
+        /// <summary>#143: the expense categories with their coverage (the composition of a category limit of the plan).</summary>
+        public List<LupexWallet.Budgeting.Application.ExpenseCategoryMembership> Categories { get; } = [];
+
         /// <summary>A second (EUR) account of the scope without a rate to USD.</summary>
         public bool EurAccount { get; init; }
 
@@ -227,7 +230,7 @@ public sealed class FinancialPlanMatrixOracleTests
             accounts, closings,
             occurrences, [], ledger, [], Budgets: s.Budgets, Funds: funds, BudgetSelections: s.Selections)
         {
-            AssignmentPlans = [GetFinancialPlanQueryHandler.ToAssignmentPlan(plan)],
+            AssignmentPlans = [GetFinancialPlanQueryHandler.WithCategoryCoverage(GetFinancialPlanQueryHandler.ToAssignmentPlan(plan), s.Categories)],
         };
         return FinancialPlanCalculator.Calculate(input, new PlanRateTable.Builder(Usd, s.AsOf).Build());
     }
@@ -723,27 +726,59 @@ public sealed class FinancialPlanMatrixOracleTests
     }
 
     [Fact]
-    public void C3_budget_link_in_conflict_owns_no_expected_payment_and_the_forecast_matches_the_projection()
+    public void C3_category_limit_without_an_amount_owns_no_expected_payment_and_the_forecast_matches_the_projection()
     {
+        // #143: a link made before it whose template was never set — «без суммы», whatever the budgets of the month hold.
         var category = ExpenseCategoryId.New();
-        var b1 = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Авто", 300m, 0m, [TransportType])], 0m, 0);
-        var b2 = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Авто", 200m, 0m, [TransportType])], 0m, 0);
+        var budget = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Авто", 300m, 0m, [TransportType])], 0m, 0);
         var setup = new Setup
         {
             Unplanned = { Expense("Страховка", TransportType, 20, 400m, Dec) },
             Entries = { (null, new FinancialPlanEntryView(FinancialPlanEntryKind.BudgetCategory, category.Value, "Авто", null, [])) },
-            Budgets = { b1, b2 },
-            Selections = { new PlanBudgetSelectionInput(Dec, false, [b1.BudgetId, b2.BudgetId], [category], []) },
+            Budgets = { budget },
+            Categories = { new(category, "Авто", true, [TransportType]) },
+        };
+        var plan = Definition(setup);
+        var result = Project(setup, plan);
+        var matrix = FinancialPlanMatrixBuilder.Build(plan, result, new MatrixInputs([], [], [], [], null));
+        var december = Month(matrix, Dec);
+
+        var item = Item(december, category.Value);
+        item.Status.Should().Be("Ok");
+        item.Reason.Should().BeNull();
+        item.Amounts.Planned.Should().BeNull();
+        item.Amounts.Unavailable.Planned.Should().Be(MatrixReason.NoPlannedAmount);
+        december.OffPlan.Expense.Amounts.Forecast.Should().Be(400m);
+        december.OffPlan.Expense.Details.Should().ContainSingle(d => d.Type == "Forecast" && d.Amount == 400m);
+        december.Expense.Forecast.Should().Be(400m);
+        december.Expense.Forecast.Should().Be(result.Months.Single(m => m.From <= Dec && m.To >= Dec).Totals.Forecast.ExpectedExpense);
+        matrix.CoverageReasons.Should().NotContain(r => r.Contains("лимит", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void C3_category_limit_with_an_amount_replaces_the_budget_of_its_category_and_the_forecast_matches_the_projection()
+    {
+        // #143 п. 4: the plan limits «Авто» with 500, a budget of the month with 300; a planned payment of 400 is inside the limit.
+        var category = ExpenseCategoryId.New();
+        var budget = new PlanBudgetInput(BudgetId.New(), Dec, Usd, [new PlanBudgetCategoryInput(category, "Авто", 300m, 0m, [TransportType])], 0m, 0);
+        var setup = new Setup
+        {
+            Unplanned = { Expense("Страховка", TransportType, 20, 400m, Dec) },
+            Entries = { (null, new FinancialPlanEntryView(FinancialPlanEntryKind.BudgetCategory, category.Value, "Авто", 500m, [])) },
+            Budgets = { budget },
+            Categories = { new(category, "Авто", true, [TransportType]) },
         };
         var plan = Definition(setup);
         var result = Project(setup, plan);
         var december = Month(FinancialPlanMatrixBuilder.Build(plan, result, new MatrixInputs([], [], [], [], null)), Dec);
 
-        Item(december, category.Value).Status.Should().Be("Conflict");
-        december.OffPlan.Expense.Amounts.Forecast.Should().Be(400m);
-        december.OffPlan.Expense.Details.Should().ContainSingle(d => d.Type == "Forecast" && d.Amount == 400m);
-        december.Expense.Forecast.Should().Be(400m);
+        var item = Item(december, category.Value);
+        item.Amounts.Planned.Should().Be(500m);
+        item.Amounts.Forecast.Should().Be(500m, "max(limit, fact + the payment of 400 inside it) — the budget's 300 is not added");
+        december.OffPlan.Expense.Amounts.Forecast.Should().Be(0m);
+        december.Expense.Forecast.Should().Be(500m);
         december.Expense.Forecast.Should().Be(result.Months.Single(m => m.From <= Dec && m.To >= Dec).Totals.Forecast.ExpectedExpense);
+        result.Budgets.Single(b => b.Month == "2026-12").Budgets.Single().Categories.Single().Limit.Should().Be(300m);
     }
 
     [Fact]

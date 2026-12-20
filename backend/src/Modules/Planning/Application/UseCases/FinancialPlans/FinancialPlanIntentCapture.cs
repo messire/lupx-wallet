@@ -96,7 +96,8 @@ public sealed record FinancialPlanIntentChanges(
 /// date <c>Removed</c>: a past obligation is changed only by the cancellation of the remainder (an execution record).</item>
 /// <item>A fund key <c>Unknown</c> whose nominal can now be computed and whose date is on or after asOf becomes <c>Known</c> (the
 /// first capture of the nominal, review S3/S4, R1); a <c>Known</c> key is never rewritten without an explicit signal.</item>
-/// <item>Everyday assignments are not captured (their versions of closed months are kept by the plan itself).</item>
+/// <item>Everyday assignments and category limits (#143) are not captured (their versions of closed months are kept by the plan
+/// itself); the rows of a category link captured before #143 stay as stored and are read by nothing.</item>
 /// </list>
 /// </summary>
 public static class FinancialPlanIntentRules
@@ -117,7 +118,10 @@ public static class FinancialPlanIntentRules
 
         foreach (var month in months.Where(m => !FinancialPlan.IsClosed(m.Month, asOf)))
         {
-            var references = month.Entries.Where(e => e.Kind != FinancialPlanItemKind.Everyday).Select(e => e.Key).Distinct().ToHashSet();
+            // #143: a category limit keeps its amount in the plan itself, as an everyday assignment — nothing to capture.
+            var references = month.Entries
+                .Where(e => e.Kind is not (FinancialPlanItemKind.Everyday or FinancialPlanItemKind.BudgetCategory))
+                .Select(e => e.Key).Distinct().ToHashSet();
             foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && !references.Contains((r.Key.Kind, r.Key.SourceId))))
             {
                 removed.AddRange(rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey && r.OccurrenceDate is { } d && d >= asOf));

@@ -7,7 +7,7 @@ import { savedPlanFixture } from './saved-plans.testing';
 
 describe('CreateAttachFlow (#116, ADR-0025 §4)', () => {
   let current: SavedPlan | null;
-  let attaches: { planId: string; version: number; kind: SavedPlanEntryKind; sourceId: string; where: EntryWhere }[];
+  let attaches: { planId: string; version: number; kind: SavedPlanEntryKind; sourceId: string; where: EntryWhere; amount?: string | null }[];
   let attachAnswers: (() => Observable<SavedPlan>)[];
   let gets: string[];
   let attached: SavedPlan[];
@@ -26,8 +26,8 @@ describe('CreateAttachFlow (#116, ADR-0025 §4)', () => {
         gets.push(id);
         return of(savedPlanFixture({ id, version: 5 }));
       },
-      attach: (plan, kind, sourceId, where) => {
-        attaches.push({ planId: plan.id, version: plan.version, kind, sourceId, where });
+      attach: (plan, kind, sourceId, where, amount) => {
+        attaches.push(amount ? { planId: plan.id, version: plan.version, kind, sourceId, where, amount } : { planId: plan.id, version: plan.version, kind, sourceId, where });
         const answer = attachAnswers.shift();
         return answer ? answer() : of(savedPlanFixture({ id: plan.id, version: plan.version + 1 }));
       },
@@ -152,5 +152,17 @@ describe('CreateAttachFlow (#116, ADR-0025 §4)', () => {
       expect(attaches.map((a) => a.sourceId)).toEqual(['l-new']);
       expect(flow.state().phase).toBe('attached');
     });
+  });
+
+  it('#143: a category limit is linked with its amount, kept for a retry of the link', () => {
+    const category: CreatedSource = { kind: 'BudgetCategory', id: 'cat-1', name: 'Продукты', amount: '100' };
+    attachAnswers.push(() => throwError(() => new HttpErrorResponse({ status: 409, error: { detail: 'Версия плана устарела' } })));
+    flow.link(current!, category, template);
+    expect(flow.state().phase).toBe('attachFailed');
+    flow.retryAttach();
+    expect(attaches).toEqual([
+      { planId: 'fp-1', version: 3, kind: 'BudgetCategory', sourceId: 'cat-1', where: template, amount: '100' },
+      { planId: 'fp-1', version: 5, kind: 'BudgetCategory', sourceId: 'cat-1', where: template, amount: '100' },
+    ]);
   });
 });

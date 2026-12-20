@@ -185,11 +185,11 @@ public sealed class GetDailyFinanceQueryHandler(
             return new DailyAssignedBudget(DailyAssignedBudgetStatus.NoAssignments, assignments.PlanId, assignments.PlanName, null, []);
         }
 
-        var reasons = items.Where(i => i.Status is PlanAssignmentStatus.Conflict or PlanAssignmentStatus.NoBudget or PlanAssignmentStatus.RateMissing)
+        var reasons = items.Where(i => i.Status is PlanAssignmentStatus.Conflict or PlanAssignmentStatus.RateMissing)
             .Select(i => $"«{i.Name}»: {i.Reason}")
             .ToList();
         // What bounds the everyday spending: valued assignments, and everyday ones overlapping a budget (their own assigned limit
-        // still stands; only the forecast takes the budget). A budget link without a limit in the month bounds nothing.
+        // still stands; only the forecast takes the budget). A category limit without an amount in the month (#143) bounds nothing.
         var bounding = items.Where(i => i.Status == PlanAssignmentStatus.RateMissing
                                         || (i.Status is PlanAssignmentStatus.Ok or PlanAssignmentStatus.Conflict && i.Estimate is not null))
             .ToList();

@@ -15,7 +15,8 @@ public static class MatrixReason
 
     /// <summary>
     /// The item has no nominal amount: a legacy «Fund» link (#139 — a fund has no contribution schedule; before it Surplus or Manual
-    /// without a reserve plan): the planned deviation does not apply.
+    /// without a reserve plan) or a category limit without an amount in the month (#143: a link made before it whose template was
+    /// never set — an absent amount, never a 0): the planned deviation does not apply.
     /// </summary>
     public const string NoPlannedAmount = "NoPlannedAmount";
 
@@ -24,9 +25,6 @@ public static class MatrixReason
 
     public const string RateMissing = "RateMissing";
     public const string SourceUnavailable = "SourceUnavailable";
-
-    /// <summary>A budget category link without a limit in the chosen budgets of the month.</summary>
-    public const string NoBudget = "NoBudget";
 
     /// <summary>A conflict of the chosen budgets (R1b).</summary>
     public const string Conflict = "Conflict";
@@ -41,10 +39,10 @@ public static class MatrixReason
     public const string NoClosedMonths = "NoClosedMonths";
 
     /// <summary>
-    /// Reasons of a null planned amount «without a plan by design» (ADR-0025 §1, review S3/S4): the item has no nominal (Surplus),
-    /// no limit in the budgets of the month or a budget conflict — its fact and forecast are not comparable with a plan.
+    /// Reasons of a null planned amount «without a plan by design» (ADR-0025 §1, review S3/S4): the item has no nominal (a legacy
+    /// fund link, a category limit without an amount) or a budget conflict — its fact and forecast are not comparable with a plan.
     /// </summary>
-    public static bool AddsNothing(string? reason) => reason is NoPlannedAmount or NoBudget or Conflict;
+    public static bool AddsNothing(string? reason) => reason is NoPlannedAmount or Conflict;
 
     /// <summary>
     /// Amounts that are «without a plan» in a sum (ADR-0025 §1, review S3/S4, C1): a planned amount null by design, or an
@@ -159,7 +157,7 @@ public static class MatrixGroup
 /// <summary>
 /// A plan entry in a month: its source (kind + id), name, direction, UI group, the amounts, the effective assignment (#115: the
 /// assignment of the financial forecast and «Нераспределено», not the planned amount) and the state.
-/// <see cref="Status"/>: Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict, Excluded (#116).
+/// <see cref="Status"/>: Ok, Unavailable, RateMissing, OutsideScope, Conflict, Excluded (#116).
 /// </summary>
 public sealed record MatrixItem(
     FinancialPlanEntryKind Kind,
@@ -575,7 +573,7 @@ public static class FinancialPlanMatrixBuilder
             }).ToList();
 
             // #98: a planned expense / loan payment of a limit type is inside that limit (the first limit of the month wins).
-            var caps = rows.Where(r => r.Assignment is { Limit: not null } a && a.Status != PlanAssignmentStatus.NoBudget && r.Types.Count > 0).ToList();
+            var caps = rows.Where(r => r.Assignment is { Limit: not null } && r.Types.Count > 0).ToList();
             foreach (var row in rows.Where(r => r.Entry.Kind is FinancialPlanEntryKind.PlannedTransaction or FinancialPlanEntryKind.Loan
                                                 && r.Direction == Expense && r.Entry.UnavailableReason is null))
             {
@@ -656,6 +654,25 @@ public static class FinancialPlanMatrixBuilder
                 return FundPlanned(entry);
             }
 
+            if (entry.Kind == FinancialPlanEntryKind.BudgetCategory)
+            {
+                // #143 (ADR-0030): the amount of the plan itself — the override of the month, then the template; closed months keep
+                // theirs. No amount — «without a planned amount» (never 0, never a limit of a monthly budget).
+                if (!Closed && entry.UnavailableReason is not null)
+                {
+                    return MatrixValue.Unknown(MatrixReason.SourceUnavailable);
+                }
+
+                return row.Assignment switch
+                {
+                    { Limit: { } limit } => MatrixValue.Of(limit),
+                    { Status: PlanAssignmentStatus.RateMissing } => MatrixValue.Unknown(MatrixReason.RateMissing),
+                    // A deleted category limits nothing in the projection; the amount a closed month had stays readable.
+                    _ when Closed && entry is { Amount: { } stored, CurrencyId: null } => MatrixValue.Of(stored),
+                    _ => MatrixValue.Unknown(MatrixReason.NoPlannedAmount),
+                };
+            }
+
             if (entry.Kind is FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving)
             {
                 // #126/#127: the amount of the item itself (the template version of the month — closed months keep theirs), by Latest.
@@ -670,19 +687,6 @@ public static class FinancialPlanMatrixBuilder
             if (entry.UnavailableReason is not null)
             {
                 return MatrixValue.Unknown(MatrixReason.SourceUnavailable);
-            }
-
-            if (entry.Kind == FinancialPlanEntryKind.BudgetCategory)
-            {
-                return row.Assignment switch
-                {
-                    null => MatrixValue.Unknown(MatrixReason.NoBudget),
-                    { Status: PlanAssignmentStatus.NoBudget } => MatrixValue.Unknown(MatrixReason.NoBudget),
-                    { Status: PlanAssignmentStatus.Conflict } => MatrixValue.Unknown(MatrixReason.Conflict),
-                    { Status: PlanAssignmentStatus.RateMissing } => MatrixValue.Unknown(MatrixReason.RateMissing),
-                    { Limit: { } limit } => MatrixValue.Of(limit),
-                    _ => MatrixValue.Unknown(MatrixReason.RateMissing),
-                };
             }
 
             var scheduled = Scheduled(entry).ToList();
@@ -837,7 +841,7 @@ public static class FinancialPlanMatrixBuilder
                 AddReason($"«{entry.Name}» {month.Month:yyyy-MM}: плановое намерение не зафиксировано (месяц закрыт до #114 или фиксация не выполнялась)");
             }
 
-            if (Closed && entry.Kind != FinancialPlanEntryKind.Everyday)
+            if (Closed && entry.Kind is not (FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory))
             {
                 foreach (var intent in Intents(entry.Kind, entry.SourceId).Where(i => i.Key != "*"))
                 {
@@ -1041,18 +1045,13 @@ public static class FinancialPlanMatrixBuilder
 
             if (row.Entry.Kind is FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory && row.Assignment is { } a)
             {
+                // #143: a category limit without an amount is no error of the month — the row says «без суммы», the template is set once.
                 return a.Status switch
                 {
-                    PlanAssignmentStatus.NoBudget => ("NoBudget", a.Reason),
                     PlanAssignmentStatus.Conflict => ("Conflict", a.Reason),
                     PlanAssignmentStatus.RateMissing => ("RateMissing", a.Reason ?? "Нет курса"),
                     _ => ("Ok", null),
                 };
-            }
-
-            if (row.Entry.Kind == FinancialPlanEntryKind.BudgetCategory && row.Assignment is null && !Closed)
-            {
-                return ("NoBudget", "Нет лимита категории в бюджетах месяца");
             }
 
             return planned.Reason switch
@@ -1120,9 +1119,11 @@ public static class FinancialPlanMatrixBuilder
 
                 if (direction == PlanDirection.Expense && projected is not null)
                 {
-                    // Review S3/S4 (R4): the budget estimates in the forecast of the projection of the categories not linked in the
-                    // month — exactly, per category (the projection rows «по бюджетам»); a linked category carries its own estimate.
-                    var linked = rows.Where(r => r.Entry.Kind == FinancialPlanEntryKind.BudgetCategory).Select(r => r.Entry.SourceId).ToHashSet();
+                    // Review S3/S4 (R4): the budget estimates in the forecast of the projection of the categories the plan does not
+                    // limit in the month — exactly, per category (the projection rows «по бюджетам»). #143: a category the plan limits
+                    // with its own amount carries its own estimate (the budget's is not in the forecast); a limit without an amount
+                    // replaces nothing.
+                    var linked = rows.Where(r => r.Entry is { Kind: FinancialPlanEntryKind.BudgetCategory, Amount: not null }).Select(r => r.Entry.SourceId).ToHashSet();
                     foreach (var budget in projected.Rows.Where(r => r.GroupKind == PlanRowGroupKind.Budget && r.ExpenseCategoryId is { } c
                                                                      && !linked.Contains(c.Value) && r.Forecast != 0m))
                     {
@@ -1524,8 +1525,9 @@ public static class FinancialPlanMatrixBuilder
 
     private static IReadOnlyList<MatrixRow> Rows(FinancialPlanDefinitionView plan, IReadOnlyList<MatrixMonth> months, FinancialPlanResult result)
     {
-        var necessaryCategories = result.Budgets.SelectMany(m => m.Budgets).SelectMany(b => b.Categories)
-            .Where(c => c.Necessary).Select(c => c.ExpenseCategoryId.Value).ToHashSet();
+        // #143: whether a category is necessary is the category's own — known with or without a monthly budget.
+        var necessaryCategories = (result.AppliedPlans.FirstOrDefault(p => p.PlanId == plan.Id)?.Items ?? [])
+            .Where(a => a.Kind == PlanAssignmentKind.BudgetCategory && a.IsNecessary).Select(a => a.SourceId).ToHashSet();
         var rows = new List<MatrixRow>();
         foreach (var (kind, sourceId) in plan.Months.OrderBy(m => m.Month).SelectMany(m => m.Entries).Select(e => (e.Kind, e.SourceId)).Distinct())
         {
@@ -1571,6 +1573,14 @@ public static class FinancialPlanMatrixBuilder
                 budgetCurrency = source.Select(e => e.CurrencyId).LastOrDefault(c => c is not null) is { } c ? new CurrencyId(c) : plan.CurrencyId;
             }
 
+            // #143 (ADR-0030): the template of a category limit is the plan's own amount — «NoAmount» while it was never set (a
+            // link made before #143), whatever the months hold: their overrides are not multiplied into a template.
+            if (kind == FinancialPlanEntryKind.BudgetCategory
+                && plan.Template.FirstOrDefault(e => e.Kind == kind && e.SourceId == sourceId) is { } templateEntry)
+            {
+                template = templateEntry.Amount is { } amount ? new MatrixRowTemplate("Amount", amount) : new MatrixRowTemplate("NoAmount", null);
+            }
+
             MatrixEditAction templateAction;
             MatrixEditAction monthAction;
             if (unavailable is not null)
@@ -1588,8 +1598,7 @@ public static class FinancialPlanMatrixBuilder
                 var sourceCurrency = SourceCurrency(kind, sourceId, openMonths, result);
                 switch (kind)
                 {
-                    case FinancialPlanEntryKind.PlannedTransaction or FinancialPlanEntryKind.BudgetCategory
-                        when sourceCurrency.Foreign is { } foreign:
+                    case FinancialPlanEntryKind.PlannedTransaction when sourceCurrency.Foreign is { } foreign:
                         // Review S5 (C3): the amount of the source is in its own currency — a number in the plan currency is not taken.
                         templateAction = monthAction = new MatrixEditAction("OpenSource", ForeignCurrencyReason, foreign);
                         break;
@@ -1606,9 +1615,8 @@ public static class FinancialPlanMatrixBuilder
                             : new MatrixEditAction("OpenSource");
                         break;
                     case FinancialPlanEntryKind.BudgetCategory:
-                        templateAction = monthAction = openCells[0].Status == "NoBudget"
-                            ? new MatrixEditAction("CreateBudgetLimit")
-                            : new MatrixEditAction("EditBudgetLimit", null, sourceCurrency.Own);
+                        // #143: the amount of the plan (template or one month), in the plan currency — never a limit of a budget.
+                        templateAction = monthAction = new MatrixEditAction("EditLimitAmount", null, plan.CurrencyId);
                         break;
                     case FinancialPlanEntryKind.Fund when template.State == "NoAmount":
                         templateAction = monthAction = new MatrixEditAction("None", "Без плановой суммы");
@@ -1632,8 +1640,8 @@ public static class FinancialPlanMatrixBuilder
     public const string ForeignCurrencyReason = "Сумма источника в другой валюте — изменить в источнике";
 
     /// <summary>
-    /// The currency of the source's own amount (review S5, C3): a planned transaction — of its occurrences in the period; a budget
-    /// category — of the chosen budgets of the open months that limit it. <c>Foreign</c> — a currency other than the plan's (the
+    /// The currency of the source's own amount (review S5, C3): a planned transaction — of its occurrences in the period.
+    /// <c>Foreign</c> — a currency other than the plan's (the
     /// first one met); <c>Own</c> — the plan currency when every known source amount is in it; both null when unknown.
     /// </summary>
     private static (CurrencyId? Own, CurrencyId? Foreign) SourceCurrency(
@@ -1644,10 +1652,6 @@ public static class FinancialPlanMatrixBuilder
             FinancialPlanEntryKind.PlannedTransaction => result.Scheduled.Items
                 .Where(i => i.SourceType == PlanScheduleSourceType.PlannedOccurrence && i.PlannedTransactionId?.Value == sourceId)
                 .Select(i => i.CurrencyId).Distinct().ToList(),
-            FinancialPlanEntryKind.BudgetCategory => result.Budgets
-                .Where(m => openMonths.Contains(m.Month))
-                .SelectMany(m => m.Budgets.Where(b => b.IsSelected && b.Categories.Any(x => x.ExpenseCategoryId.Value == sourceId)))
-                .Select(b => b.CurrencyId).Distinct().ToList(),
             _ => [],
         };
         if (currencies.Count == 0)

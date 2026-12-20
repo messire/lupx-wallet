@@ -27,7 +27,7 @@ function context(action: SavedPlanMatrixEditAction, overrides: Partial<ItemDialo
   };
 }
 
-/** Review S5 №3 (C3, R13) and №11: the amount of a linked source in its own currency, what it affects, the budget of a limit. */
+/** Review S5 №3 (C3, R13) and №11: the amount of a linked source in its own currency, what it affects; #143 — a category limit is the plan's own amount. */
 describe('SavedPlanItemDialogComponent', () => {
   let fixture: ComponentFixture<SavedPlanItemDialogComponent>;
   let restoreDialog: () => void;
@@ -73,40 +73,38 @@ describe('SavedPlanItemDialogComponent', () => {
     expect(el().querySelector('[data-action-note]')!.textContent).toContain('наступления: январь 2027 и все следующие');
   });
 
-  it('a budget limit: one budget — its currency; several — the user chooses one, the command carries it', () => {
-    const budget = { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true };
-    open(context({ action: 'CreateBudgetLimit', reason: null }, { row: matrixRowFixture({ kind: 'BudgetCategory' }), amount: null, budget: { status: 'one', budget } }));
+  it('#143: a category limit — the plan\'s own amount in the plan currency, no budget is asked; an explicit 0 is kept, an empty one is refused', () => {
+    const row = matrixRowFixture({ kind: 'BudgetCategory', sourceId: 'cat' });
+    open(context({ action: 'EditLimitAmount', reason: null, sourceCurrencyId: 'c-usd' }, { row, month: null, amount: null }));
     expect(el().querySelector('[data-amount-code]')?.textContent).toContain('USD');
     expect(el().querySelector('[data-budget-choice]')).toBeNull();
-
-    const eur = { budgetId: 'b-2', currencyId: 'c-eur', expenseCategoryIds: ['x'], isEffective: true };
-    open(context({ action: 'CreateBudgetLimit', reason: null }, { row: matrixRowFixture({ kind: 'BudgetCategory' }), amount: null, budget: { status: 'choose', budgets: [budget, eur] } }));
-    const select = el().querySelector<HTMLSelectElement>('[data-budget-choice] select')!;
-    expect([...select.options].map((o) => o.textContent?.trim())).toEqual(['Выберите бюджет', 'Бюджет июнь 2027 · USD · категорий 0', 'Бюджет июнь 2027 · EUR · категорий 1']);
+    expect(el().querySelector('[data-action-note]')).toBeNull();
+    expect(el().textContent).not.toMatch(/бюджет[а-я]* месяца/i);
     const input = el().querySelector<HTMLInputElement>('[data-amount-input]')!;
-    input.value = '300';
-    input.dispatchEvent(new Event('input'));
+    expect(input.value).toBe('');
     el().querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
     expect(commands).toEqual([]);
-    expect(el().textContent).toContain('Выберите бюджет месяца');
 
-    select.value = 'b-2';
-    select.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    expect(el().querySelector('[data-amount-code]')?.textContent).toContain('EUR');
+    input.value = '0';
+    input.dispatchEvent(new Event('input'));
     el().querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
-    expect(commands).toEqual([{ type: 'amount', amount: '300', budgetId: 'b-2' }]);
+    input.value = '150';
+    input.dispatchEvent(new Event('input'));
+    el().querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
+    expect(commands).toEqual([{ type: 'amount', amount: '0' }, { type: 'amount', amount: '150' }]);
   });
 
-  it('a budget conflict or no budget: the reason and the link to the budgets of that month, no field', () => {
-    open(context({ action: 'EditBudgetLimit', reason: null }, { row: matrixRowFixture({ kind: 'BudgetCategory', sourceId: 'cat' }), budget: { status: 'conflict' } }));
-    expect(el().querySelector('[data-amount-input]')).toBeNull();
-    expect(el().querySelector('[data-action-reason]')?.textContent).toContain('Категория в нескольких бюджетах месяца');
-    expect(el().querySelector('[data-source-link]')?.getAttribute('href')).toBe('/planning/budgets?month=2027-06');
+  it('#143: a month of a category limit with its own amount offers «Вернуть к шаблону»; an inherited one does not', () => {
+    const row = matrixRowFixture({ kind: 'BudgetCategory', sourceId: 'cat' });
+    const item = { kind: 'BudgetCategory', sourceId: 'cat', amounts: amounts({ planned: '150' }), excluded: false, hasOverride: true } as never;
+    open(context({ action: 'EditLimitAmount', reason: null }, { row, item, amount: '150' }));
+    expect(el().querySelector('[data-item-override]')).not.toBeNull();
+    el().querySelector<HTMLElement>('[data-item-reset] button')!.click();
+    expect(commands).toEqual([{ type: 'reset' }]);
 
-    open(context({ action: 'CreateBudgetLimit', reason: null }, { row: matrixRowFixture({ kind: 'BudgetCategory', sourceId: 'cat' }), budget: { status: 'none' } }));
-    expect(el().querySelector('[data-action-reason]')?.textContent).toContain('Нет бюджета месяца');
+    open(context({ action: 'EditLimitAmount', reason: null }, { row, item: { ...(item as object), hasOverride: false } as never, amount: '100' }));
+    expect(el().querySelector('[data-item-reset]')).toBeNull();
   });
 
   it('#126/#127: a goal saving / debt budget amount — 0 skips the month, a negative one is refused; the breakdown is shown', () => {
@@ -149,6 +147,6 @@ describe('SavedPlanItemDialogComponent', () => {
     input.value = '0';
     input.dispatchEvent(new Event('input'));
     el().querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
-    expect(commands).toEqual([{ type: 'amount', amount: '0', budgetId: null }]);
+    expect(commands).toEqual([{ type: 'amount', amount: '0' }]);
   });
 });

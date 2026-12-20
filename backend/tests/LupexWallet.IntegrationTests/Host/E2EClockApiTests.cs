@@ -48,6 +48,33 @@ public sealed class E2EClockApiTests(ApiTestFixture fixture) : IntegrationTestBa
         (await AsOfAsync(client)).Should().NotBe("2027-06-15");
     }
 
+    /// <summary>
+    /// A token issued under a clock moved back (its <c>exp</c> is already in the past by the system time) keeps working:
+    /// the e2e spec that fills the plan «in December 2026» logs in under such a clock and got 401 once the real date
+    /// passed it (CI, 2026-12-20 21:09 UTC).
+    /// </summary>
+    [Fact]
+    public async Task A_token_issued_under_a_clock_moved_back_is_accepted()
+    {
+        await using var host = Fixture.Factory.WithWebHostBuilder(b => b.UseSetting(E2EClock.FlagKey, "true"));
+        using var client = Authenticated(host);
+        (await client.PutAsJsonAsync(Endpoint, new { utcNow = "2020-01-01T09:00:00Z" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        try
+        {
+            using var anonymous = host.CreateClient();
+            var login = await anonymous.PostAsJsonAsync("/api/v1/auth/login", new { password = "ChangeMe123!" });
+            login.StatusCode.Should().Be(HttpStatusCode.OK, await login.Content.ReadAsStringAsync());
+            var token = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString();
+
+            anonymous.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            (await anonymous.GetAsync("/api/v1/wallets")).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            await client.DeleteAsync(Endpoint);
+        }
+    }
+
     [Fact]
     public async Task The_clock_endpoints_require_authorization()
     {

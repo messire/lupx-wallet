@@ -233,6 +233,7 @@ export class OperationsComponent implements OnInit {
       currencyCode: currencies.get(wallet.displayCurrencyId) ?? '',
       accountingStartDate: wallet.accountingStartDate,
       displayCurrencyId: wallet.displayCurrencyId,
+      isArchived: wallet.isArchived,
       accounts: (wallet.accounts ?? []).map((account) => ({
         id: account.id,
         currencyId: account.currencyId,
@@ -667,8 +668,7 @@ export class OperationsComponent implements OnInit {
       next: (saved) => {
         // ADR-0015 §5: a confirmed write of the user — the only source of a data animation.
         if (!editing) {
-          // The next new operation opens with this date for an hour (UC-11/UC-12: a history of past-day expenses).
-          this.lastOperationDate.remember(saved?.operationDate ?? (request as CreateOperationRequest).operationDate);
+          this.rememberCreated(request as CreateOperationRequest, saved);
         }
         if (saved) {
           // «Недавние» of the type selector: the type of a saved operation, not of a mere choice (issue #65 §5).
@@ -687,6 +687,27 @@ export class OperationsComponent implements OnInit {
         );
       },
     });
+  }
+
+  /**
+   * The next new operation opens with this date for an hour (UC-11/UC-12: a history of past-day expenses); a created
+   * expense also leaves its wallet, «Тип» and currency for the next expense (issue #136). Only a confirmed creation
+   * gets here: a cancel, an error or an edit keeps what was remembered before.
+   */
+  private rememberCreated(request: CreateOperationRequest, saved: Operation | null | undefined): void {
+    const operationDate = saved?.operationDate ?? request.operationDate;
+    const operationTypeId = saved?.operationTypeId ?? request.operationTypeId;
+    const kind =
+      saved?.kind ?? this.creatableOperationTypeOptions().find((type) => type.id === operationTypeId)?.behaviorKindCode ?? null;
+    const expense =
+      kind === 'Expense' && operationTypeId
+        ? {
+            walletId: saved?.walletId ?? request.walletId,
+            operationTypeId,
+            currencyId: saved?.amount?.currencyId ?? request.currencyId,
+          }
+        : undefined;
+    this.lastOperationDate.remember(operationDate, expense);
   }
 
   requestDeleteConfirm(operation: Operation): void {

@@ -189,6 +189,23 @@ public sealed class ExpenseCategoryMembershipPolicyTests
     }
 
     [Fact]
+    public async Task AStaleRowOfAnotherCategory_IsNotAnAssignment_ItIsDroppedThere_WhileALiveNodeStillConflicts()
+    {
+        // Review of #141: «Мясо» was selected next to «Еда и напитки» and then moved under it — covered, shown nowhere.
+        var drinks = AddType(OperationKind.Expense, "Еда и напитки");
+        var meat = AddType(OperationKind.Expense, "Мясо", drinks);
+        var food = ExpenseCategory.Create(ExpenseCategoryId.New(), "Еда", [drinks, meat]);
+        var policy = Policy(food);
+
+        await FluentActions.Awaiting(() => policy.ValidateAsync(null, [meat.Value, drinks.Value], CancellationToken.None))
+            .Should().ThrowAsync<OperationTypeAlreadyInCategoryException>("«Еда и напитки» is a live node of «Еда»");
+        food.OperationTypeIds.Should().BeEquivalentTo([drinks, meat], "a rejected request changes nothing");
+
+        (await policy.ValidateAsync(null, [meat.Value], CancellationToken.None)).Should().Equal(meat);
+        food.OperationTypeIds.Should().Equal(drinks);
+    }
+
+    [Fact]
     public async Task Rejects_UnknownType_NonExpenseType_TypeOfAnotherCategory()
     {
         var food = AddType(OperationKind.Expense, "Еда");

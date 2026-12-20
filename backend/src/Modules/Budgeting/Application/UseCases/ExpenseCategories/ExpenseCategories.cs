@@ -29,6 +29,11 @@ public sealed record ExpenseCategoryPageDto(IReadOnlyList<ExpenseCategoryDto> Da
 /// to another category is a conflict (one node — one category). A node inside another category's branch is allowed — it
 /// is an exception of that branch. The result is the minimal set: repeats and nodes already covered by a selected
 /// ancestor of this category (by the current tree) are dropped, so every expense is counted once.
+/// <para>
+/// A node another category keeps only as a <b>stale</b> row — a move put it under a selected ancestor of that same
+/// category, so it is covered already and no response shows it — is not an assignment: the row is dropped from that
+/// category here (its coverage does not change) instead of answering a conflict nobody could resolve in the editor.
+/// </para>
 /// </summary>
 public sealed class ExpenseCategoryMembershipPolicy(
     IOperationTypeLookup operationTypeLookup, IExpenseCategoryRepository repository, IOperationTypeTreeLookup typeTree)
@@ -38,9 +43,11 @@ public sealed class ExpenseCategoryMembershipPolicy(
     {
         var ids = operationTypeIds.Distinct().Select(x => new OperationTypeId(x)).ToList();
         var existingMembers = category?.OperationTypeIds.ToHashSet() ?? [];
-        var others = (await repository.GetAllAsync(cancellationToken))
-            .Where(c => category is null || c.Id != category.Id)
-            .ToList();
+        var all = await repository.GetAllAsync(cancellationToken);
+        var others = all.Where(c => category is null || c.Id != category.Id).ToList();
+        var tree = await typeTree.ListAsync(cancellationToken);
+        var stored = ExpenseCategoryMembershipResolver.Resolve(all, tree);
+        var stale = new List<(ExpenseCategory Owner, OperationTypeId TypeId)>();
 
         foreach (var id in ids)
         {
@@ -58,10 +65,24 @@ public sealed class ExpenseCategoryMembershipPolicy(
             }
 
             var owner = others.FirstOrDefault(c => c.Contains(id));
-            if (owner is not null)
+            if (owner is null)
+            {
+                continue;
+            }
+
+            if (stored.SelectedNodesOf(owner.Id).Contains(id))
             {
                 throw new OperationTypeAlreadyInCategoryException(type.Name, owner.Name);
             }
+
+            stale.Add((owner, id));
+        }
+
+        // Only after every node passed: a rejected request changes nothing.
+        foreach (var group in stale.GroupBy(x => x.Owner, x => x.TypeId))
+        {
+            var dropped = group.ToHashSet();
+            group.Key.Update(null, group.Key.OperationTypeIds.Where(t => !dropped.Contains(t)).ToList());
         }
 
         if (ids.Count < 2)
@@ -80,8 +101,7 @@ public sealed class ExpenseCategoryMembershipPolicy(
 
         // A new category has no id yet: any id that no other category has stands for "this category".
         var selfId = category?.Id ?? new ExpenseCategoryId(Guid.Empty);
-        return ExpenseCategoryMembershipResolver.NormalizeSelection(
-            selfId, ids, otherOwners, await typeTree.ListAsync(cancellationToken));
+        return ExpenseCategoryMembershipResolver.NormalizeSelection(selfId, ids, otherOwners, tree);
     }
 }
 
@@ -125,6 +145,7 @@ public sealed record UpdateExpenseCategoryCommand(Guid Id, string? Name, IReadOn
 public sealed class UpdateExpenseCategoryCommandHandler(
     IExpenseCategoryRepository repository,
     ExpenseCategoryMembershipPolicy membershipPolicy,
+    ExpenseCategoryMembershipReader membershipReader,
     IBudgetingUnitOfWork unitOfWork) : IRequestHandler<UpdateExpenseCategoryCommand, ExpenseCategoryDto>
 {
     public async Task<ExpenseCategoryDto> Handle(UpdateExpenseCategoryCommand request, CancellationToken cancellationToken)
@@ -146,14 +167,17 @@ public sealed class UpdateExpenseCategoryCommandHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ExpenseCategoryDto.FromDomain(category);
+        // The same minimal set as GET: a rename leaves the stored nodes as they are, and a move may have made one redundant.
+        var membership = await membershipReader.ReadAsync(cancellationToken);
+        return ExpenseCategoryDto.FromDomain(category, membership.SelectedNodesOf(category.Id));
     }
 }
 
 // ---- Deactivate ----
 public sealed record DeactivateExpenseCategoryCommand(Guid Id) : IRequest<ExpenseCategoryDto>, ICommand<ExpenseCategoryDto>;
 
-public sealed class DeactivateExpenseCategoryCommandHandler(IExpenseCategoryRepository repository, IBudgetingUnitOfWork unitOfWork)
+public sealed class DeactivateExpenseCategoryCommandHandler(
+    IExpenseCategoryRepository repository, ExpenseCategoryMembershipReader membershipReader, IBudgetingUnitOfWork unitOfWork)
     : IRequestHandler<DeactivateExpenseCategoryCommand, ExpenseCategoryDto>
 {
     public async Task<ExpenseCategoryDto> Handle(DeactivateExpenseCategoryCommand request, CancellationToken cancellationToken)
@@ -163,7 +187,8 @@ public sealed class DeactivateExpenseCategoryCommandHandler(IExpenseCategoryRepo
 
         category.Deactivate();
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return ExpenseCategoryDto.FromDomain(category);
+        var membership = await membershipReader.ReadAsync(cancellationToken);
+        return ExpenseCategoryDto.FromDomain(category, membership.SelectedNodesOf(category.Id));
     }
 }
 

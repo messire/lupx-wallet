@@ -200,6 +200,40 @@ public sealed class BudgetBranchMembershipApiTests(ApiTestFixture fixture) : Int
     }
 
     [Fact]
+    public async Task ANodeMadeRedundantByAMove_IsHiddenInEveryResponse_AndAnotherCategoryCanTakeItAsAnException()
+    {
+        await AuthenticateAsync();
+        var eur = await Client.CreateCurrencyAsync("EUR");
+        var wallet = await Client.CreateWalletAsync(1000m, MonthStart.AddDays(-40), "A", currencyId: eur.Id);
+        var drinks = await TypeAsync("Еда и напитки");
+        var meat = await TypeAsync("Мясо");
+        var food = await CreateCategoryAsync("Еда", drinks, meat);
+        var budget = await BudgetAsync(eur.Id);
+        await LimitAsync(budget, food.Id, "100");
+        await Client.CreateOperationReturningIdAsync(wallet.Id, meat, 20m, MonthStart);
+
+        (await Client.PostAsJsonAsync($"{TypesUrl}/{meat}/move", new { ParentId = drinks, Index = 0 })).EnsureSuccessStatusCode();
+        (await GetCategoryAsync(food.Id)).OperationTypeIds.Should().Equal(drinks);
+
+        // A rename answers with the same minimal set as GET.
+        var renamed = await Client.PatchAsJsonAsync($"/api/v1/expense-categories/{food.Id}", new { Name = "Еда дома" });
+        renamed.StatusCode.Should().Be(HttpStatusCode.OK, await renamed.Content.ReadAsStringAsync());
+        (await renamed.Content.ReadFromJsonAsync<ExpenseCategoryDtoResponse>())!.OperationTypeIds.Should().Equal(drinks);
+
+        // The hidden row is not an assignment: another category takes the node as an exception of the branch.
+        var grill = await CreateCategoryAsync("Гриль", meat);
+        grill.OperationTypeIds.Should().Equal(meat);
+        (await GetCategoryAsync(food.Id)).OperationTypeIds.Should().Equal(drinks);
+        await LimitAsync(budget, grill.Id, "50");
+        var execution = await ExecutionAsync(budget);
+        (ActualOf(execution, food.Id), ActualOf(execution, grill.Id), Dec(execution.Totals.Actual)).Should().Be((0m, 20m, 20m));
+
+        // Removing the exception returns the branch to the parent — the dropped row is not needed for that.
+        await PatchTypesAsync(grill.Id);
+        ActualOf(await ExecutionAsync(budget), food.Id).Should().Be(20m);
+    }
+
+    [Fact]
     public async Task Migration_RemovesRedundantDescendantsOfTheSameCategory_AndKeepsExceptionsAndTheExecution()
     {
         await AuthenticateAsync();

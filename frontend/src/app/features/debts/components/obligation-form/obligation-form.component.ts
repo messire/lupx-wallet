@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, output } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { fieldError } from '@shared/forms/field-error';
-import { Creditor } from '../../../../data-access/debts/debts-api.models';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { ObligationFormValue, loanScheduleTerms } from '../../debts.models';
@@ -12,9 +11,18 @@ import { FieldControlDirective } from '@shared/ui/field/field-control.directive'
 import { LoanScheduleTermsComponent, createLoanTermsGroup } from '../loan-schedule-terms/loan-schedule-terms.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
+import { SuggestInputComponent } from '@shared/ui/suggest-input/suggest-input.component';
+
+/** Issue #140: the creditor name is stored trimmed, 1–200 characters (the server rule). */
+export const CREDITOR_NAME_MAX_LENGTH = 200;
+
+function trimmedMaxLength(control: AbstractControl<string>): ValidationErrors | null {
+  return (control.value ?? '').trim().length > CREDITOR_NAME_MAX_LENGTH ? { maxlength: true } : null;
+}
 
 /**
- * Loan create/edit form (#8, #121, ADR-0026): creating takes the creditor, name, currency and the schedule terms (the
+ * Loan create/edit form (#8, #121, ADR-0026; #140): the creditor is a required text field — any new name is accepted as typed,
+ * names of saved loans are suggested (keyboard: ArrowUp/ArrowDown, Enter, Escape). Creating takes the creditor, name, currency and the schedule terms (the
  * monthly payment and the term) — the loan is created with its schedule in one request, the total is the schedule sum.
  * Editing changes the details only (creditor, name, start date, payment wallet, expense type): never the schedule or
  * the total. Creating a loan creates no operation (В3). The currency is fixed after creation (PATCH has no currency).
@@ -22,14 +30,25 @@ import { SelectOptionDirective } from '@shared/ui/select/select-option.directive
 @Component({
   selector: 'app-obligation-form',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonComponent, DateInputComponent, FieldComponent, FieldControlDirective, LoanScheduleTermsComponent, SelectComponent, SelectOptionDirective],
+  imports: [
+    ReactiveFormsModule,
+    ButtonComponent,
+    DateInputComponent,
+    FieldComponent,
+    FieldControlDirective,
+    LoanScheduleTermsComponent,
+    SelectComponent,
+    SelectOptionDirective,
+    SuggestInputComponent,
+  ],
   templateUrl: './obligation-form.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ObligationFormComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
 
-  readonly creditors = input.required<Creditor[]>();
+  /** Unique creditor names of saved loans (cancelled included), from GET /loans/creditor-names. */
+  readonly creditorNames = input<readonly string[]>([]);
   readonly currencies = input.required<Currency[]>();
   /** R1b: wallets for the default payment wallet (not archived, plus the current one). */
   readonly wallets = input<Wallet[]>([]);
@@ -42,15 +61,8 @@ export class ObligationFormComponent implements OnInit {
 
   readonly save = output<ObligationFormValue>();
   readonly cancel = output<void>();
-  readonly createCreditorRequested = output<void>();
 
   readonly isEdit = computed(() => this.initial() !== null);
-
-  /** Active creditors, plus the current one of the edited record even if it was deactivated since. */
-  readonly creditorOptions = computed(() => {
-    const currentId = this.initial()?.creditorId;
-    return this.creditors().filter((creditor) => creditor.isActive || creditor.id === currentId);
-  });
 
   readonly walletOptions = computed(() => {
     const currentId = this.initial()?.defaultWalletId;
@@ -63,7 +75,7 @@ export class ObligationFormComponent implements OnInit {
   });
 
   readonly form = this.formBuilder.nonNullable.group({
-    creditorId: ['', Validators.required],
+    creditorName: ['', [Validators.required, Validators.pattern(/\S/), trimmedMaxLength]],
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(200)]],
     currencyId: ['', Validators.required],
     startDate: [''],
@@ -93,7 +105,7 @@ export class ObligationFormComponent implements OnInit {
     const initial = this.initial();
     if (initial) {
       this.form.setValue({
-        creditorId: initial.creditorId,
+        creditorName: initial.creditorName,
         name: initial.name,
         currencyId: initial.currencyId,
         startDate: initial.startDate,
@@ -103,12 +115,6 @@ export class ObligationFormComponent implements OnInit {
       this.form.controls.startDate.setValidators(Validators.required);
       this.form.controls.startDate.updateValueAndValidity({ emitEvent: false });
     }
-  }
-
-  /** Selects a creditor just created via "+ добавить кредитора". */
-  selectCreditor(creditorId: string): void {
-    this.form.controls.creditorId.setValue(creditorId);
-    this.form.controls.creditorId.markAsDirty();
   }
 
   currencyLabel(currency: Currency): string {
@@ -133,6 +139,7 @@ export class ObligationFormComponent implements OnInit {
     const value = this.form.getRawValue();
     this.save.emit({
       ...value,
+      creditorName: value.creditorName.trim(),
       name: value.name.trim(),
       startDate: edit ? value.startDate : '',
       terms: edit ? null : loanScheduleTerms(this.termsForm.getRawValue()),
@@ -140,7 +147,11 @@ export class ObligationFormComponent implements OnInit {
   }
 
   creditorError(): string | null {
-    return fieldError(this.form.controls.creditorId, 'Выберите кредитора');
+    return fieldError(this.form.controls.creditorName, {
+      required: 'Укажите кредитора',
+      pattern: 'Укажите кредитора',
+      maxlength: `Не длиннее ${CREDITOR_NAME_MAX_LENGTH} символов`,
+    });
   }
 
   nameError(): string | null {

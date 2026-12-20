@@ -59,7 +59,7 @@ public sealed class PlanningReportsTests
     private static int _position;
 
     private static UnpaidLoanScheduleItem LoanItem(DateOnly due, decimal outstanding, CurrencyId? currency = null) =>
-        new(Guid.NewGuid(), "Кредит", Guid.NewGuid(), "Банк", currency ?? Eur, due, outstanding, 0m, outstanding,
+        new(Guid.NewGuid(), "Кредит", "Банк", currency ?? Eur, due, outstanding, 0m, outstanding,
             due < Today ? "Overdue" : "Expected", due < Today, _position++);
 
     // ---- CashFlowForecastCalculator ----
@@ -378,12 +378,11 @@ public sealed class PlanningReportsTests
     [Fact]
     public async Task DebtsSummary_OnlyLoans_ConvertsToPrimary_ItemsWithoutRateOutOfTotal()
     {
-        var bank = Guid.NewGuid();
         _debts.ListOpenObligationsAsync(Arg.Any<CancellationToken>()).Returns(
         [
-            new OpenObligation(Guid.NewGuid(), "Ипотека", bank, "Банк", Eur, 1000m),
-            new OpenObligation(Guid.NewGuid(), "Авто", bank, "Банк", Usd, 50m),
-            new OpenObligation(Guid.NewGuid(), "Рассрочка", Guid.NewGuid(), "Магазин", Xyz, 7m),
+            new OpenObligation(Guid.NewGuid(), "Ипотека", "Банк", Eur, 1000m),
+            new OpenObligation(Guid.NewGuid(), "Авто", "Банк", Usd, 50m),
+            new OpenObligation(Guid.NewGuid(), "Рассрочка", "Магазин", Xyz, 7m),
         ]);
 
         var result = await new GetDebtsSummaryQueryHandler(_wallets, _debts, _rates, _currencies, TestBusinessDate.Utc)

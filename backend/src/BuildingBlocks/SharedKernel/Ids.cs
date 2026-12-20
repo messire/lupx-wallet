@@ -102,12 +102,6 @@ public readonly record struct FundId(Guid Value)
 
 // ---- Debts (ADR-0010 §3) ----
 
-public readonly record struct CreditorId(Guid Value)
-{
-    public static CreditorId New() => new(Guid.NewGuid());
-    public override string ToString() => Value.ToString();
-}
-
 public readonly record struct DebtId(Guid Value)
 {
     public static DebtId New() => new(Guid.NewGuid());

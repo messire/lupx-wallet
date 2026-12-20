@@ -22,7 +22,7 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
     private sealed record Seed(
         Guid CurrencyId,
         Guid WalletId,
-        Guid CreditorId,
+        string CreditorName,
         Guid PlainFundId,
         Guid LoanFundId,
         Guid LoanId,
@@ -83,13 +83,17 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
             ("id", id), ("name", name), ("target", target), ("currency", currencyId), ("debt", linkedDebtId), ("loan", linkedLoanId),
             ("created", createdAt));
 
-    private Task InsertDebtAsync(Guid id, Guid creditorId, string name, Guid currencyId, decimal amount, DateOnly start, DateTimeOffset? cancelledAt, DateTimeOffset createdAt) =>
+    /// <summary>
+    /// A legacy debt in the current shape (issue #140, migration LoanCreditorName): the dictionary is gone, the debt keeps its old
+    /// creditor_id as a plain value and a copy of the creditor name.
+    /// </summary>
+    private Task InsertDebtAsync(Guid id, string creditorName, string name, Guid currencyId, decimal amount, DateOnly start, DateTimeOffset? cancelledAt, DateTimeOffset createdAt) =>
         ExecAsync(
             """
-            INSERT INTO debts.debts (id, creditor_id, name, currency_id, original_amount, start_date, cancelled_at, created_at, updated_at)
-            VALUES (@id, @creditor, @name, @currency, @amount, @start, @cancelled, @created, @created)
+            INSERT INTO debts.debts (id, creditor_id, creditor_name, name, currency_id, original_amount, start_date, cancelled_at, created_at, updated_at)
+            VALUES (@id, gen_random_uuid(), @creditor, @name, @currency, @amount, @start, @cancelled, @created, @created)
             """,
-            ("id", id), ("creditor", creditorId), ("name", name), ("currency", currencyId), ("amount", amount), ("start", start),
+            ("id", id), ("creditor", creditorName), ("name", name), ("currency", currencyId), ("amount", amount), ("start", start),
             ("cancelled", cancelledAt), ("created", createdAt));
 
     private Task InsertRepaymentAsync(Guid id, Guid debtId, Guid operationId, Guid walletId, decimal amount, DateOnly date) =>
@@ -106,8 +110,8 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m, name: "Основной");
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Погашение");
-        var creditor = await Client.CreateCreditorAsync("Иван");
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 5000m);
+        const string creditor = "Иван";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 5000m);
         var start = new DateOnly(2026, 1, 5);
 
         // Standalone fund (no link) and a fund linked to a loan: not touched by the transfer.
@@ -118,14 +122,14 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
 
         // Standalone debt with a repayment.
         var standaloneDebtId = Guid.NewGuid();
-        await InsertDebtAsync(standaloneDebtId, creditor.Id, "Долг Ивану", wallet.CurrencyId, 1000m, start, null, T0.AddMinutes(1));
+        await InsertDebtAsync(standaloneDebtId, creditor, "Долг Ивану", wallet.CurrencyId, 1000m, start, null, T0.AddMinutes(1));
         var standaloneOperationId = await CreateExpenseAsync(wallet.Id, expenseTypeId, 300m);
         var standaloneRepaymentId = Guid.NewGuid();
         await InsertRepaymentAsync(standaloneRepaymentId, standaloneDebtId, standaloneOperationId, wallet.Id, 300m, FundsTestHelpers.Today);
 
         // Debt with two linked funds: the earlier one gets merged (keeps its id, reserve and release), the later one stays separate.
         var linkedDebtId = Guid.NewGuid();
-        await InsertDebtAsync(linkedDebtId, creditor.Id, "Долг Петру", wallet.CurrencyId, 2000m, start, null, T0.AddMinutes(2));
+        await InsertDebtAsync(linkedDebtId, creditor, "Долг Петру", wallet.CurrencyId, 2000m, start, null, T0.AddMinutes(2));
         var mergedFundId = Guid.NewGuid();
         await InsertFundAsync(mergedFundId, "Копилка на долг", 1500m, wallet.CurrencyId, linkedDebtId, null, T0.AddMinutes(3));
         var secondLinkedFundId = Guid.NewGuid();
@@ -148,14 +152,14 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
 
         // Cancelled debt with a repayment and an active linked fund: becomes a separate closed fund; the active fund stays as is.
         var cancelledDebtId = Guid.NewGuid();
-        await InsertDebtAsync(cancelledDebtId, creditor.Id, "Отменённый долг", wallet.CurrencyId, 700m, start, T0.AddDays(3), T0.AddMinutes(5));
+        await InsertDebtAsync(cancelledDebtId, creditor, "Отменённый долг", wallet.CurrencyId, 700m, start, T0.AddDays(3), T0.AddMinutes(5));
         var cancelledLinkedFundId = Guid.NewGuid();
         await InsertFundAsync(cancelledLinkedFundId, "Фонд на отменённый долг", 700m, wallet.CurrencyId, cancelledDebtId, null, T0.AddMinutes(6));
         var cancelledRepaymentOperationId = await CreateExpenseAsync(wallet.Id, expenseTypeId, 100m);
         await InsertRepaymentAsync(Guid.NewGuid(), cancelledDebtId, cancelledRepaymentOperationId, wallet.Id, 100m, FundsTestHelpers.Today);
 
         return new Seed(
-            wallet.CurrencyId, wallet.Id, creditor.Id, plainFundId, loanFundId, loan.Id, standaloneDebtId, standaloneRepaymentId,
+            wallet.CurrencyId, wallet.Id, creditor, plainFundId, loanFundId, loan.Id, standaloneDebtId, standaloneRepaymentId,
             standaloneOperationId, linkedDebtId, mergedFundId, secondLinkedFundId, linkedRepaymentOperationId, cancelledDebtId,
             cancelledLinkedFundId, cancelledRepaymentOperationId);
     }

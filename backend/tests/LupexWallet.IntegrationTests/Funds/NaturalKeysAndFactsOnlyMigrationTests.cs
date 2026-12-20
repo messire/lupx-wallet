@@ -90,6 +90,15 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
             """,
             ("creditor", Guid.NewGuid()), ("loan", loanId), ("currency", currencyId), ("t", T0));
 
+    /// <summary>A loan in the current shape (issue #140: the creditor name is stored in the loan, no dictionary).</summary>
+    private static Task InsertCurrentLoanAsync(NpgsqlConnection connection, Guid loanId, Guid currencyId) =>
+        ExecAsync(connection,
+            """
+            INSERT INTO debts.loans (id, creditor_name, name, currency_id, amount_to_repay, start_date, created_at, updated_at)
+            VALUES (@loan, 'Банк', 'Кредит', @currency, 900, '2026-01-01', @t, @t);
+            """,
+            ("loan", loanId), ("currency", currencyId), ("t", T0));
+
     [Fact]
     public async Task FundsUp_OnThePreviousShape_MovesToNaturalKeys_KeepsTheCopies_AndTheManualRateGetsItsCurrency()
     {
@@ -207,7 +216,7 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
             VALUES (@fund, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 10, @t, @t);
             """,
             ("fund", fundId), ("c", currency), ("t", T0));
-        await InsertLoanAsync(connection, loanId, currency);
+        await InsertCurrentLoanAsync(connection, loanId, currency);
         await ExecAsync(connection,
             "INSERT INTO debts.loan_schedule_items (loan_id, due_date, amount, position) VALUES (@loan, '2026-02-01', 300, 0), (@loan, '2026-03-01', 600, 1)",
             ("loan", loanId));
@@ -251,8 +260,7 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
             WalletId = wallet.Id, OperationTypeId = typeId, Amount = 130m, OperationDate = FundsTestHelpers.Today,
             CurrencyId = wallet.CurrencyId,
         })).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m);
+        var loan = await Client.CreateLoanAsync("Банк", wallet.CurrencyId, 500m);
         var paid = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, typeId, 100m)).ReadAsync<LoanResponse>();
         var paymentOperationId = paid.Payments.Single().OperationId;
         await using var connection = await Fixture.OpenConnectionAsync();
@@ -298,7 +306,7 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
         var currency = Guid.NewGuid();
         await using var connection = await Fixture.OpenConnectionAsync();
         await InsertFundAsync(connection, fundId, currency);
-        await InsertLoanAsync(connection, loanId, currency);
+        await InsertCurrentLoanAsync(connection, loanId, currency);
         // Links written by the new version whose transactions the old operations table does not have.
         await ExecAsync(connection,
             """

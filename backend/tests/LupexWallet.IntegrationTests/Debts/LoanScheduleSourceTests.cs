@@ -33,10 +33,10 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
-        var creditor = await Client.CreateCreditorAsync("Банк");
+        var creditor = "Банк";
 
         // Кредит 1000, график 2 × 700, оплачено 700 (+ удалённая оплата 100) → ожидается 300, сверх суммы кредита 400.
-        var limited = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        var limited = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m);
         await ReplaceScheduleAsync(limited.Id, (Today.AddMonths(-1), 700m), (Today.AddMonths(1), 700m));
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, limited.Id, 1000m); // legacy record (ADR-0026 §7)
         await (await Client.PayAsync($"/api/v1/loans/{limited.Id}/payments", wallet.Id, expenseTypeId, 700m)).ReadAsync<LoanResponse>();
@@ -44,17 +44,17 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         (await Client.DeleteAsync($"/api/v1/operations/{withDeleted.Payments.Last().OperationId}")).EnsureSuccessStatusCode();
 
         // Кредит 1000, график 700, оплачено 850 → по графику 700, без графика оплачено 150, осталось 150.
-        var undated = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        var undated = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m);
         await ReplaceScheduleAsync(undated.Id, (Today.AddMonths(1), 700m));
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, undated.Id, 1000m); // legacy record (ADR-0026 §7)
         await (await Client.PayAsync($"/api/v1/loans/{undated.Id}/payments", wallet.Id, expenseTypeId, 850m)).ReadAsync<LoanResponse>();
 
         // Погашенный кредит остаётся; отменённый ничего не ожидает, оплата остаётся.
-        var repaid = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 200m);
+        var repaid = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 200m);
         await ReplaceScheduleAsync(repaid.Id, (Today.AddMonths(-2), 200m));
         await (await Client.PayAsync($"/api/v1/loans/{repaid.Id}/payments", wallet.Id, expenseTypeId, 200m)).ReadAsync<LoanResponse>();
 
-        var cancelled = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 300m);
+        var cancelled = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 300m);
         await ReplaceScheduleAsync(cancelled.Id, (Today.AddMonths(-1), 150m), (Today.AddMonths(-1), 150m));
         await (await Client.PayAsync($"/api/v1/loans/{cancelled.Id}/payments", wallet.Id, expenseTypeId, 100m)).ReadAsync<LoanResponse>();
         await (await Client.PostAsync($"/api/v1/loans/{cancelled.Id}/cancel", null)).ReadAsync<LoanResponse>();
@@ -99,8 +99,8 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1_000m);
-        var creditor = await Client.CreateCreditorAsync("Банк");
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m);
         var due = Today.AddDays(10);
         await ReplaceScheduleAsync(loan.Id, (due, 100m));
 
@@ -124,8 +124,8 @@ public sealed class LoanScheduleSourceTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
-        var creditor = await Client.CreateCreditorAsync("Банк");
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
         await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
         loan = await Client.GetLoanAsync(loan.Id);
         foreach (var _ in Enumerable.Range(0, 4))

@@ -51,7 +51,7 @@ public sealed class LegacyReportsLoanLinksTests
     private static int _position;
 
     private static UnpaidLoanScheduleItem LoanItem(LoanId loan, DateOnly due, decimal outstanding, string name = "Ипотека") =>
-        new(loan.Value, name, Guid.NewGuid(), "Банк", Eur, due, outstanding, 0m, outstanding, due < Today ? "Overdue" : "Expected", due < Today, _position++);
+        new(loan.Value, name, "Банк", Eur, due, outstanding, 0m, outstanding, due < Today ? "Overdue" : "Expected", due < Today, _position++);
 
     private void Given(IReadOnlyList<ExpectedPlannedOccurrence> planned, IReadOnlyList<UnpaidLoanScheduleItem> loans)
     {

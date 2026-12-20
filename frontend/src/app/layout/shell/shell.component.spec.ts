@@ -235,7 +235,7 @@ describe('activeNavPath', () => {
     expect(activeNavPath('/planning/budgets', items)).toBe('/planning/budgets');
     expect(activeNavPath('/planning/spending/sp-1?x=1', items)).toBe('/planning/budgets');
     expect(activeNavPath('/planning/saved/fp-1#top', items)).toBe('/planning');
-    expect(activeNavPath('/obligations/creditors', items)).toBe('/funds');
+    expect(activeNavPath('/obligations/loans?loanId=l-1', items)).toBe('/funds');
     expect(activeNavPath('/settings/audit?entityId=1', items)).toBe('/settings');
   });
 

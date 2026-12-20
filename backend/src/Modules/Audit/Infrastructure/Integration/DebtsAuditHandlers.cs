@@ -8,35 +8,10 @@ using MediatR;
 namespace LupexWallet.Audit.Infrastructure;
 
 /// <summary>
-/// Subscribers to Debts events (ADR-0006, ADR-0010 §8): creditors and loans. Payments and schedule items
+/// Subscribers to Debts events (ADR-0006, ADR-0010 §8): loans. Payments and schedule items
 /// are child entities: the root's ChangeTracker diff (UpdatedAt) is enriched with the child's
 /// values taken from the event, so the change lands in the owner's record.
 /// </summary>
-public sealed class CreditorCreatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<CreditorCreated>>
-{
-    public Task Handle(DomainEventNotification<CreditorCreated> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Created", cancellationToken);
-}
-
-public sealed class CreditorRenamedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<CreditorRenamed>>
-{
-    public Task Handle(DomainEventNotification<CreditorRenamed> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Updated", cancellationToken);
-}
-
-public sealed class CreditorDeactivatedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<CreditorDeactivated>>
-{
-    public Task Handle(DomainEventNotification<CreditorDeactivated> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Deactivated", cancellationToken);
-}
-
-public sealed class CreditorDeletedAuditHandler(AuditRecorder recorder) : INotificationHandler<DomainEventNotification<CreditorDeleted>>
-{
-    public Task Handle(DomainEventNotification<CreditorDeleted> notification, CancellationToken cancellationToken) =>
-        recorder.RecordFromChangeTrackerAsync(notification.DomainEvent, "Creditor", notification.DomainEvent.CreditorId.Value, "Deleted", cancellationToken);
-}
-
-/// <summary>ADR-0026 §2: the loan is created with its schedule — the audit entry carries the schedule as well.</summary>
 public sealed class LoanCreatedAuditHandler(AuditRecorder recorder, DispatchDomainEventsInterceptor interceptor)
     : INotificationHandler<DomainEventNotification<LoanCreated>>
 {

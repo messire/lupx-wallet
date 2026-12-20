@@ -139,8 +139,8 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         var usdtPlan = await CreatePlanAsync(expenseType, usdt, D(12, 2), 800m, usdtWallet.Id);
         await CreatePlanAsync(expenseType, rub, D(1, 1, 2027), 33000m, main.Id, monthly: true);
 
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, usd, 300m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, usd, 300m);
         await (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = D(12, 17), Amount = 300m } } }))
             .ReadAsync<LoanResponse>();
 
@@ -653,8 +653,8 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     public async Task LoanPaymentWithLinkedFund_KeepsTheReserve_ReportsTheUpperBoundOfARelease()
     {
         var (usd, wallet) = await ReservesScenarioAsync();
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, usd, 200m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, usd, 200m);
         await (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = D(12, 20), Amount = 200m } } }))
             .ReadAsync<LoanResponse>();
         var fund = await Fixture.CreateLegacyLoanFundAsync(Client, usd, 1000m, loan.Id);
@@ -690,8 +690,8 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     public async Task LoanAmountChange_WithLinkedFund_ForecastAndReleaseFollowTheNewAmount_PositionStable()
     {
         var (usd, wallet) = await ReservesScenarioAsync();
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, usd, 200m, D(12, 20));
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, usd, 200m, D(12, 20));
         var fund = await Fixture.CreateLegacyLoanFundAsync(Client, usd, 1000m, loan.Id);
         await Client.ReserveFundAsync(fund.Id, wallet, 400m);
         var before = await GetPlanAsync();
@@ -844,14 +844,14 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         await CreatePlanAsync(otherType, noRate, D(12, 15), 10m, s.MainWallet);
         await CreatePlanAsync(otherType, s.Usd, D(12, 18), 40m, null);
         await CreatePlanAsync(otherType, s.Usd, D(1, 20, 2027), 100000m, s.MainWallet);
-        var creditor = await Client.CreateCreditorAsync();
-        var partial = await Client.CreateLoanAsync(creditor.Id, s.Usd, 1000m);
+        var creditor = "Банк";
+        var partial = await Client.CreateLoanAsync(creditor, s.Usd, 1000m);
         await (await Client.PutScheduleAsync(partial.Id, new { Items = new[] { new { DueDate = D(12, 22), Amount = 700m } } }))
             .ReadAsync<LoanResponse>();
         // A legacy record (ADR-0026 §7): the stored total 1000 above Σ schedule 700 — the undated part of the old rule.
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, partial.Id, 1000m);
         await (await Client.PayAsync($"/api/v1/loans/{partial.Id}/payments", s.MainWallet, otherType, 100m, D(12, 4))).ReadAsync<LoanResponse>();
-        var noRateLoan = await Client.CreateLoanAsync(creditor.Id, noRate, 50m);
+        var noRateLoan = await Client.CreateLoanAsync(creditor, noRate, 50m);
         await (await Client.PutScheduleAsync(noRateLoan.Id, new { Items = new[] { new { DueDate = D(12, 23), Amount = 50m } } }))
             .ReadAsync<LoanResponse>();
         // Кошелёк в валюте без курса: счёт, операция и план резервирования — в exclusions.
@@ -1042,8 +1042,8 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
             await Client.CreateOperationReturningIdAsync(s.MainWallet, s.ExpenseType, i, D(12, 1 + (i % 5)));
         }
 
-        var creditor = await Client.CreateCreditorAsync("Второй банк");
-        var loan = await Client.CreateLoanAsync(creditor.Id, s.Usd, 500m);
+        var creditor = "Второй банк";
+        var loan = await Client.CreateLoanAsync(creditor, s.Usd, 500m);
         await (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = D(12, 20), Amount = 250m }, new { DueDate = D(1, 20, 2027), Amount = 250m } } }))
             .ReadAsync<LoanResponse>();
 

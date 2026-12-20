@@ -956,25 +956,19 @@ CREATE UNIQUE INDEX ux_fund_contribution_executions_key
 
 ## Схема `debts`
 
-Модуль Debts (ADR-0010 §3): справочник кредиторов и кредиты с графиком (#8). Денег схема не хранит: платёж — обычная транзакция расхода в `operations.transactions`, здесь только связь по `operation_id`.
+Модуль Debts (ADR-0010 §3): кредиты с графиком (#8). Справочника кредиторов нет с #140 (ADR-0026 §11, миграция Debts `LoanCreditorName`): кредитор — название `debts.loans.creditor_name`. Денег схема не хранит: платёж — обычная транзакция расхода в `operations.transactions`, здесь только связь по `operation_id`.
 
-**Устаревшие таблицы `debts.debts` и `debts.debt_repayments` (В13, 2026-12-02).** Долги перенесены в фонды миграцией Funds `MergeDebtsIntoFunds` (см. [api-design.md](../api/api-design.md), «Перенос долгов в фонды»). Таблицы остаются в БД без изменений как резервная копия исходных данных: код их не читает и не пишет (миграция Debts `RemoveDebtMapping` только убирает их из модели EF, схему не меняет), кроме проверки «кредитор используется» перед удалением кредитора (FK `fk_debts_creditor`). Удаление таблиц и `funds.funds.linked_debt_id` — отдельное решение владельца.
+**Устаревшие таблицы `debts.debts` и `debts.debt_repayments` (В13, 2026-12-02).** Долги перенесены в фонды миграцией Funds `MergeDebtsIntoFunds` (см. [api-design.md](../api/api-design.md), «Перенос долгов в фонды»). Таблицы остаются в БД без изменений как резервная копия исходных данных: код их не читает и не пишет (миграция Debts `RemoveDebtMapping` только убирает их из модели EF, схему не меняет), Миграция `LoanCreditorName` (#140) скопировала в `debts.debts.creditor_name` название кредитора и сняла FK `fk_debts_creditor` вместе со справочником; `creditor_id` остаётся прежним значением без ссылки. Удаление таблиц и `funds.funds.linked_debt_id` — отдельное решение владельца.
 
 ```sql
 CREATE SCHEMA debts;
 
-CREATE TABLE debts.creditors (
-    id          uuid PRIMARY KEY,
-    name        varchar(200) NOT NULL,
-    is_active   boolean      NOT NULL,
-    created_at  timestamptz  NOT NULL,
-    updated_at  timestamptz  NOT NULL
-);
-CREATE INDEX ix_creditors_name ON debts.creditors (name, created_at);
+-- debts.creditors удалена миграцией LoanCreditorName (#140).
 
 CREATE TABLE debts.debts (
     id               uuid PRIMARY KEY,
-    creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
+    creditor_id      uuid         NOT NULL,  -- id удалённого справочника, без FK с #140
+    creditor_name    varchar(200) NULL,      -- #140: копия названия кредитора
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
     original_amount  numeric      NOT NULL CHECK (original_amount > 0),
@@ -1001,7 +995,7 @@ CREATE INDEX ix_debt_repayments_debt ON debts.debt_repayments (debt_id);
 
 CREATE TABLE debts.loans (
     id               uuid PRIMARY KEY,
-    creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
+    creditor_name    varchar(200) NOT NULL,  -- #140: кредитор кредита, без справочника
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
     amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),  -- #121: копия Σ графика, пишется только агрегатом; ≠ Σ — legacy (ADR-0026 §7)
@@ -1011,9 +1005,9 @@ CREATE TABLE debts.loans (
     updated_at       timestamptz  NOT NULL,
     default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
     expense_operation_type_id  uuid NULL,  -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
-    next_schedule_position     integer NOT NULL DEFAULT 0  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
+    next_schedule_position     integer NOT NULL DEFAULT 0,  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
+    CONSTRAINT ck_loans_creditor_name CHECK (creditor_name = btrim(creditor_name) AND char_length(creditor_name) BETWEEN 1 AND 200)  -- #140
 );
-CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
 CREATE INDEX ix_loans_created_at  ON debts.loans (created_at);
 

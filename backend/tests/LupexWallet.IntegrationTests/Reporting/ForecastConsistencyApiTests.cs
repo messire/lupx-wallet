@@ -65,8 +65,8 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     public async Task Loan_1000_and_its_confirmed_duplicate_1000_are_one_payment_in_every_forecast_and_pending_is_partial()
     {
         var wallet = await ArrangeAsync(5000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m);
         (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = Today.AddDays(5), Amount = 1000m } } }))
             .EnsureSuccessStatusCode();
         var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
@@ -119,8 +119,8 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     public async Task Changed_loan_amounts_are_the_same_once_in_card_list_upcoming_and_every_forecast()
     {
         var wallet = await ArrangeAsync(10_000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m, Today.AddDays(5), numberOfPayments: 3);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m, Today.AddDays(5), numberOfPayments: 3);
         var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
         await LinkLoanAsync(planId, loan.Id, "Confirmed");
         var earlyRepayment = await Client.CreateOperationTypeIdAsync("Expense", "Досрочное погашение");
@@ -157,8 +157,8 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     public async Task Executed_past_items_of_a_new_loan_are_excluded_from_upcoming_and_every_forecast()
     {
         var wallet = await ArrangeAsync(10_000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
 
         loan.Schedule.Take(3).Should().OnlyContain(x => x.IsExecuted && x.Status == "Paid");
         (loan.AmountToRepay.Value(), loan.PaidAmount.Value(), loan.ExecutedAmount!.Value(), loan.RemainingAmount.Value())

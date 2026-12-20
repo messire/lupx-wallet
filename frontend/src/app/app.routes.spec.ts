@@ -33,7 +33,7 @@ describe('app routes — v0.4 compatibility', () => {
     ['/obligations/debts?debtId=d-1', '/funds?fundId=d-1&from=debt'],
     ['/loans', '/obligations/loans'],
     ['/obligations', '/obligations/loans'],
-    ['/obligations/creditors', '/obligations/creditors'],
+    ['/obligations/creditors', '/obligations/loans'],
     ['/free-funds', '/dashboard/liquidity'],
     ['/balance-history', '/analytics/balance'],
     ['/reporting', '/analytics/total'],
@@ -209,8 +209,9 @@ describe('app routes — sections of ADR-0020 §6, old URLs kept', () => {
     ['/debts?debtId=d-1', '/funds?fundId=d-1&from=debt', 'Цели и обязательства'],
     ['/obligations', '/obligations/loans', 'Цели и обязательства'],
     ['/obligations/loans?loanId=l-1&action=pay', '/obligations/loans?loanId=l-1&action=pay', 'Цели и обязательства'],
-    ['/loans?creditorId=c-1', '/obligations/loans?creditorId=c-1', 'Цели и обязательства'],
-    ['/obligations/creditors', '/obligations/creditors', 'Цели и обязательства'],
+    ['/loans?creditorName=%D0%91%D0%B0%D0%BD%D0%BA', '/obligations/loans?creditorName=%D0%91%D0%B0%D0%BD%D0%BA', 'Цели и обязательства'],
+    // #140: the creditor dictionary is gone — its old page opens «Кредиты».
+    ['/obligations/creditors', '/obligations/loans', 'Цели и обязательства'],
     ['/planning/budgets?month=2026-12', '/planning/budgets?month=2026-12', 'Бюджеты и планы расходов'],
     ['/budgets', '/planning/budgets', 'Бюджеты и планы расходов'],
     ['/planning/spending', '/planning/spending', 'Бюджеты и планы расходов'],
@@ -233,14 +234,13 @@ describe('app routes — sections of ADR-0020 §6, old URLs kept', () => {
     });
   }
 
-  it('«Фонды», «Кредиты», «Кредиторы» are the same tabs of /funds and /obligations', () => {
+  it('«Фонды» and «Кредиты» are the same tabs of /funds and /obligations; no «Кредиторы» tab (#140)', () => {
     const shellChildren = routes.flatMap((route) => route.children ?? []);
     const funds = shellChildren.find((route) => route.path === 'funds')!;
     const obligations = shellChildren.find((route) => route.path === 'obligations')!;
     expect(funds.data?.['tabs']).toEqual([
       { path: '/funds', label: 'Фонды' },
       { path: '/obligations/loans', label: 'Кредиты' },
-      { path: '/obligations/creditors', label: 'Кредиторы' },
     ]);
     expect(obligations.data?.['tabs']).toBe(funds.data?.['tabs']);
   });

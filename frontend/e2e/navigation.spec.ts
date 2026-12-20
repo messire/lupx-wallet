@@ -91,12 +91,12 @@ test('группы навигации, один активный пункт, в�
   await expect(page).toHaveURL(/\/planning$/);
   await expectCurrent(page, 'Финансовый план');
 
-  // «Цели и обязательства»: Фонды, Кредиты, Кредиторы as tabs of one section.
+  // «Цели и обязательства»: Фонды, Кредиты as tabs of one section (#140: no «Кредиторы»).
   await nav.getByRole('link', { name: 'Цели и обязательства' }).click();
   await expect(page).toHaveURL(/\/funds$/);
   await expectCurrent(page, 'Цели и обязательства');
   const goals = tabs(page, 'Цели и обязательства');
-  await expect(goals.getByRole('link')).toHaveText(['Фонды', 'Кредиты', 'Кредиторы']);
+  await expect(goals.getByRole('link')).toHaveText(['Фонды', 'Кредиты']);
   await goals.getByRole('link', { name: 'Кредиты' }).click();
   await expect(page).toHaveURL(/\/obligations\/loans$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Кредиты' })).toBeVisible();
@@ -117,7 +117,8 @@ test('старые URL, query и deep links ведут туда же; ссылк
     ['/budgets?month=2026-12', /^\/planning\/budgets\?month=2026-12$/, 'Бюджеты и планы расходов'],
     ['/planning/spending/00000000-0000-0000-0000-000000000000', /^\/planning\/spending\/0{8}-0{4}-0{4}-0{4}-0{12}$/, 'Бюджеты и планы расходов'],
     ['/debts?debtId=d-1', /^\/funds\?fundId=d-1&from=debt$/, 'Цели и обязательства'],
-    ['/loans?creditorId=c-1', /^\/obligations\/loans\?creditorId=c-1$/, 'Цели и обязательства'],
+    ['/loans?creditorName=c-1', /^\/obligations\/loans\?creditorName=c-1$/, 'Цели и обязательства'],
+    ['/obligations/creditors', /^\/obligations\/loans$/, 'Цели и обязательства'],
     ['/obligations', /^\/obligations\/loans$/, 'Цели и обязательства'],
     ['/forecast?months=6', /^\/planning\?period=6$/, 'Финансовый план'],
     ['/analytics/forecast?months=12&currencyId=c-1', /^\/planning\?currencyId=c-1&period=12$/, 'Финансовый план'],

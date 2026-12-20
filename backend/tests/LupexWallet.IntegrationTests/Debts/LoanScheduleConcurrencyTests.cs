@@ -25,8 +25,8 @@ public sealed class LoanScheduleConcurrencyTests(ApiTestFixture fixture) : Integ
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 100_000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
-        var creditor = await Client.CreateCreditorAsync("Банк");
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
         await DebtsTestHelpers.CreatedEarlierAsync(Fixture.ConnectionString, loan.Id);
         loan = await Client.GetLoanAsync(loan.Id);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 500m)).ReadAsync<LoanResponse>();

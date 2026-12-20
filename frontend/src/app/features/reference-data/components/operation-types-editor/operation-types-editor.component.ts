@@ -54,6 +54,7 @@ import { IconComponent } from '@shared/ui/icon/icon.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
+import { ToastComponent } from '@shared/ui/toast/toast.component';
 import {
   DropPosition,
   OperationTypeMenuAction,
@@ -63,7 +64,6 @@ import {
   operationTypeMenuEntries,
   siblingsForMove,
 } from './operation-types-editor.logic';
-import { ToastComponent } from '@shared/ui/toast/toast.component';
 
 /** localStorage key of the expanded nodes of the editor tree (issue #65 §6: «запоминание состояния дерева»). */
 export const EDITOR_EXPANDED_KEY = 'lw.operationTypes.editor.expanded.v1';
@@ -97,7 +97,6 @@ const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
  * the selectors of the forms see the result at once. The server validates every change (cycles, direction, names).
  * Addressable: `?tab=operation-types&kind=<Expense|Income|DeltaAdjustment>&type=<id>&returnTo=<url>`.
  */
-
 @Component({
   selector: 'app-operation-types-editor',
   standalone: true,

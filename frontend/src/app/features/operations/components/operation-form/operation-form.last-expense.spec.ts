@@ -247,6 +247,18 @@ describe('OperationFormComponent — the choice of the last created expense (iss
     expect(value()).toMatchObject({ walletId: 'w-eur', currencyId: 'c-eur' });
   });
 
+  it('a currency picked by hand before the wallets arrive is kept when the remembered wallet is filled in', () => {
+    remember('2026-12-01', rsdExpense);
+    open({ wallets: [], operationTypes, currencies });
+    component.form.controls.currencyId.setValue('c-eur');
+    component.form.controls.currencyId.markAsDirty();
+
+    fixture.componentRef.setInput('wallets', wallets);
+    fixture.detectChanges();
+
+    expect(value()).toMatchObject({ walletId: 'w-usd', currencyId: 'c-eur' });
+  });
+
   it('a wallet chosen by hand before the wallets arrive is kept, and the remembered currency is not applied to it', () => {
     remember('2026-12-01', rsdExpense);
     open({ wallets: [] });

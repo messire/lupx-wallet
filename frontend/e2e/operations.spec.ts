@@ -198,10 +198,12 @@ test('a new operation opens with the date of the one created within the last hou
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 
-  // An hour later the form opens with today again: the remembered moment is moved back by an hour.
+  // An hour later the form opens with today again: the remembered moments are moved back by an hour.
   await page.evaluate((key) => {
-    const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as { operationDate: string; savedAt: number };
-    localStorage.setItem(key, JSON.stringify({ ...stored, savedAt: stored.savedAt - 60 * 60 * 1000 }));
+    const hour = 60 * 60 * 1000;
+    const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as { operationDate: string; savedAt: number; expense?: { savedAt: number } };
+    const expense = stored.expense ? { expense: { ...stored.expense, savedAt: stored.expense.savedAt - hour } } : {};
+    localStorage.setItem(key, JSON.stringify({ ...stored, ...expense, savedAt: stored.savedAt - hour }));
   }, LAST_OPERATION_DATE_KEY);
   dialog = await open();
   await expect(dateField(dialog, 'operationDate')).toHaveValue(ruDate(isoDateDaysAgo(0)));

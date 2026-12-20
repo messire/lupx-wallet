@@ -472,12 +472,12 @@ export async function selectOperationKind(dialog: Locator, kind: OperationKindLa
   await expect(segment).toHaveAttribute('aria-pressed', 'true');
 }
 
-/** localStorage key of the date of the last created operation (the form offers it for an hour, UC-11/UC-12). */
+/** localStorage key of the last created operation: its date and the expense choice (offered for an hour, UC-11/UC-12, issue #136). */
 export const LAST_OPERATION_DATE_KEY = 'lw.operations.lastDate.v1';
 
 /**
  * Creates an operation of the named type through the "Добавить операцию" dialog, dated `date` (yyyy-MM-dd;
- * defaults to today — the remembered date of the previous operation is forgotten first). The type must already exist
+ * defaults to today — what was remembered from the previous operation is forgotten first). The type must already exist
  * (`ensureOperationType`). Returns once the dialog is closed and the "Операция создана" toast is shown. Stays on the
  * Operations screen.
  */
@@ -486,9 +486,9 @@ export async function createOperation(
   options: { walletName: string; typeName: string; amount: string; date?: string; kind?: OperationKindLabel },
 ): Promise<void> {
   await ensureOperationsPage(page);
-  if (!options.date) {
-    await page.evaluate((key) => localStorage.removeItem(key), LAST_OPERATION_DATE_KEY);
-  }
+  // The remembered date and expense choice (wallet, type, currency — issue #136) of the previous operation are forgotten:
+  // every field is set explicitly below.
+  await page.evaluate((key) => localStorage.removeItem(key), LAST_OPERATION_DATE_KEY);
   await page.locator('.page-heading').getByRole('button', { name: 'Добавить операцию' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Новая операция' });

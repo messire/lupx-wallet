@@ -58,18 +58,20 @@ public sealed class FundContributionFactsSource(FundsDbContext dbContext) : IFun
             .Where(e => fundIds.Contains(e.FundId))
             .ToListAsync(cancellationToken);
         var legacyReasons = FundReserveEntry.LegacyExecutionReasons;
-        var lines = (await dbContext.FundReserveEntries.AsNoTracking()
-                .Where(e => fundIds.Contains(e.FundId) && legacyReasons.Contains(e.Reason))
-                .Select(e => new { e.FundId, e.AccountId, e.Amount })
-                .ToListAsync(cancellationToken))
-            .GroupBy(e => (e.FundId, e.AccountId))
-            .ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
+        var lineRows = await dbContext.FundReserveEntries.AsNoTracking()
+            .Where(e => fundIds.Contains(e.FundId) && legacyReasons.Contains(e.Reason))
+            .Select(e => new { e.FundId, e.AccountId, e.Amount, e.RecordedAt })
+            .ToListAsync(cancellationToken);
+        var lines = lineRows.GroupBy(e => (e.FundId, e.AccountId)).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
+        var lineDates = lineRows.GroupBy(e => (e.FundId, e.AccountId)).ToDictionary(
+            g => g.Key, g => (IReadOnlySet<DateOnly>)g.Select(e => DateOnly.FromDateTime(e.RecordedAt.UtcDateTime)).ToHashSet());
         var parts = FundContributionHistory.PreJournalParts(
             all.Select(e => new FundContributionHistory.Record(
                 e.Id.Value, e.FundId, e.AccountId, e.OriginalDate, e.ExecutedAmount, e.ReconciledAmount,
                 DateOnly.FromDateTime(e.UpdatedAt.UtcDateTime))).ToList(),
             starts,
-            lines);
+            lines,
+            lineDates);
 
         return rows.Select(e => new FundContributionRecord(
                 e.FundId, e.ScheduleId, e.Revision, e.OriginalDate, e.AccountId, e.CurrencyId, e.PlannedAmount, e.ExecutedAmount,

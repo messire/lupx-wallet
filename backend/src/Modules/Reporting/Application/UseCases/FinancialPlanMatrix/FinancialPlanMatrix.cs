@@ -669,6 +669,9 @@ public static class FinancialPlanMatrixBuilder
                     { Status: PlanAssignmentStatus.RateMissing } => MatrixValue.Unknown(MatrixReason.RateMissing),
                     // A deleted category limits nothing in the projection; the amount a closed month had stays readable.
                     _ when Closed && entry is { Amount: { } stored, CurrencyId: null } => MatrixValue.Of(stored),
+                    // The same, but the stored amount is still in the budget currency (the migration found no rate, ADR-0030): the
+                    // month has an amount that cannot be shown in the plan currency — «no rate», not «without a planned amount».
+                    _ when Closed && entry is { Amount: not null, CurrencyId: not null } => MatrixValue.Unknown(MatrixReason.RateMissing),
                     _ => MatrixValue.Unknown(MatrixReason.NoPlannedAmount),
                 };
             }

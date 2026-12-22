@@ -4,10 +4,16 @@
   <header class="cs-ph">
     <span class="cs-tag" aria-hidden="true">R-00</span>
     <h2 id="dash-hero-title">Финансовое положение <small>Ресурсы штаба</small></h2>
-    @if (data) {
+    @if (view.currency; as currency) {
+      <app-segmented-choice class="currency-switch" label="Валюта карточки" [options]="currency.options" (choose)="selectCurrency($event)" />
+    } @else if (data) {
       <span class="cs-chip cs-chip--amber">{{ data.currencyCode || 'Валюта основного кошелька' }}</span>
     }
   </header>
+
+  @if (view.currency?.unavailable; as unavailable) {
+    <p class="stale" role="status">{{ unavailable.code }} недоступна: {{ unavailable.reason }}</p>
+  }
 
   @if (view.stale) {
     <p class="stale" role="status">

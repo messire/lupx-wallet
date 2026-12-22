@@ -35,8 +35,10 @@ export class ReportingApiService {
   }
 
   /** The main page (ADR-0020 §3, R2): balances, spending, month-end amounts and the daily limit; 404 without a primary wallet. */
-  getDailyFinance(): Observable<DailyFinance> {
-    return this.http.get<DailyFinance>(`${this.baseUrl}/daily-finance`);
+  getDailyFinance(currencyId?: string): Observable<DailyFinance> {
+    // #138: another calculation currency for the card «Финансовое положение»; without it — the report currency.
+    const params = currencyId ? new HttpParams().set('currencyId', currencyId) : undefined;
+    return this.http.get<DailyFinance>(`${this.baseUrl}/daily-finance`, { params });
   }
 
   /** R3: open fund contributions of the shared projection from the business date to `to` (default: end of month + 2). */

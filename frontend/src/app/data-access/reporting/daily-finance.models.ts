@@ -64,6 +64,19 @@ export interface DailyFinanceAssignedBudget {
   reasons: string[];
 }
 
+/**
+ * #138: Native — the report currency (display currency of the primary wallet); Converted — another currency with every
+ * amount the report counts; RateMissing — some of them have no rate to it (the numbers must not be shown).
+ */
+export type DailyFinanceConversionStatus = 'Native' | 'Converted' | 'RateMissing';
+
+export interface DailyFinanceConversion {
+  reportCurrencyId: string;
+  status: DailyFinanceConversionStatus;
+  /** RateMissing: «Нет курса USD → GBP» per lost currency. */
+  reasons: string[];
+}
+
 export interface DailyFinance {
   asOf: string;
   monthEnd: string;
@@ -87,4 +100,6 @@ export interface DailyFinance {
   rateSource: string;
   /** R4: B of the active saved plan. */
   assignedBudget: DailyFinanceAssignedBudget;
+  /** #138: the report currency and the status of the calculation currency (`currencyId`). */
+  conversion: DailyFinanceConversion;
 }

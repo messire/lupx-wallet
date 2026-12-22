@@ -3,11 +3,17 @@
 <section class="cp-pn cp-pn--acc reg" aria-labelledby="dash-hero-title">
   <header class="cp-pn-h">
     <h2 class="cp-pn-t" id="dash-hero-title"><span class="cp-tag" aria-hidden="true">Регистр</span><span>Финансовое положение</span></h2>
+    @if (view.currency; as currency) {
+      <app-segmented-choice class="currency-switch" label="Валюта карточки" [options]="currency.options" (choose)="selectCurrency($event)" />
+    }
     @if (data) {
       <span class="cp-pn-meta">курсы на {{ data.ratesAsOf }}</span>
     }
   </header>
   <div class="cp-pn-b reg__body">
+    @if (view.currency?.unavailable; as unavailable) {
+      <p class="cp-note cp-note--neg" role="status"><span>{{ unavailable.code }} недоступна: {{ unavailable.reason }}</span></p>
+    }
     @if (view.stale) {
       <p class="cp-note" [class.cp-note--neg]="view.status === 'error'" role="status">
         @if (view.status === 'error') {

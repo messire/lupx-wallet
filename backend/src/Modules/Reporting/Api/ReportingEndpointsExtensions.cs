@@ -140,9 +140,15 @@ public static class ReportingEndpointsExtensions
 
         // ADR-0020 §3 (R2): the main page — balances, spending, «Свободно/Доступно до конца месяца» and the daily limit over the
         // shared projection (SpendableIncluded, display currency of the primary wallet, business date). No parameters.
-        group.MapGet("/daily-finance", async (ISender sender, CancellationToken cancellationToken) =>
+        // #138: currencyId — the card «Финансовое положение» in another currency; without it the report currency, as before.
+        group.MapGet("/daily-finance", async (ISender sender, CancellationToken cancellationToken, [FromQuery] Guid? currencyId = null) =>
             {
-                var result = await sender.Send(new GetDailyFinanceQuery(), cancellationToken);
+                var result = await sender.Send(new GetDailyFinanceQuery(currencyId), cancellationToken);
+                if (result.ValidationError is { } error)
+                {
+                    return Validation(error);
+                }
+
                 return result.Result is { } model ? Results.Ok(DailyFinanceResponseMapper.ToResponse(model)) : NoPrimaryWallet();
             })
             .WithName("getDailyFinance");

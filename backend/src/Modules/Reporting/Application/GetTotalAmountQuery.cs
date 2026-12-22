@@ -35,7 +35,14 @@ public sealed record TotalAmountDto(
 /// hence no display currency) — Reporting.Api turns this into 404, the same approach
 /// GetWalletQuery uses for a non-existent wallet.
 /// </summary>
-public sealed record GetTotalAmountQuery(DateOnly? Date) : IRequest<TotalAmountDto?>, IQuery<TotalAmountDto?>;
+public sealed record GetTotalAmountQuery(DateOnly? Date) : IRequest<TotalAmountDto?>, IQuery<TotalAmountDto?>
+{
+    /// <summary>
+    /// #138: the currency of the total (internal: GET /reporting/daily-finance?currencyId=); null — the display currency of
+    /// the primary wallet. Must be a known currency (the caller validates it).
+    /// </summary>
+    public Guid? CurrencyId { get; init; }
+}
 
 public sealed class GetTotalAmountQueryHandler(
     IWalletTotalsSource walletTotalsSource,
@@ -55,7 +62,7 @@ public sealed class GetTotalAmountQueryHandler(
         }
 
         // Primary currency = display currency of the primary wallet (ADR-0012 §4, question 10).
-        var targetCurrencyId = primary.DisplayCurrencyId;
+        var targetCurrencyId = request.CurrencyId is { } requested ? new CurrencyId(requested) : primary.DisplayCurrencyId;
         var exclusions = new AccountExclusions();
 
         // Reserves exist only now (no history): a historical total is the actual balance only.

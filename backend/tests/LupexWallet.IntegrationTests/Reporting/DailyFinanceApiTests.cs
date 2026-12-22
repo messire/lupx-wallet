@@ -156,4 +156,139 @@ public sealed class DailyFinanceApiTests(ApiTestFixture fixture) : IntegrationTe
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await response.Content.ReadAsStringAsync()).Should().Contain("Основной кошелёк не найден");
     }
+    // ---- #138: the card «Финансовое положение» in USD / EUR / RSD ----
+
+    private static DateOnly RealToday => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private async Task<JsonElement> DailyInAsync(Guid currencyId)
+    {
+        var response = await Client.GetAsync($"/api/v1/reporting/daily-finance?currencyId={currencyId}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        FinancialPlanContract.Create().ValidateDailyFinance(body);
+        return body;
+    }
+
+    private static (decimal Total, decimal Cash, decimal Reserved, decimal Free, decimal Deficit) Balances(JsonElement daily)
+    {
+        var b = daily.GetProperty("balances");
+        return (Amount(b.GetProperty("total")), Amount(b.GetProperty("cash")), Amount(b.GetProperty("reserved")), Amount(b.GetProperty("free")),
+            Amount(b.GetProperty("deficit")));
+    }
+
+    private static (decimal, decimal, decimal, decimal, decimal) Times((decimal A, decimal B, decimal C, decimal D, decimal E) v, decimal k) =>
+        (v.A * k, v.B * k, v.C * k, v.D * k, v.E * k);
+
+    [Fact]
+    public async Task Balances_in_EUR_and_RSD_use_the_rates_of_the_report_and_USD_again_is_exactly_the_report()
+    {
+        // The rate fake serves the real today: the business date is the real today too (rates are not after asOf).
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(RealToday.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero));
+        var fake = new FrankfurterFake(Fixture.Factory.GetFrankfurterTestOverride());
+        fake.SetCatalog(("USD", "Dollar"), ("EUR", "Euro"), ("RSD", "Dinar"));
+        fake.SetRate("EUR", "USD", 1.25m);
+        fake.SetRate("RSD", "USD", 0.01m);
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var eur = (await Client.CreateCurrencyAsync("EUR")).Id;
+        var rsd = (await Client.CreateCurrencyAsync("RSD")).Id;
+        var main = await Client.CreateWalletAsync(1000m, AccountingStart, "Основной", currencyId: usd);
+        await Client.CreateWalletAsync(100m, AccountingStart, "Евро", currencyId: eur);
+        await Client.CreateWalletAsync(0m, AccountingStart, "Динары", currencyId: rsd);
+        var fund = await Client.CreateFundAsync(usd, 5000m, "Отпуск");
+        (await Client.PostAsJsonAsync($"/api/v1/funds/{fund.Id}/reserve", new { AccountId = main.Accounts[0].Id, Amount = "200" }))
+            .EnsureSuccessStatusCode();
+        (await Client.PostAsync("/api/v1/exchange-rates/refresh", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var report = await DailyAsync();
+        report.GetProperty("currencyId").GetGuid().Should().Be(usd);
+        report.GetProperty("conversion").GetProperty("status").GetString().Should().Be("Native");
+        report.GetProperty("conversion").GetProperty("reportCurrencyId").GetGuid().Should().Be(usd);
+        Balances(report).Should().Be((1125m, 1125m, 200m, 925m, 0m));
+
+        var inEur = await DailyInAsync(eur);
+        inEur.GetProperty("currencyId").GetGuid().Should().Be(eur);
+        inEur.GetProperty("balances").GetProperty("free").GetProperty("currencyId").GetGuid().Should().Be(eur);
+        inEur.GetProperty("conversion").GetProperty("status").GetString().Should().Be("Converted");
+        inEur.GetProperty("conversion").GetProperty("reportCurrencyId").GetGuid().Should().Be(usd);
+        inEur.GetProperty("conversion").GetProperty("reasons").GetArrayLength().Should().Be(0);
+        Balances(inEur).Should().Be((900m, 900m, 160m, 740m, 0m));
+        inEur.GetProperty("balances").GetProperty("freeCoverage").GetProperty("status").GetString().Should().Be("Complete");
+
+        var inRsd = await DailyInAsync(rsd);
+        Balances(inRsd).Should().Be(Times(Balances(report), 100m));
+        Balances(inRsd).Should().Be((112500m, 112500m, 20000m, 92500m, 0m));
+
+        // USD → EUR → RSD → USD: the report currency again is the very same numbers (every request from the exact amounts).
+        var back = await DailyInAsync(usd);
+        back.GetProperty("conversion").GetProperty("status").GetString().Should().Be("Native");
+        Balances(back).Should().Be(Balances(report));
+        Amount(back.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(Amount(report.GetProperty("dailyLimit").GetProperty("amount")));
+
+        // The report itself (the daily limit of the page) does not change with the card's currency.
+        var again = await DailyAsync();
+        again.GetProperty("currencyId").GetGuid().Should().Be(usd);
+        Amount(again.GetProperty("dailyLimit").GetProperty("amount")).Should().Be(Amount(report.GetProperty("dailyLimit").GetProperty("amount")));
+        Balances(again).Should().Be(Balances(report));
+
+        // After an expense the converted card is read again: a negative balance converts with its sign.
+        var expenseType = await Client.CreateOperationTypeIdAsync("Expense", "Ремонт");
+        await Client.CreateOperationReturningIdAsync(main.Id, expenseType, 1400m, RealToday, currencyId: usd);
+        var reportAfter = await DailyAsync();
+        var eurAfter = await DailyInAsync(eur);
+        Balances(reportAfter).Cash.Should().Be(-275m);
+        Balances(reportAfter).Free.Should().BeNegative();
+        Balances(eurAfter).Should().Be(Times(Balances(reportAfter), 0.8m));
+    }
+
+    [Fact]
+    public async Task Currency_without_a_rate_is_RateMissing_with_the_reason_and_a_currency_without_a_rate_to_the_report_is_only_partial()
+    {
+        // The rate fake serves the real today: the business date is the real today too (rates are not after asOf).
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(RealToday.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero));
+        var fake = new FrankfurterFake(Fixture.Factory.GetFrankfurterTestOverride());
+        fake.SetCatalog(("USD", "Dollar"), ("EUR", "Euro"), ("GBP", "Pound"), ("XYZ", "Test"));
+        fake.SetRate("EUR", "USD", 1.25m);
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        var eur = (await Client.CreateCurrencyAsync("EUR")).Id;
+        await Client.CreateWalletAsync(1000m, AccountingStart, "Основной", currencyId: usd);
+        await Client.CreateWalletAsync(100m, AccountingStart, "Евро", currencyId: eur);
+        (await Client.PostAsync("/api/v1/exchange-rates/refresh", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        // Created after the refresh: no rate to anything yet.
+        var gbp = (await Client.CreateCurrencyAsync("GBP")).Id;
+        var xyz = (await Client.CreateCurrencyAsync("XYZ")).Id;
+        await Client.CreateWalletAsync(50m, AccountingStart, "Без курса", currencyId: xyz);
+
+        // GBP has no rate at all — the currency is unavailable and the reason names the lost currencies.
+        var inGbp = await DailyInAsync(gbp);
+        var conversion = inGbp.GetProperty("conversion");
+        conversion.GetProperty("status").GetString().Should().Be("RateMissing");
+        conversion.GetProperty("reportCurrencyId").GetGuid().Should().Be(usd);
+        conversion.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()).Should()
+            .BeEquivalentTo("Нет курса USD → GBP", "Нет курса EUR → GBP");
+
+        // XYZ has no rate to the report currency: partial in USD and in EUR alike, EUR stays available.
+        var report = await DailyAsync();
+        report.GetProperty("balances").GetProperty("freeCoverage").GetProperty("status").GetString().Should().Be("Partial");
+        var inEur = await DailyInAsync(eur);
+        inEur.GetProperty("conversion").GetProperty("status").GetString().Should().Be("Converted");
+        inEur.GetProperty("balances").GetProperty("freeCoverage").GetProperty("status").GetString().Should().Be("Partial");
+        inEur.GetProperty("balances").GetProperty("totalCoverage").GetProperty("status").GetString().Should().Be("Partial");
+        Balances(inEur).Free.Should().Be(900m);
+    }
+
+    [Fact]
+    public async Task Unknown_currency_is_400()
+    {
+        Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero));
+        await AuthenticateAsync();
+        var usd = (await Client.CreateCurrencyAsync("USD")).Id;
+        await Client.CreateWalletAsync(1000m, AccountingStart, "Основной", currencyId: usd);
+
+        var response = await Client.GetAsync($"/api/v1/reporting/daily-finance?currencyId={Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("currencyId");
+    }
 }

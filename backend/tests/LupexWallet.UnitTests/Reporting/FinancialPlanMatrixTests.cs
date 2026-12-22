@@ -9,7 +9,8 @@ namespace LupexWallet.UnitTests.Reporting;
 /// <summary>
 /// R5 (issue #81, ADR-0020 §5–6): numeric oracles of the plan/fact matrix of a saved plan. Plan December 2026 – March 2027 in USD,
 /// SpendableIncluded, asOf 2026-12-12 (unless stated), one account with 10 000. Template of a month: salary 6 000 on the 5th
-/// (income), rent 1 500 on the 10th, everyday «Еда» 2 000, fund contribution 1 100 on the 15th → assigned 4 600, unallocated 1 400.
+/// (income), rent 1 500 on the 10th, everyday «Еда» 2 000, goal saving 1 100 for «Отпуск» (#139: a plan item, a fund has no schedule
+/// of its own) → assigned 4 600, unallocated 1 400.
 /// </summary>
 public sealed class FinancialPlanMatrixTests
 {
@@ -71,6 +72,7 @@ public sealed class FinancialPlanMatrixTests
         public decimal FundAllocation { get; init; }
         public bool OffPlanGiftInEur { get; init; }
         public List<PlanLedgerOperationInput> Extra { get; } = [];
+        public List<PlanFundContributionInput> Contributions { get; } = [];
     }
 
     private static FinancialPlanDefinitionView Definition(Scenario s, string status = "Open", FinancialPlanScopeKind scope = FinancialPlanScopeKind.SpendableIncluded)
@@ -82,7 +84,7 @@ public sealed class FinancialPlanMatrixTests
             {
                 new(FinancialPlanEntryKind.PlannedTransaction, SalaryPlan.Value, "Зарплата", null, []),
                 new(FinancialPlanEntryKind.PlannedTransaction, RentPlan.Value, "Аренда", null, []),
-                new(FinancialPlanEntryKind.Fund, Vacation.Value, "Отпуск", null, []),
+                new(FinancialPlanEntryKind.GoalSaving, Vacation.Value, "Отпуск", 1100m, []),
             };
             if (!s.FoodOnlyInJanuary || month == D(1, 1))
             {
@@ -155,10 +157,7 @@ public sealed class FinancialPlanMatrixTests
             occurrences.Add(Occurrence(GiftPlan, D(1, 20), 300m, PlanDirection.Expense, Clothes, asOf, Eur));
         }
 
-        var reserves = Months.Select(m => m.AddDays(14)).Where(d => d >= asOf)
-            .Select(d => new PlanReserveOccurrenceInput(Guid.Parse("00000000-0000-0000-0000-0000000000f1"), Vacation, Cash, Main, Usd, d, 1100m, DateTimeOffset.UnixEpoch))
-            .ToList();
-        var funds = new List<PlanFundInput> { new(Vacation, "Отпуск", Usd, 100000m, 100000m - s.FundAllocation, null, DateTimeOffset.UnixEpoch) };
+        var funds = new List<PlanFundInput> { new(Vacation, "Отпуск", Usd, 100000m, 100000m - s.FundAllocation, null, DateTimeOffset.UnixEpoch) { Kind = "Goal" } };
         var allocations = s.FundAllocation > 0m ? new List<PlanFundAllocationInput> { new(Vacation, Cash, s.FundAllocation, null) } : [];
 
         const decimal balance = 10000m;
@@ -172,8 +171,11 @@ public sealed class FinancialPlanMatrixTests
             asOf, from, to, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()),
             [new PlanAccountInput(Cash, Main, Usd, balance, 0m, new DateOnly(2020, 1, 1))], closings,
             occurrences.Where(o => o.EffectiveDate <= to || o.Remaining > 0m).ToList(), [], ledger, allocations,
-            Funds: funds, ReserveOccurrences: reserves.Where(r => r.Date <= to).ToList())
+            Funds: funds)
         {
+            FundBudgets = plan is null ? [] : Months.Where(m => m >= from && m <= to)
+                .Select(m => new PlanFundBudgetInput(PlanId, m, PlanFundBudgetKind.GoalSaving, Vacation.Value, Vacation, 1100m, Usd)).ToList(),
+            FundContributions = s.Contributions,
             AssignmentPlans = application.AssignmentPlans,
             PlanConflicts = application.Conflicts,
         };
@@ -219,7 +221,7 @@ public sealed class FinancialPlanMatrixTests
         (january.Closing.Free - january.Opening.Free).Should().Be(1400m);
         january.Closing.Cash.Should().NotBe(january.Unallocated);
         matrix.Totals.Unallocated.Should().Be(4 * 1400m);
-        january.Items.Select(i => (i.Kind, i.SourceId)).Should().Contain((FinancialPlanEntryKind.Fund, Vacation.Value));
+        january.Items.Select(i => (i.Kind, i.SourceId)).Should().Contain((FinancialPlanEntryKind.GoalSaving, Vacation.Value));
     }
 
     [Fact]
@@ -327,7 +329,8 @@ public sealed class FinancialPlanMatrixTests
     {
         var scenario = new Scenario { AsOf = D(1, 12) };
         scenario.Extra.Add(Spent(D(12, 3), 300m, Food));
-        var matrix = Matrix(scenario, records: [Record(D(12, 15), 1100m)],
+        scenario.Contributions.Add(new PlanFundContributionInput(Vacation, Usd, D(12, 15), 1100m, false));
+        var matrix = Matrix(scenario,
             intents: [Marker(D(12, 1), SalaryPlan), Captured(D(12, 1), SalaryPlan, 6000m, D(12, 5))]);
 
         var december = Month(matrix, 12);
@@ -338,7 +341,7 @@ public sealed class FinancialPlanMatrixTests
         food.Actual.Should().Be(300m);
         food.Forecast.Should().Be(300m);
         var fund = december.Items.Single(i => i.SourceId == Vacation.Value);
-        // #115: a closed month without a capture of the fund reads the planned amount of its execution record (ADR-0024 §5).
+        // #139: the goal saving item keeps its planned amount; its actual is the reserve movement of the fund in the month.
         fund.Status.Should().Be("Ok");
         fund.Amounts.Planned.Should().Be(1100m);
         fund.Amounts.Actual.Should().Be(1100m);
@@ -363,7 +366,9 @@ public sealed class FinancialPlanMatrixTests
         // Ревью PR #91: взнос декабря без курса (сумма неизвестна) у закрытого месяца; «Назначено: факт / прогноз» декабря и
         // периода — неизвестно, а не сумма остальных позиций. Release blocker #98: назначение фонда = исполнено + ожидается, без
         // курса — RateMissing (раньше NotForecast), и план месяца тоже неизвестен.
-        var matrix = Matrix(new Scenario { AsOf = D(1, 12) }, records: [Record(D(12, 15), null)]);
+        var scenario = new Scenario { AsOf = D(1, 12) };
+        scenario.Contributions.Add(new PlanFundContributionInput(Vacation, Eur, D(12, 15), 1100m, false));
+        var matrix = Matrix(scenario);
 
         var december = Month(matrix, 12);
         var fund = december.Items.Single(i => i.SourceId == Vacation.Value).Amounts;

@@ -329,7 +329,7 @@ public sealed record FinancialPlanReserveFundResponse(
 public sealed record FinancialPlanUncertainReleaseResponse(
     Guid LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<Guid> FundIds, MoneyResponse PotentialRelease);
 
-/// <summary>FinancialPlanPlannedReserve — наступление плана резервирования в прогнозе (ADR-0017 §14).</summary>
+/// <summary>FinancialPlanPlannedReserve — плановый резерв в прогнозе: распределение статьи сохранённого плана (#126/#127; #139).</summary>
 public sealed record FinancialPlanPlannedReserveResponse(
     Guid ReservePlanId,
     Guid FundId,
@@ -342,16 +342,12 @@ public sealed record FinancialPlanPlannedReserveResponse(
     MoneyResponse? Shortfall,
     string Status)
 {
-    /// <summary>R3 (ADR-0020 §4): occurrence key (reservePlanId — schedule id), strategy, priority, execution state.</summary>
-    public int Revision { get; init; } = 1;
-
+    /// <summary>reservePlanId — the budget item; originalDate — the first day of its month; strategy — PlanBudget; the fund's priority.</summary>
     public DateOnly OriginalDate { get; init; }
 
-    public string Strategy { get; init; } = "Manual";
+    public string Strategy { get; init; } = "PlanBudget";
 
     public int Priority { get; init; }
-
-    public string OccurrenceStatus { get; init; } = "Planned";
 }
 
 /// <summary>Блок резервов (ADR-0017 §7) с наступлениями планов резервирования (§14).</summary>
@@ -527,35 +523,6 @@ public sealed record SpendingPlanPacingResponse(
 
 public sealed record SpendingPlanAvailableAmountResponse(
     Guid CurrencyId, string Amount, string Coverage, IReadOnlyList<Guid> ExcludedAccountIds, DateOnly RatesAsOfDate);
-
-/// <summary>FundContribution — open contribution of a fund (R3, ADR-0020 §4); amounts in the account currency.</summary>
-public sealed record FundContributionResponse(
-    Guid FundId,
-    string FundName,
-    Guid ScheduleId,
-    string ScheduleKind,
-    int Revision,
-    DateOnly OriginalDate,
-    DateOnly Date,
-    string Strategy,
-    int Priority,
-    Guid? AccountId,
-    Guid? WalletId,
-    MoneyResponse? Required,
-    MoneyResponse Executed,
-    MoneyResponse? Covered,
-    MoneyResponse? Shortfall,
-    string Coverage,
-    string OccurrenceStatus,
-    bool NeedsReconciliation);
-
-/// <summary>FundContributions — GET /reporting/fund-contributions.</summary>
-public sealed record FundContributionsResponse(
-    DateOnly AsOf,
-    DateOnly To,
-    IReadOnlyList<FundContributionResponse> Items,
-    FinancialPlanMetricCoverageResponse Coverage,
-    IReadOnlyList<FundPlanBudgetMonthResponse> PlanBudgetMonths);
 
 /// <summary>Critic M7: a month (yyyy-MM) where a budget item of a saved plan is authoritative for the fund — its own occurrences are superseded.</summary>
 public sealed record FundPlanBudgetMonthResponse(Guid FundId, string Month, Guid PlanId, string PlanName, string Kind);

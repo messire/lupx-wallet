@@ -66,7 +66,7 @@ public sealed class GetFinancialPlanQueryHandler(
     ILoanScheduleSource loanScheduleSource,
     IOperationLedgerLookup operationLedgerLookup,
     IFundReservesSource fundReservesSource,
-    IFundReservePlansSource fundReservePlansSource,
+    IFundContributionFactsSource fundContributionFacts,
     IAccountClosingBalancesLookup closingBalancesLookup,
     IBudgetAnalyticsSource budgetAnalyticsSource,
     IExchangeRateLookup exchangeRateLookup,
@@ -176,8 +176,9 @@ public sealed class GetFinancialPlanQueryHandler(
             ? await operationLedgerLookup.ListLedgerAsync(ledgerFrom, actualTo, cancellationToken)
             : [];
         var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
-        // #126/#127: the debt repayment / goal saving items of the applied plans and the dated contributions of their months (only
-        // with such an item: one more query).
+        // #126/#127: the debt repayment / goal saving items of the applied plans and the dated reserve movements of their months (only
+        // with such an item: one more query). #139: a fund has no contribution schedule of its own — these items are the only planned
+        // reserves.
         var fundBudgets = assignmentPlans.SelectMany(p => p.FundBudgets).ToList();
         var goalIds = fundBudgets.Where(b => b.Kind == PlanFundBudgetKind.GoalSaving && b.GoalFundId is not null).Select(b => b.GoalFundId!.Value).Distinct().ToList();
         if (goalIds.Count > 0)
@@ -194,7 +195,7 @@ public sealed class GetFinancialPlanQueryHandler(
             var scopeWalletOf = wallets.SelectMany(w => w.Accounts.Select(a => (a.AccountId, w.WalletId))).ToDictionary(x => x.AccountId, x => x.WalletId);
             var firstMonth = fundBudgets.Min(b => b.Month);
             var lastMonthEnd = fundBudgets.Max(b => b.Month).AddMonths(1).AddDays(-1);
-            foreach (var line in await fundReservePlansSource.ListContributionLinesAsync(firstMonth, lastMonthEnd < asOf ? lastMonthEnd : asOf, cancellationToken))
+            foreach (var line in await fundContributionFacts.ListReserveMovementsAsync(firstMonth, lastMonthEnd < asOf ? lastMonthEnd : asOf, cancellationToken))
             {
                 if (scopeWalletOf.TryGetValue(line.AccountId, out var walletId) && scope.ContainsAccount(walletId, line.AccountId))
                 {
@@ -202,12 +203,6 @@ public sealed class GetFinancialPlanQueryHandler(
                 }
             }
         }
-        // Reserve plans (ADR-0017 §14): occurrences from asOf — a future period starts from the reserve of the trajectory
-        // that includes the occurrences between asOf and From; earlier ones are already in the current allocations.
-        var reserveOccurrences = to >= asOf
-            ? await fundReservePlansSource.ListReserveOccurrencesAsync(asOf, to, cancellationToken)
-            : [];
-
         // Budgets (ADR-0017 §13): the months from min(from, asOf) — a future period starts from the trajectory of the
         // months between asOf and From — to the month of To. The still expected planned expenses of a category are those
         // of the whole month, so the occurrences after To up to the end of its month are read as well.
@@ -286,19 +281,6 @@ public sealed class GetFinancialPlanQueryHandler(
                 TargetDate = f.TargetDate,
                 ReserveJournalFrom = f.ReserveJournalFrom,
             }).ToList(),
-            reserveOccurrences.Select(o => new PlanReserveOccurrenceInput(
-                o.ReservePlanId, o.FundId, o.AccountId, o.WalletId, o.AccountCurrencyId, o.Date, o.Amount, o.PlanCreatedAt)
-            {
-                Revision = o.Revision,
-                OriginalDate = o.OriginalDate,
-                IsStrategy = o.IsStrategy,
-                Strategy = o.Strategy,
-                Priority = o.Priority,
-                IsSurplus = o.IsSurplus,
-                NeedsReconciliation = o.NeedsReconciliation,
-                ExecutedAmount = o.ExecutedAmount,
-                Status = o.Status,
-            }).ToList(),
             selections.Select(r => new PlanBudgetSelectionInput(
                 r.Month,
                 r.IsExplicit,
@@ -321,7 +303,6 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.BudgetList.Select(b => b.CurrencyId))
             .Concat(input.BudgetTailOccurrenceList.Select(o => o.CurrencyId))
             .Concat(input.FundList.Select(f => f.CurrencyId))
-            .Concat(input.ReserveOccurrenceList.Select(o => o.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
             .Concat(assignmentPlans.Select(p => p.CurrencyId))
             .Concat(fundBudgets.Select(b => b.CurrencyId))
@@ -356,32 +337,6 @@ public sealed class GetFinancialPlanQueryHandler(
 
         var rates = await PlanRateTable.LoadAsync(
             exchangeRateLookup, currencyLookup, currencyId, asOf, latestCurrencies, historicalDates, cancellationToken);
-
-        // Owner's decision 2026-12-13 (option A, #95): a Surplus contribution keeps money for the payments up to the end of the saved
-        // plan applied in the last month of the request (#114: Applied there; the requested plan with SavedPlan), not only up to
-        // To — the amounts come from the projection of [asOf, end of the plan] (the matrix period), so the main page and the matrix
-        // agree. A neighbouring plan does not extend it (no chains); a Conflict month ends the window at To. Only with a Surplus
-        // occurrence and a plan ending after To (one more projection).
-        var horizonPlan = request.SavedPlan is not null
-            ? assignmentPlans[0]
-            : applicability.LastOrDefault() is { Status: PlanApplicabilityStatus.Applied } last
-                ? assignmentPlans.First(p => p.PlanId == last.Plans[0].PlanId)
-                : null;
-        if (horizonPlan is { } applied && applied.To > to && to >= asOf && input.ReserveOccurrenceList.Any(o => o.IsSurplus))
-        {
-            var horizonFrom = asOf > applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays) ? asOf : applied.To.AddDays(1 - GetFinancialPlanQuery.MaxPeriodDays);
-            var horizon = await Handle(request with { From = horizonFrom, To = applied.To }, cancellationToken);
-            if (horizon.View is { } horizonView)
-            {
-                input = input with
-                {
-                    SurplusAmounts = horizonView.Plan.Reserves.PlannedReserves
-                        .Where(p => p.Strategy == "Surplus")
-                        .GroupBy(p => (p.ReservePlanId, p.Date))
-                        .ToDictionary(g => g.Key, g => new SurplusWindowAmount(g.First().Required, g.First().CoveredInAccountCurrency)),
-                };
-            }
-        }
 
         var plan = FinancialPlanCalculator.Calculate(input, rates);
         // ADR-0018 §2: the same actual facts grouped by the branches of the current type tree. One more read, always —

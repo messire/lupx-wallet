@@ -57,13 +57,25 @@ public sealed class FundReserveEntry
         RecordedAt = recordedAt,
     };
 
-    /// <summary>
-    /// #126 (critic C1): the reasons that are a contribution (or the undo of an executed occurrence) — not a repayment, a closing, a
-    /// restored release, and not a manual release: a withdrawal of the reserve is not «a contribution made», it only raises what is
-    /// left to provide, so it never enlarges the budget of the month.
-    /// </summary>
-    public static readonly string[] ContributionReasons = ["Reserve:Manual", "Reserve:Contribution", "Release:ContributionUndone"];
+    /// <summary>A reserve by the user (#139: also the only way to set money aside since the contribution schedules were removed).</summary>
+    public const string ManualReserve = "Reserve:Manual";
 
-    /// <summary>Whether <paramref name="reason"/> is one of <see cref="ContributionReasons"/>.</summary>
-    public static bool IsContribution(string reason) => Array.IndexOf(ContributionReasons, reason) >= 0;
+    /// <summary>A release by the user: a withdrawal of what was set aside (#139: lowers the contribution of its month, never below 0).</summary>
+    public const string ManualRelease = "Release:Manual";
+
+    /// <summary>Legacy (R3, removed by #139): a reserve by an executed contribution occurrence.</summary>
+    public const string LegacyContributionReserve = "Reserve:Contribution";
+
+    /// <summary>Legacy (R3, removed by #139): the release by an undone or decreased execution.</summary>
+    public const string LegacyContributionUndo = "Release:ContributionUndone";
+
+    /// <summary>
+    /// #126, #139 (ADR-0027 §4): the reasons that move what was set aside — a reserve (by the user or a legacy execution), the undo of a
+    /// legacy execution and a release by the user. A release by a spending or a loan payment (a repayment), the closing of the fund and
+    /// a reserve given back by a deleted spending are not contributions.
+    /// </summary>
+    public static readonly string[] ContributionReasons = [ManualReserve, LegacyContributionReserve, LegacyContributionUndo, ManualRelease];
+
+    /// <summary>#139: the legacy execution reasons — the journal part of a legacy execution record.</summary>
+    public static readonly string[] LegacyExecutionReasons = [LegacyContributionReserve, LegacyContributionUndo];
 }

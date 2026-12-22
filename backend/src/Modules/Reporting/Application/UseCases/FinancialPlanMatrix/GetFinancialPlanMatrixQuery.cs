@@ -1,5 +1,4 @@
 using LupexWallet.ExchangeRates.Application;
-using LupexWallet.Funds.Application;
 using LupexWallet.Planning.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
@@ -20,13 +19,12 @@ public sealed record FinancialPlanMatrixQueryResult(FinancialPlanMatrix? Matrix,
 /// Adapter of the ports to <see cref="FinancialPlanMatrixBuilder"/>: the plan with its sources and the direction of deleted planned
 /// transactions from its history (Planning), its captured intents (Planning, valued by the Latest rate in the plan currency), one
 /// projection of the plan period with the plan's own assignments (the same <see cref="GetFinancialPlanQuery"/> as the rolling
-/// forecast), the fund execution records and schedules of the period (Funds), the other open plans of the period (global
+/// forecast), the actual contributions of the funds and the legacy execution records of the period (Funds, #139), the other open plans of the period (global
 /// applicability) and — when the plan covers the month of asOf — the main page (<see cref="GetDailyFinanceQuery"/>).
 /// </summary>
 public sealed class GetFinancialPlanMatrixQueryHandler(
     IFinancialPlansSource plans,
     SavedPlanFundFacts fundFactsReader,
-    IFundReservePlansSource fundPlans,
     IExchangeRateLookup rates,
     IBusinessDateProvider businessDate,
     ISender sender) : IRequestHandler<GetFinancialPlanMatrixQuery, FinancialPlanMatrixQueryResult>
@@ -66,9 +64,7 @@ public sealed class GetFinancialPlanMatrixQueryHandler(
             intents.Add(new MatrixIntent(intent.Month, intent.Kind, intent.SourceId, intent.OccurrenceKey, intent.OccurrenceDate, amount, intent.State, intent.CapturedAsOf));
         }
 
-        var hasFunds = plan.Months.Any(m => m.Entries.Concat(m.Excluded).Any(e => e.Kind == FinancialPlanEntryKind.Fund));
-        var records = await fundFactsReader.ListRecordsAsync(plan, cancellationToken);
-        var schedules = hasFunds ? await fundPlans.ListSchedulesAsync(plan.From, plan.To, cancellationToken) : [];
+        var funds = await fundFactsReader.ReadAsync(plan, asOf, cancellationToken);
         var openPlans = await plans.ListOpenAsync(plan.From, plan.To, cancellationToken);
 
         MatrixDailyInput? daily = null;
@@ -79,6 +75,6 @@ public sealed class GetFinancialPlanMatrixQueryHandler(
         }
 
         return new FinancialPlanMatrixQueryResult(
-            FinancialPlanMatrixBuilder.Build(plan, view.Plan, new MatrixInputs(intents, records, schedules, openPlans, daily)), false, null, false);
+            FinancialPlanMatrixBuilder.Build(plan, view.Plan, new MatrixInputs(intents, funds.Records, funds.MonthFacts, openPlans, daily)), false, null, false);
     }
 }

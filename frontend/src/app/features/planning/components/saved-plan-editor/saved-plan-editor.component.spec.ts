@@ -54,7 +54,7 @@ function editorMatrix(): SavedPlanMatrix {
     ],
     rows: [
       matrixRowFixture({ kind: 'Everyday', sourceId: 'e-food', name: 'Продукты', group: 'Everyday', direction: 'Limit', template: { state: 'Amount', amount: '400' }, editAction: { template: { action: 'EditEverydayAmount', reason: null }, month: { action: 'EditEverydayAmount', reason: null } } }),
-      matrixRowFixture({ kind: 'Fund', sourceId: 'f-free', name: 'Подушка', group: 'Goals', direction: 'Reserve', template: { state: 'ByFreeBalance', amount: null }, editAction: { template: { action: 'None', reason: 'По свободному остатку' }, month: { action: 'None', reason: 'По свободному остатку' } } }),
+      matrixRowFixture({ kind: 'Fund', sourceId: 'f-free', name: 'Подушка', group: 'Goals', direction: 'Reserve', template: { state: 'NoAmount', amount: null }, editAction: { template: { action: 'None', reason: 'Без плановой суммы' }, month: { action: 'None', reason: 'Без плановой суммы' } } }),
       matrixRowFixture({ kind: 'Loan', sourceId: 'l-1', name: 'Ипотека', group: 'Payments', necessary: true, template: { state: 'BySchedule', amount: null }, editAction: { template: { action: 'OpenSource', reason: null }, month: { action: 'OpenSource', reason: null } } }),
     ],
   });
@@ -134,9 +134,9 @@ describe('SavedPlanEditorComponent (#116)', () => {
     expect(cells[1].month).toBeNull();
   });
 
-  it('Surplus is «По свободному остатку», a variable schedule «По графику» — never a fake 0', () => {
-    expect(el().querySelector('[data-row][data-source="f-free"] [data-template-cell]')?.textContent).toContain('По свободному остатку');
-    expect(cell('f-free', '2027-06').textContent).toContain('По своб. остатку');
+  it('#139: a legacy fund link is «Без суммы», a variable schedule «По графику» — never a fake 0', () => {
+    expect(el().querySelector('[data-row][data-source="f-free"] [data-template-cell]')?.textContent).toContain('Без суммы');
+    expect(cell('f-free', '2027-06').textContent).toContain('Без суммы');
     expect(cell('f-free', '2027-06').textContent).not.toContain('0.00');
     expect(el().querySelector('[data-row][data-source="l-1"] [data-template-cell]')?.textContent).toContain('По графику');
     expect(el().querySelector('[data-row][data-source="l-1"]')?.textContent).toContain('обязательный');

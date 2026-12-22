@@ -2,6 +2,8 @@
 
 ## Статус
 
+> **#139 (2026-12-20):** §4 — ручное снятие (`Release:Manual`) уменьшает факт месяца, факт сальдируется по фонду и месяцу и не бывает ниже 0 (перенос между счетами — не новое пополнение); §6 — графиков фондов нет: подавление графика статьёй (M7/N9) и `planBudgetMonths`/`GET /reporting/fund-contributions` удалены — [ADR-0028](./0028-fund-contribution-schedules-removed.md).
+
 **Принято и реализовано — 2026-12-16, до релиза** (issues [#125](https://github.com/messire/lupx-wallet/issues/125), [#126](https://github.com/messire/lupx-wallet/issues/126), [#127](https://github.com/messire/lupx-wallet/issues/127); решение владельца от 16.12.2026). Выпускается одной веткой (`claude/project-thread-t72kzs`, единый PR с #128 и #130), без частичного релиза. Итог, допущения и ограничения — [PROGRESS.md](../../PROGRESS.md), «Issues #125–#127».
 
 Заменяет точечно (заменённые места помечены в самих ADR):

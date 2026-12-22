@@ -138,7 +138,7 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
     expect(el().querySelector('[data-main-page]')?.textContent).toContain('Совпадает');
   });
 
-  it('shows the fact and forecast of the rows without a plan of a sum (a Surplus fund) and the deviation over the rows with a plan', () => {
+  it('shows the fact and forecast of the rows without a plan of a sum (a legacy fund link, #139) and the deviation over the rows with a plan', () => {
     const goals = { group: 'Goals' as const, amounts: amounts({ planned: '1000', actual: '1500', deviation: '100', forecast: '1500', forecastDeviation: '100', withoutPlan: { actual: '400', forecast: '400', unavailable: { actual: null, forecast: null } } }), effectiveAssigned: '1000' };
     const base = planFact();
     const months = base.months.map((m) => (m.month === '2026-12' ? { ...m, groups: [goals], reserve: goals.amounts } : m));

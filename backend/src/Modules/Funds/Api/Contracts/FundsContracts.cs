@@ -47,14 +47,10 @@ public sealed record FundResponse(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? ClosedAt)
 {
-    // ---- R3 (ADR-0020 §4) ----
+    // ---- ADR-0020 §4 ----
     public MoneyResponse Covered { get; init; } = null!;
     public DateOnly? TargetDate { get; init; }
     public int Priority { get; init; }
-    public string Strategy { get; init; } = "Manual";
-    public FundContributionSettingsResponse? Contribution { get; init; }
-    public FundNextContributionResponse? NextContribution { get; init; }
-    public MoneyResponse? ScheduleDeficit { get; init; }
 
     // ---- #125 ----
     public string Kind { get; init; } = "Unclassified";
@@ -62,58 +58,13 @@ public sealed record FundResponse(
     public bool InDebtQueue { get; init; }
 }
 
-/// <summary>Schema FundContributionSettings: Amount — Fixed only, in the account currency.</summary>
-public sealed record FundContributionSettingsResponse(
-    Guid WalletId,
-    Guid CurrencyId,
-    Guid? AccountId,
-    int Day,
-    MoneyResponse? Amount,
-    DateOnly? StartDate,
-    int Revision,
-    DateOnly EffectiveFrom);
-
-/// <summary>Schema FundNextContribution: Amount — in the account currency, null for Surplus or without a rate.</summary>
-public sealed record FundNextContributionResponse(
-    Guid ScheduleId,
-    string ScheduleKind,
-    int Revision,
-    DateOnly OriginalDate,
-    DateOnly Date,
-    MoneyResponse? Amount,
-    string Status);
-
-/// <summary>Schema FundContributionSettingsRequest (part of FundCreateRequest/FundUpdateRequest).</summary>
-public sealed record FundContributionSettingsRequest(Guid? WalletId, Guid? CurrencyId, int? Day, decimal? Amount, DateOnly? StartDate);
-
-/// <summary>Schema FundContributionKeyRequest (+ executedAmount for execute/reconcile).</summary>
-public sealed record FundContributionRequest(Guid? ScheduleId, int? Revision, DateOnly? OriginalDate, decimal? ExecutedAmount);
-
-/// <summary>Schema FundContributionExecution: amounts in the account currency.</summary>
-public sealed record FundContributionExecutionResponse(
-    Guid Id,
-    Guid FundId,
-    Guid ScheduleId,
-    string ScheduleKind,
-    int Revision,
-    DateOnly OriginalDate,
-    Guid AccountId,
-    MoneyResponse? PlannedAmount,
-    MoneyResponse ExecutedAmount,
-    MoneyResponse OutstandingAmount,
-    string Status,
-    bool IsReconciliation,
-    MoneyResponse ReconciledAmount,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
-
 public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 
 public sealed record FundPageResponse(IReadOnlyList<FundResponse> Data, CursorPageMeta Pagination);
 
 /// <summary>
-/// Amounts are nullable so a missing field is answered with 400, not read as zero. R3: TargetDate, Priority (default 0),
-/// Strategy (default Manual), Contribution (automatic strategies).
+/// Amounts are nullable so a missing field is answered with 400, not read as zero. TargetDate, Priority (default 0). #139: the removed
+/// strategy fields (strategy, contribution) of an old client are ignored.
 /// </summary>
 public sealed record FundCreateRequest(
     string? Name,
@@ -124,11 +75,9 @@ public sealed record FundCreateRequest(
     Guid? LinkedLoanId,
     DateOnly? TargetDate = null,
     int? Priority = null,
-    string? Strategy = null,
-    FundContributionSettingsRequest? Contribution = null,
     string? Kind = null);
 
-/// <summary>PATCH /funds/{id}: all fields are passed in full (like WalletUpdateRequest); R3 fields too.</summary>
+/// <summary>PATCH /funds/{id}: an absent targetDate, priority or creditorName keeps the stored value (critic M8).</summary>
 public sealed record FundUpdateRequest(
     string? Name,
     decimal? TargetAmount,
@@ -138,8 +87,6 @@ public sealed record FundUpdateRequest(
     Guid? LinkedLoanId,
     DateOnly? TargetDate = null,
     int? Priority = null,
-    string? Strategy = null,
-    FundContributionSettingsRequest? Contribution = null,
     string? Kind = null);
 
 /// <summary>
@@ -187,27 +134,3 @@ public sealed record WalletReservationResponse(
     IReadOnlyList<AccountReservationResponse> Accounts,
     DateOnly? RatesAsOfDate,
     IReadOnlyList<Guid> ExcludedAccountIds);
-
-/// <summary>Schema FundReservePlan (ADR-0017 §14): Amount — in the account currency; WalletId — null if the account was deleted.</summary>
-public sealed record FundReservePlanResponse(
-    Guid Id,
-    Guid FundId,
-    Guid AccountId,
-    Guid? WalletId,
-    MoneyResponse Amount,
-    string Frequency,
-    DateOnly StartDate,
-    DateOnly? EndDate,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
-{
-    /// <summary>R3: revision, its first date and the tracking cutoff.</summary>
-    public int Revision { get; init; } = 1;
-
-    public DateOnly EffectiveFrom { get; init; }
-
-    public DateOnly TrackingStart { get; init; }
-}
-
-/// <summary>Schema FundReservePlanRequest (POST and PATCH, in full); nullable so a missing field is answered with 400.</summary>
-public sealed record FundReservePlanRequest(Guid? AccountId, decimal? Amount, string? Frequency, DateOnly? StartDate, DateOnly? EndDate);

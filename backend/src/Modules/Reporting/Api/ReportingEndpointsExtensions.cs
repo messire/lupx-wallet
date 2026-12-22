@@ -187,23 +187,6 @@ public static class ReportingEndpointsExtensions
             })
             .WithName("getFinancialPlanMatrix");
 
-        // ADR-0020 §4 (R3): the open fund contributions with the needed and the really covered amount (one calculator).
-        group.MapGet("/fund-contributions", async (
-                ISender sender,
-                CancellationToken cancellationToken,
-                [FromQuery] Guid? fundId = null,
-                [FromQuery] DateOnly? to = null) =>
-            {
-                var result = await sender.Send(new GetFundContributionsQuery(fundId, to), cancellationToken);
-                if (result.PrimaryWalletMissing)
-                {
-                    return NoPrimaryWallet();
-                }
-
-                return result.Result is { } model ? Results.Ok(ToResponse(model)) : Validation(result.ValidationError!);
-            })
-            .WithName("getFundContributions");
-
         // ADR-0019 §6–§7, §10: read model of the spending plans (the plans themselves — Planning, /spending-plans).
         group.MapGet("/spending-plans", async (ISender sender, CancellationToken cancellationToken) =>
                 Results.Ok(SpendingPlanResponseMapper.ToResponse(await sender.Send(new GetSpendingPlansSummaryQuery(), cancellationToken))))
@@ -269,39 +252,6 @@ public static class ReportingEndpointsExtensions
 
     // 404 «нет основного кошелька» — с телом application/problem+json, как объявлено в openapi (ответ NotFound),
     // а не пустым ответом (ревью #58, N1).
-    private static FundContributionsResponse ToResponse(FundContributionsResult model)
-    {
-        static MoneyResponse M(decimal amount, Guid currencyId) => new(amount.ToString(System.Globalization.CultureInfo.InvariantCulture), currencyId);
-        static MoneyResponse? N(decimal? amount, Guid currencyId) => amount is { } a ? M(a, currencyId) : null;
-        return new FundContributionsResponse(
-            model.AsOf,
-            model.To,
-            model.Items.Select(i => new FundContributionResponse(
-                i.FundId.Value,
-                i.FundName,
-                i.ScheduleId,
-                i.IsStrategy ? "Strategy" : "ReservePlan",
-                i.Revision,
-                i.OriginalDate,
-                i.Date,
-                i.Strategy,
-                i.Priority,
-                i.AccountId?.Value,
-                i.WalletId?.Value,
-                N(i.Required, i.CurrencyId.Value),
-                M(i.Executed, i.CurrencyId.Value),
-                N(i.Covered, i.CurrencyId.Value),
-                N(i.Shortfall, i.CurrencyId.Value),
-                i.Coverage.ToString(),
-                i.OccurrenceStatus,
-                i.NeedsReconciliation)).ToList(),
-            new FinancialPlanMetricCoverageResponse(
-                model.Coverage.Metric.ToString(), model.Coverage.Status.ToString(), model.Coverage.Reasons),
-            model.PlanBudgetMonths.Select(m => new FundPlanBudgetMonthResponse(
-                m.FundId.Value, m.Month.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), m.PlanId, m.PlanName,
-                m.Kind.ToString())).ToList());
-    }
-
     private static IResult NoPrimaryWallet() => Results.Problem(
         statusCode: StatusCodes.Status404NotFound, title: "Primary wallet not found", detail: "Основной кошелёк не найден.");
 

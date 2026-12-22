@@ -58,10 +58,9 @@ public sealed class FinancialPlanMatrixOracleTests
         public List<Pt> Pts { get; } = [];
         public List<Limit> Limits { get; } = [];
         public List<PlanLedgerOperationInput> Extra { get; } = [];
-        public List<PlanReserveOccurrenceInput> Reserves { get; } = [];
         public List<MatrixFundRecord> Records { get; } = [];
         public List<MatrixIntent> Intents { get; } = [];
-        public List<FundScheduleView> Schedules { get; } = [];
+        public List<MatrixFundMonthFact> Facts { get; } = [];
         public DateOnly AsOf { get; init; } = FinancialPlanMatrixOracleTests.AsOf;
 
         /// <summary>Planned transactions of the projection that are not in the plan.</summary>
@@ -97,13 +96,9 @@ public sealed class FinancialPlanMatrixOracleTests
     private static PlanLedgerOperationInput Spent(DateOnly date, decimal amount, OperationTypeId type) =>
         Operation(date, amount, PlanLedgerKind.Expense, type);
 
-    private static PlanReserveOccurrenceInput Contribution(DateOnly date, decimal amount, DateOnly? original = null) =>
-        new(Schedule, Goal, Cash, Main, Usd, date, amount, DateTimeOffset.UnixEpoch)
-        {
-            IsStrategy = true,
-            Strategy = "Fixed",
-            OriginalDate = original ?? date,
-        };
+    /// <summary>#139: a reserve movement of a fund (plan currency) — the actual of its legacy «Fund» link.</summary>
+    private static MatrixFundMonthFact Fact(DateOnly date, decimal amount, Guid? fund = null) =>
+        new(fund ?? Goal.Value, new DateOnly(date.Year, date.Month, 1), false, amount, [new MatrixFundFact(fund ?? Goal.Value, date, amount)]);
 
     private static MatrixFundRecord Record(DateOnly original, decimal planned, decimal executed) => new(
         Goal.Value, Schedule, FundKey(original), original, Usd, planned, executed, planned, executed, false);
@@ -230,7 +225,7 @@ public sealed class FinancialPlanMatrixOracleTests
         var input = new FinancialPlanInput(
             s.AsOf, s.From, s.To, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets(s.EurAccount)),
             accounts, closings,
-            occurrences, [], ledger, [], Budgets: s.Budgets, Funds: funds, ReserveOccurrences: s.Reserves, BudgetSelections: s.Selections)
+            occurrences, [], ledger, [], Budgets: s.Budgets, Funds: funds, BudgetSelections: s.Selections)
         {
             AssignmentPlans = [GetFinancialPlanQueryHandler.ToAssignmentPlan(plan)],
         };
@@ -240,7 +235,7 @@ public sealed class FinancialPlanMatrixOracleTests
     private static FinancialPlanMatrix Matrix(Setup s)
     {
         var plan = Definition(s);
-        return FinancialPlanMatrixBuilder.Build(plan, Project(s, plan), new MatrixInputs(s.Intents, s.Records, s.Schedules, [], null));
+        return FinancialPlanMatrixBuilder.Build(plan, Project(s, plan), new MatrixInputs(s.Intents, s.Records, s.Facts, [], null));
     }
 
     private static MatrixMonth Month(FinancialPlanMatrix matrix, DateOnly month) => matrix.Months.Single(m => m.Month == month);
@@ -421,29 +416,37 @@ public sealed class FinancialPlanMatrixOracleTests
         month.Reconciliation.Status.Should().Be(PlanCoverageStatus.Complete);
     }
 
-    // ---- Фиксированный взнос $100 ----
+    // ---- #139: устаревшая ссылка «Фонд» — без собственного графика ----
 
     [Fact]
-    public void Fixed_contribution_100_is_planned_before_the_execution_and_a_partial_40_deviates_by_minus_60()
+    public void Legacy_fund_link_has_no_planned_amount_of_its_own_and_its_actual_is_the_reserve_movements()
     {
-        var before = new Setup { Fund = true, Reserves = { Contribution(new DateOnly(2026, 12, 20), 100m) } };
-        var planned = Item(Month(Matrix(before), Dec), Goal.Value);
-        planned.Group.Should().Be(MatrixGroup.Goals);
-        planned.Amounts.Planned.Should().Be(100m);
-        planned.Amounts.Actual.Should().Be(0m);
-        planned.Amounts.Forecast.Should().Be(100m);
+        var empty = Item(Month(Matrix(new Setup { Fund = true }), Dec), Goal.Value);
+        empty.Group.Should().Be(MatrixGroup.Goals);
+        empty.Amounts.Planned.Should().BeNull("a fund has no contribution schedule any more");
+        empty.Amounts.Unavailable.Planned.Should().Be(MatrixReason.NoPlannedAmount);
+        empty.Amounts.Actual.Should().Be(0m);
+        empty.Amounts.Forecast.Should().Be(0m, "nothing is forecast from an old schedule");
 
+        var reserved = Item(Month(Matrix(new Setup { Fund = true, Facts = { Fact(new DateOnly(2026, 12, 10), 40m) } }), Dec), Goal.Value);
+        reserved.Amounts.Actual.Should().Be(40m);
+        reserved.Amounts.Forecast.Should().Be(40m);
+    }
+
+    [Fact]
+    public void Partial_legacy_contribution_keeps_its_planned_100_and_fact_40_and_its_remainder_60_is_not_forecast()
+    {
         var partial = new Setup
         {
             Fund = true,
-            Reserves = { Contribution(AsOf, 60m, new DateOnly(2026, 12, 15)) },
             Records = { Record(new DateOnly(2026, 12, 15), 100m, 40m) },
+            Facts = { Fact(new DateOnly(2026, 12, 15), 40m) },
         };
         var amounts = Item(Month(Matrix(partial), Dec), Goal.Value).Amounts;
-        amounts.Planned.Should().Be(100m);
-        amounts.Actual.Should().Be(40m);
+        amounts.Planned.Should().Be(100m, "the planned amount of the executed record is history");
+        amounts.Actual.Should().Be(40m, "the fact is counted once");
         amounts.Deviation.Should().Be(-60m);
-        amounts.Forecast.Should().Be(100m);
+        amounts.Forecast.Should().Be(40m, "the unexecuted remainder of a partial contribution is not planned any more");
     }
 
     [Fact]
@@ -474,8 +477,8 @@ public sealed class FinancialPlanMatrixOracleTests
         var surplus = new Setup
         {
             Fund = true,
-            Schedules = { new FundScheduleView(Goal, "Surplus", false, []) },
             Records = { new MatrixFundRecord(Goal.Value, Schedule, FundKey(new DateOnly(2026, 12, 10)), new DateOnly(2026, 12, 10), Usd, null, 30m, null, 30m, false) },
+            Facts = { Fact(new DateOnly(2026, 12, 10), 30m) },
         };
         var amounts = Item(Month(Matrix(surplus), Dec), Goal.Value).Amounts;
         amounts.Planned.Should().BeNull();
@@ -558,11 +561,10 @@ public sealed class FinancialPlanMatrixOracleTests
             To = new DateOnly(2027, 1, 31),
             Pts = { salary },
             Fund = true,
-            Reserves = { Contribution(new DateOnly(2026, 12, 20), 100m), Contribution(new DateOnly(2027, 1, 20), 100m) },
         };
         var plan = Definition(setup);
 
-        var capture = FinancialPlanExpansionService.Capture(plan, Project(setup, plan), [], []);
+        var capture = FinancialPlanExpansionService.Capture(plan, Project(setup, plan));
 
         capture.AsOf.Should().Be(AsOf);
         capture.Sources.Should().NotContain(c => c.Month == Nov, "a closed month is never captured again");
@@ -570,31 +572,10 @@ public sealed class FinancialPlanMatrixOracleTests
         december.Occurrences.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new FinancialPlanCapturedOccurrence("2026-12-05", new DateOnly(2026, 12, 5), 1000m, Usd), "the nominal, not the fact 1 100");
         var fund = capture.Sources.Single(c => c.Month == Jan && c.Kind == FinancialPlanEntryKind.Fund);
-        fund.NotApplicable.Should().BeFalse();
-        fund.Occurrences.Should().ContainSingle(o => o.Key == $"{Schedule}:0:2027-01-20" || o.Key.EndsWith(":2027-01-20"))
-            .Which.Amount.Should().Be(100m);
+        fund.NotApplicable.Should().BeTrue("#139: a legacy «Fund» link has no planned amount of its own");
+        fund.Occurrences.Should().BeEmpty();
     }
 
-    [Fact]
-    public void Capture_marks_a_surplus_fund_not_applicable_and_a_passed_date_without_a_record_unknown()
-    {
-        var setup = new Setup { Fund = true };
-        var plan = Definition(setup);
-        var surplus = FinancialPlanExpansionService.Capture(plan, Project(setup, plan), [], [new FundScheduleView(Goal, "Surplus", false, [])]);
-        surplus.Sources.Single(c => c.Kind == FinancialPlanEntryKind.Fund).NotApplicable.Should().BeTrue();
-
-        var passed = FinancialPlanExpansionService.Capture(
-            plan, Project(setup, plan), [], [new FundScheduleView(Goal, "Fixed", true, [new FundScheduleDate(Schedule, 1, new DateOnly(2026, 12, 10))])]);
-        passed.Sources.Single(c => c.Kind == FinancialPlanEntryKind.Fund).Occurrences
-            .Should().ContainSingle(o => o.Key == FundKey(new DateOnly(2026, 12, 10)) && o.Amount == null);
-
-        var executed = FinancialPlanExpansionService.Capture(
-            plan, Project(setup, plan),
-            [Record(new DateOnly(2026, 12, 10), 100m, 40m) with { RemainderCancelled = true }],
-            [new FundScheduleView(Goal, "Fixed", true, [new FundScheduleDate(Schedule, 1, new DateOnly(2026, 12, 10))])]);
-        executed.Sources.Single(c => c.Kind == FinancialPlanEntryKind.Fund).Occurrences
-            .Should().ContainSingle().Which.Should().Match<FinancialPlanCapturedOccurrence>(o => o.Amount == 40m && o.Executed);
-    }
     // ==== Ревью S3/S4 (#115): регрессии C1–C3, R1–R4, R6 и оракулы AC (a)–(g) ====
 
     private static FinancialPlanEntryView FundEntry(Guid id, string name, string? unavailable = null) =>
@@ -610,8 +591,8 @@ public sealed class FinancialPlanMatrixOracleTests
         {
             From = Nov,
             Fund = true,
-            Schedules = { new FundScheduleView(Goal, "Surplus", false, []) },
             Records = { SurplusRecord(Goal.Value, new DateOnly(2026, 11, 10), 30m) },
+            Facts = { Fact(new DateOnly(2026, 11, 10), 30m) },
             Intents = { new MatrixIntent(Nov, FinancialPlanEntryKind.Fund, Goal.Value, "*", null, null, "NotApplicable", Nov) },
         };
         var matrix = Matrix(setup);
@@ -631,14 +612,13 @@ public sealed class FinancialPlanMatrixOracleTests
     [Fact]
     public void C1_mixed_goals_deviate_over_the_comparable_rows_and_show_the_fact_without_a_plan_apart()
     {
-        // Fixed 100 executed 40 (the rest 60 still expected) + a Surplus fund executed 30.
+        // Legacy Fixed 100 executed 40 (#139: the rest 60 is not planned any more) + a Surplus fund executed 30.
         var surplus = Guid.NewGuid();
         var setup = new Setup
         {
             Fund = true,
-            Reserves = { Contribution(AsOf, 60m, new DateOnly(2026, 12, 15)) },
             Records = { Record(new DateOnly(2026, 12, 15), 100m, 40m), SurplusRecord(surplus, new DateOnly(2026, 12, 10), 30m) },
-            Schedules = { new FundScheduleView(new FundId(surplus), "Surplus", false, []) },
+            Facts = { Fact(new DateOnly(2026, 12, 15), 40m), Fact(new DateOnly(2026, 12, 10), 30m, surplus) },
             Entries = { (null, FundEntry(surplus, "Подушка")) },
         };
         var december = Month(Matrix(setup), Dec);
@@ -648,9 +628,9 @@ public sealed class FinancialPlanMatrixOracleTests
         goals.Actual.Should().Be(70m);
         goals.WithoutPlan!.Actual.Amount.Should().Be(30m);
         goals.Deviation.Should().Be(-60m, "(70 − 30) − 100");
-        goals.Forecast.Should().Be(130m);
+        goals.Forecast.Should().Be(70m, "#139: no remainder of the partial contribution is forecast");
         goals.WithoutPlan.Forecast.Amount.Should().Be(30m);
-        goals.ForecastDeviation.Should().Be(0m, "(130 − 30) − 100");
+        goals.ForecastDeviation.Should().Be(-60m, "(70 − 30) − 100");
         december.Reserve.Deviation.Should().Be(-60m);
     }
 

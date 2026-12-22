@@ -206,9 +206,9 @@ export const PLANNING_TERMS = {
   freeEnd: 'Свободно на конец',
   minCash: 'Минимум денег',
   minFree: 'Минимум свободных',
-  /** Fund reserve plans (ADR-0017 §14) — one name everywhere. */
+  /** Contributions of plan items to funds (#139: the only planned fund top-ups) — one name everywhere. */
   fundTopUps: 'Пополнения фондов',
-  fundTopUp: 'План пополнения',
+  fundTopUp: 'Взнос статьи плана',
   toReserve: 'Будет отложено',
   shortfall: 'Дефицит',
   /** Coverage `Partial`. */
@@ -261,12 +261,7 @@ export const PLANNING_EXCLUSION_LABELS: Readonly<Record<FinancialPlanExclusionSo
 };
 
 export const PLANNED_RESERVE_STATUS_LABELS: Readonly<Record<FinancialPlanPlannedReserveStatus, string>> = {
-  Covered: 'покрыто',
-  PartiallyCovered: 'покрыто частично',
-  NotCovered: 'не покрыто',
-  TargetReached: 'цель достигнута',
-  AccountUnavailable: 'счёт недоступен',
-  NoSurplus: 'нет свободного остатка',
+  Estimated: 'оценка',
 };
 
 const UNAVAILABLE = PLANNING_TERMS.unavailable;
@@ -566,12 +561,12 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
       ],
       plan.reserves.plannedReserves.map((reserve) =>
         line(
-          `reserve-${reserve.reservePlanId}-${reserve.revision}-${reserve.originalDate}`,
+          `reserve-${reserve.reservePlanId}-${reserve.originalDate}`,
           `${reserve.fundName} · ${formatDateText(reserve.date)}`,
           `${money(reserve.amount.amount)} · ${PLANNED_RESERVE_STATUS_LABELS[reserve.status]}${
             reserve.shortfall && !isZeroAmount(reserve.shortfall.amount) ? ` · ${PLANNING_TERMS.shortfall.toLowerCase()} ${money(reserve.shortfall)}` : ''
           }`,
-          reserve.status === 'NotCovered' || reserve.status === 'PartiallyCovered' || reserve.status === 'AccountUnavailable',
+          false,
           { path: '/funds', query: { fundId: reserve.fundId } },
         ),
       ),

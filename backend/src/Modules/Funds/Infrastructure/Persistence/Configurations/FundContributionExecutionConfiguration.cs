@@ -67,10 +67,6 @@ public sealed class FundContributionExecutionConfiguration : IEntityTypeConfigur
         builder.Property(e => e.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(e => e.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
-        builder.Ignore(e => e.Key);
-        builder.Ignore(e => e.Outstanding);
-        builder.Ignore(e => e.Status);
-
         builder.HasIndex(e => new { e.FundId, e.ScheduleId, e.Revision, e.OriginalDate })
             .IsUnique()
             .HasDatabaseName("ux_fund_contribution_executions_key");

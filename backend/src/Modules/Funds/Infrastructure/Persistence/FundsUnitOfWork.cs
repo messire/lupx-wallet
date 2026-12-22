@@ -25,7 +25,7 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
             throw new FundModifiedConcurrentlyException(ex);
         }
         catch (DbUpdateException ex) when (
-            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AllocationIndex or ContributionKeyIndex })
+            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AllocationIndex })
         {
             throw new FundModifiedConcurrentlyException(ex);
         }
@@ -73,5 +73,4 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
     private const string AllocationIndex = FundAllocationConfiguration.PrimaryKeyName;
 
     // R3: two first executions of the same occurrence at once — one wins, the other is a conflict, not a second record.
-    private const string ContributionKeyIndex = "ux_fund_contribution_executions_key";
 }

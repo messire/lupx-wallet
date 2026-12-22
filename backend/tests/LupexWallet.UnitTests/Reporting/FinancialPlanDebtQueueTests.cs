@@ -50,7 +50,6 @@ public sealed class FinancialPlanDebtQueueTests
         IEnumerable<PlanFundBudgetInput> budgets,
         decimal balance = 10_000m,
         IEnumerable<PlanFundAllocationInput>? allocations = null,
-        IEnumerable<PlanReserveOccurrenceInput>? reserves = null,
         IEnumerable<PlanFundContributionInput>? contributions = null,
         DateOnly? to = null,
         IEnumerable<PlanAccountInput>? extraAccounts = null,
@@ -69,8 +68,7 @@ public sealed class FinancialPlanDebtQueueTests
             new PlanScopeInput(PlanScopeKind.IncludedInTotal, new HashSet<WalletId> { Main }, new HashSet<WalletId>()),
             accounts, closings, [], [], [],
             (allocations ?? []).ToList(),
-            Funds: funds.ToList(),
-            ReserveOccurrences: (reserves ?? []).ToList())
+            Funds: funds.ToList())
         {
             FundBudgets = budgets.ToList(),
             FundContributions = (contributions ?? []).ToList(),
@@ -154,18 +152,15 @@ public sealed class FinancialPlanDebtQueueTests
     }
 
     [Fact]
-    public void Zero_amount_skips_the_month_and_still_suppresses_the_own_schedule_of_the_debt()
+    public void Zero_amount_skips_the_month_and_no_planned_reserve_appears_for_the_debt()
     {
         var debt = Debt("Иван", 500m);
-        var fixedDec = new PlanReserveOccurrenceInput(debt.FundId.Value, debt.FundId, Cash, Main, Usd, new DateOnly(2026, 12, 20), 50m,
-            new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero)) { IsStrategy = true, Strategy = "Fixed" };
-        var fixedJan = fixedDec with { Date = new DateOnly(2027, 1, 20) };
 
-        var result = Calculate([debt], [DebtBudget(M(2026, 12), 0m)], reserves: [fixedDec, fixedJan]);
+        var result = Calculate([debt], [DebtBudget(M(2026, 12), 0m)]);
 
         Budget(result, M(2026, 12)).Status.Should().Be("Skipped");
-        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Select(p => p.Date)
-            .Should().Equal([new DateOnly(2027, 1, 20)], "December is decided by the plan item (0 — skip); January keeps the fund's own schedule");
+        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Should().BeEmpty(
+            "issue #139: a fund has no own schedule any more — only plan items create planned reserves");
     }
 
     [Fact]
@@ -254,8 +249,8 @@ public sealed class FinancialPlanDebtQueueTests
 
         var result = Calculate([goal, debt], [goalBudget, DebtBudget(M(2026, 12), 100m)], to: new DateOnly(2026, 12, 31));
 
-        result.Reserves.PlannedReserves.Where(p => p.FundId == goal.FundId).Sum(p => p.Required).Should().Be(200m);
-        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Sum(p => p.Required).Should().Be(100m);
+        result.Reserves.PlannedReserves.Where(p => p.FundId == goal.FundId).Sum(p => p.Amount.Amount).Should().Be(200m);
+        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Sum(p => p.Amount.Amount).Should().Be(100m);
         Budget(result, M(2026, 12)).Allocations.Should().ContainSingle(a => a.FundId == debt.FundId, "a goal is never in the debt queue");
     }
 
@@ -346,7 +341,7 @@ public sealed class FinancialPlanDebtQueueTests
         var december = Budget(result, M(2026, 12));
         december.Distributed.Should().Be(100m);
         Part(december, debt).Amount.Should().Be(100m);
-        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Sum(p => p.Required).Should().Be(100m);
+        result.Reserves.PlannedReserves.Where(p => p.FundId == debt.FundId).Sum(p => p.Amount.Amount).Should().Be(100m);
     }
 
     /// <summary>
@@ -471,5 +466,60 @@ public sealed class FinancialPlanDebtQueueTests
         result.DebtQueue.Should().BeEmpty();
         result.FundBudgets.Should().BeEmpty();
         result.Reserves.PlannedReserves.Should().BeEmpty();
+    }
+
+    // ---- #139: the actual of a fund item is its reserve movements of the month, netted, never below 0 ----
+
+    private static PlanFundContributionInput Line(PlanFundInput fund, int day, decimal amount, bool debt = false) =>
+        new(fund.FundId, Usd, new DateOnly(2026, 12, day), amount, debt);
+
+    private static PlanFundBudgetResult GoalBudget(FinancialPlanResult result) =>
+        result.FundBudgets.Single(b => b.Kind == PlanFundBudgetKind.GoalSaving && b.Month == M(2026, 12));
+
+    private static FinancialPlanResult GoalPlan(PlanFundInput goal, params PlanFundContributionInput[] lines) =>
+        Calculate(
+            [goal], [new PlanFundBudgetInput(PlanId, M(2026, 12), PlanFundBudgetKind.GoalSaving, goal.FundId.Value, goal.FundId, 100m, Usd)],
+            contributions: lines, to: new DateOnly(2026, 12, 31));
+
+    [Fact]
+    public void Goal_saving_100_with_a_manual_reserve_of_40_has_the_actual_40_and_distributes_the_remaining_60()
+    {
+        var goal = Goal("Велосипед", 1000m);
+
+        var budget = GoalBudget(GoalPlan(goal, Line(goal, 3, 40m)));
+
+        (budget.Actual, budget.ActualConverted, budget.Distributed).Should().Be(((decimal?)40m, (decimal?)40m, (decimal?)60m));
+    }
+
+    [Fact]
+    public void A_reserve_moved_between_accounts_in_the_month_is_not_a_new_contribution()
+    {
+        // 40 reserved on the 3rd; on the 5th released from Cash by the user and reserved on another account: still 40, never 80.
+        var goal = Goal("Велосипед", 1000m);
+
+        var moved = GoalBudget(GoalPlan(goal, Line(goal, 3, 40m), Line(goal, 5, -40m), Line(goal, 5, 40m)));
+        var reloaded = GoalBudget(GoalPlan(goal, Line(goal, 3, 40m), Line(goal, 5, -40m), Line(goal, 5, 40m)));
+
+        (moved.Actual, moved.Distributed).Should().Be(((decimal?)40m, (decimal?)60m));
+        reloaded.Should().BeEquivalentTo(moved, "a repeated reading counts nothing twice");
+    }
+
+    [Fact]
+    public void A_correction_lowers_the_actual_and_a_withdrawal_never_makes_it_negative()
+    {
+        var goal = Goal("Велосипед", 1000m);
+
+        GoalBudget(GoalPlan(goal, Line(goal, 3, 40m), Line(goal, 4, -10m))).Actual.Should().Be(30m);
+        var withdrawn = GoalBudget(GoalPlan(goal, Line(goal, 5, -50m)));
+        (withdrawn.Actual, withdrawn.ActualConverted).Should().Be(((decimal?)0m, (decimal?)0m), "a release of an older reserve is not a negative contribution");
+    }
+
+    [Fact]
+    public void Netting_is_per_fund_a_release_of_one_fund_never_lowers_the_actual_of_another()
+    {
+        var goal = Goal("Велосипед", 1000m);
+        var other = Goal("Отпуск", 1000m);
+
+        GoalBudget(GoalPlan(goal, Line(goal, 3, 40m), Line(other, 4, -40m))).Actual.Should().Be(40m);
     }
 }

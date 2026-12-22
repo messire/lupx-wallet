@@ -55,8 +55,6 @@ public sealed class FundReservePlanConfiguration : IEntityTypeConfiguration<Fund
         builder.Property(p => p.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsRequired();
 
-        builder.Ignore(p => p.Values);
-
         builder.HasIndex(p => p.FundId).HasDatabaseName("ix_fund_reserve_plans_fund");
     }
 }

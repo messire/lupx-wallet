@@ -43,7 +43,7 @@ const ROUTES: readonly { path: string; heading: string }[] = [
   { path: '/planning/spending', heading: 'Планы расходов' },
   { path: '/obligations/loans', heading: 'Кредиты' },
   { path: '/funds', heading: 'Фонды' },
-  { path: '/funds?tab=contributions', heading: 'Фонды' },
+  { path: '/funds?tab=contributions', heading: 'Фонды' }, // #139: an old link of the removed «Взносы» tab opens «Фонды»
   { path: '/analytics/balance', heading: 'История баланса' },
   { path: '/analytics/total', heading: 'Сумма на дату' },
   { path: '/settings/appearance', heading: 'Оформление' },

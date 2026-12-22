@@ -40,12 +40,11 @@ describe('FundFormComponent', () => {
       creditorName: null,
       targetDate: null,
       priority: 0,
-      strategy: 'Manual',
-      contribution: null,
     });
     const text = fixture.nativeElement.textContent as string;
     expect(text).not.toContain('Дата начала');
     expect(text).not.toContain('На погашение кредита');
+    expect(text).not.toContain('Стратегия взносов');
   });
 
   it('shows the creditor and the debt labels only for a debt', () => {
@@ -103,68 +102,17 @@ describe('FundFormComponent', () => {
     expect(emitted).not.toHaveProperty('linkedLoanId');
   });
 
-  it('sends the deadline strategy with its account, day and start; no amount outside Fixed', () => {
+  it('#139: sends the deadline and the priority only — no contribution strategy or schedule fields', () => {
     create();
-    fixture.componentRef.setInput('accountOptions', [{ walletId: 'w-1', currencyId: 'c-rub', label: 'Карта · RUB' }]);
-    component.form.patchValue({
-      kind: 'Goal',
-      name: 'Отпуск',
-      targetAmount: '1200',
-      currencyId: 'c-rub',
-      targetDate: '2027-02-28',
-      priority: '10',
-      strategy: 'Deadline',
-      account: 'w-1|c-rub',
-      day: '15',
-      amount: '999',
-      contributionStartDate: '2027-01-01',
-    });
+    component.form.patchValue({ kind: 'Goal', name: 'Отпуск', targetAmount: '1200', currencyId: 'c-rub', targetDate: '2027-02-28', priority: '10' });
     component.submit();
-    expect(emitted).toMatchObject({
-      targetDate: '2027-02-28',
-      priority: 10,
-      strategy: 'Deadline',
-      contribution: { walletId: 'w-1', currencyId: 'c-rub', day: 15, amount: null, startDate: '2027-01-01' },
-    });
-  });
-
-  it('does not submit a deadline strategy without a date, nor Fixed without an amount', () => {
-    create();
-    component.form.patchValue({ name: 'Отпуск', targetAmount: '1200', currencyId: 'c-rub', strategy: 'Deadline', account: 'w-1|c-rub', day: '15' });
-    component.submit();
-    expect(emitted).toBeUndefined();
-    expect(component.targetDateError()).toBe('Для стратегии «К сроку» укажите срок');
-
-    component.form.patchValue({ strategy: 'Fixed', day: '32' });
-    component.submit();
-    expect(emitted).toBeUndefined();
-    expect(component.amountError()).toBe('Укажите сумму взноса');
-    expect(component.dayError()).toBe('Число от 1 до 31');
-  });
-
-  it('fills the strategy of the edited fund', () => {
-    create({
-      id: 'f-1',
-      name: 'Отпуск',
-      currencyId: 'c-rub',
-      targetAmount: money('400'),
-      hasAllocationHistory: false,
-      hasSpendings: false,
-      targetDate: null,
-      priority: 5,
-      strategy: 'Fixed',
-      contribution: {
-        walletId: 'w-1',
-        currencyId: 'c-rub',
-        accountId: 'a-1',
-        day: 31,
-        amount: money('150'),
-        startDate: null,
-        revision: 2,
-        effectiveFrom: '2027-01-15',
-      },
-    });
-    expect(component.form.getRawValue()).toMatchObject({ strategy: 'Fixed', account: 'w-1|c-rub', day: '31', amount: '150', priority: '5' });
+    expect(emitted).toMatchObject({ targetDate: '2027-02-28', priority: 10 });
+    expect(emitted).not.toHaveProperty('strategy');
+    expect(emitted).not.toHaveProperty('contribution');
+    const text = fixture.nativeElement.textContent as string;
+    for (const label of ['Стратегия взносов', 'Счёт взносов', 'День месяца', 'Сумма взноса', 'Начало взносов']) {
+      expect(text).not.toContain(label);
+    }
   });
 
   it('#127: the plan editor\'s «Создать цель» preselects «Накопление» on create; the user may still change it', () => {

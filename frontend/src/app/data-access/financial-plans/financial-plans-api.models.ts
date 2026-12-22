@@ -445,7 +445,7 @@ export interface SavedPlanMatrixRow {
   necessary: boolean;
   secondaryLabel: string | null;
   unavailableReason: string | null;
-  template: { state: 'Amount' | 'BySchedule' | 'ByFreeBalance' | 'Unknown'; amount: string | null };
+  template: { state: 'Amount' | 'BySchedule' | 'NoAmount' | 'Unknown'; amount: string | null };
   editAction: { template: SavedPlanMatrixEditAction; month: SavedPlanMatrixEditAction };
 }
 

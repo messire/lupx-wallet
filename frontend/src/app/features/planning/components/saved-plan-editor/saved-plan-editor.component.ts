@@ -135,7 +135,7 @@ export class SavedPlanEditorComponent {
     return SAVED_PLAN_ENTRY_KIND_LABELS[row.kind];
   }
 
-  /** The template value: an amount, «По графику», «По свободному остатку» or unknown. */
+  /** The template value: an amount, «По графику», «Без суммы» (#139: a legacy fund link) or unknown. */
   /** The row is an entry of the template (a month-only entry has no template amount). */
   inTemplate(row: SavedPlanMatrixRow): boolean {
     const keys = this.templateKeys();
@@ -151,8 +151,8 @@ export class SavedPlanEditorComponent {
         return this.money(row.template.amount);
       case 'BySchedule':
         return 'По графику';
-      case 'ByFreeBalance':
-        return 'По свободному остатку';
+      case 'NoAmount':
+        return 'Без суммы';
       default:
         return '—';
     }
@@ -173,7 +173,7 @@ export class SavedPlanEditorComponent {
     if (item.amounts.planned !== null) {
       return this.money(item.amounts.planned);
     }
-    return item.amounts.unavailable.planned === 'NoPlannedAmount' ? 'По своб. остатку' : '—';
+    return item.amounts.unavailable.planned === 'NoPlannedAmount' ? 'Без суммы' : '—';
   }
 
   /** The effective assignment differs from the intent (a limit with more payments inside) — shown apart, not instead. */

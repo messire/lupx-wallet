@@ -101,70 +101,10 @@ public sealed class FundNothingToSpendException() : FundConflictException("Це�
 public sealed class FundModifiedConcurrentlyException(Exception innerException)
     : FundConflictException("Фонд изменен параллельно — повторите запрос.", innerException);
 
-// ---- Reserve plans (ADR-0017 §14) ----
-
-public sealed class FundReservePlanNotFoundException() : FundDomainException("План резервирования не найден.");
-
-public sealed class FundReservePlanFrequencyInvalidException()
-    : FundValidationException("Недопустимая периодичность плана резервирования: ожидается Once или Monthly.");
-
-public sealed class FundReservePlanEndDateNotAllowedException()
-    : FundValidationException("Дата окончания задаётся только для ежемесячного плана резервирования.");
-
-public sealed class FundReservePlanEndDateBeforeStartException()
-    : FundValidationException("Дата окончания плана резервирования не может быть раньше даты начала.");
-
-// ---- Strategies and contribution executions (ADR-0020 §4, R3) ----
-
-public sealed class FundStrategyInvalidException()
-    : FundValidationException("Недопустимая стратегия фонда: ожидается Manual, Fixed, Deadline или Surplus.");
+// ---- Planning (ADR-0020 §4) ----
 
 public sealed class FundPriorityOutOfRangeException(int min, int max)
     : FundValidationException($"Приоритет фонда — целое число от {min} до {max}.");
-
-public sealed class FundDeadlineRequiresTargetDateException()
-    : FundValidationException("Для стратегии «К сроку» укажите срок фонда.");
-
-public sealed class FundContributionAccountRequiredException()
-    : FundValidationException("Для автоматической стратегии укажите кошелёк и валюту счёта взносов.");
-
-public sealed class FundContributionDayInvalidException()
-    : FundValidationException("День взноса — число от 1 до 31.");
-
-public sealed class FundContributionAmountRequiredException()
-    : FundValidationException("Для фиксированной стратегии укажите сумму взноса больше нуля.");
-
-public sealed class FundContributionAccountNotFoundException()
-    : FundValidationException("В выбранном кошельке нет счёта в этой валюте.");
-
-public sealed class FundContributionNotFoundException() : FundDomainException("Взнос не найден.");
-
-public sealed class FundContributionNotExecutableException(string reason) : FundConflictException(reason);
-
-public sealed class FundContributionAmountInvalidException()
-    : FundValidationException("Исполненная сумма взноса не может быть отрицательной.");
-
-public sealed class FundContributionExceedsPlannedException(decimal planned)
-    : FundValidationException(
-        $"Исполненная сумма больше суммы взноса ({planned.ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
-
-public sealed class FundContributionExceedsReserveException(decimal available)
-    : FundConflictException(
-        $"Сверка не может привязать больше несверенного начального резерва счёта: {available.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
-
-public sealed class FundContributionBelowReconciledException(decimal reconciled)
-    : FundConflictException(
-        $"Исполнение не может снять сверенную часть взноса ({reconciled.ToString(System.Globalization.CultureInfo.InvariantCulture)}) — исправьте сверку.");
-
-public sealed class FundContributionRemainderCancelledException()
-    : FundConflictException("Остаток взноса отменён — сначала верните его.");
-
-public sealed class FundContributionNotReconcilableException()
-    : FundConflictException("Сверка возможна только для взноса на дату перехода, требующего сверки.");
-
-public sealed class FundContributionNothingToCancelException() : FundConflictException("У взноса нет остатка для отмены.");
-
-public sealed class FundContributionNothingToRestoreException() : FundConflictException("Остаток взноса не отменён.");
 
 /// <summary>#125: a fund type that is not allowed (unknown, a creditor of a goal, a loan-linked debt, back to unclassified).</summary>
 public sealed class FundKindInvalidException(string message) : FundValidationException(message);

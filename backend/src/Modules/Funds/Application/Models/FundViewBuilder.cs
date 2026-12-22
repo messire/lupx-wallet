@@ -20,11 +20,6 @@ public sealed class FundViewBuilder(
     IExchangeRateLookup exchangeRateLookup,
     IBusinessDateProvider businessDateProvider)
 {
-    private readonly FundScheduleBuilder scheduleBuilder = new(factsReader, exchangeRateLookup, businessDateProvider, walletTotalsSource);
-
-    /// <summary>How far ahead the nearest contribution of a fund is looked for (R3).</summary>
-    public const int NextContributionHorizonDays = 366;
-
     public async Task<FundDto> BuildAsync(Fund fund, CancellationToken cancellationToken) =>
         (await BuildAsync([fund], cancellationToken))[0];
 
@@ -39,27 +34,19 @@ public sealed class FundViewBuilder(
         var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
         var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
         var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
-        var schedules = await scheduleBuilder.BuildAsync(funds, today, today.AddDays(NextContributionHorizonDays), cancellationToken);
-        var strategyAccounts = new Dictionary<FundId, AccountId?>();
-        foreach (var fund in funds.Where(f => f.Strategy != FundStrategy.Manual))
-        {
-            strategyAccounts[fund.Id] = await scheduleBuilder.ResolveStrategyAccountAsync(fund, cancellationToken);
-        }
 
         var result = new List<FundDto>(funds.Count);
         foreach (var fund in funds)
         {
             var dto = await ToDtoAsync(fund, deficits, facts, converter, cancellationToken);
-            result.Add(WithPlanning(dto, fund, schedules[fund.Id], strategyAccounts.GetValueOrDefault(fund.Id), today));
+            result.Add(WithPlanning(dto, fund, today));
         }
 
         return result;
     }
 
-    private static FundDto WithPlanning(FundDto dto, Fund fund, FundScheduleResult schedule, AccountId? strategyAccount, DateOnly today)
-    {
-        var next = schedule.Contributions.FirstOrDefault();
-        return dto with
+    private static FundDto WithPlanning(FundDto dto, Fund fund, DateOnly today) =>
+        dto with
         {
             Kind = fund.Kind,
             IsOverdue = fund.Kind == FundKind.Debt && fund.IsActive && fund.TargetDate is { } due && due < today && dto.RemainingAmount > 0m,
@@ -67,26 +54,7 @@ public sealed class FundViewBuilder(
             CoveredAmount = Math.Min(dto.TargetAmount, dto.SpentAmount + dto.ReservedAmount),
             TargetDate = fund.TargetDate,
             Priority = fund.Priority,
-            Strategy = fund.Strategy,
-            Contribution = fund.Strategy == FundStrategy.Manual
-                ? null
-                : new FundContributionSettingsDto(
-                    fund.ContributionWalletId!.Value.Value,
-                    fund.ContributionCurrencyId!.Value.Value,
-                    strategyAccount?.Value,
-                    fund.ContributionDay!.Value,
-                    fund.ContributionAmount,
-                    fund.ContributionStartDate,
-                    fund.ScheduleRevision,
-                    fund.ScheduleEffectiveFrom!.Value),
-            NextContribution = next is null
-                ? null
-                : new FundNextContributionDto(
-                    next.Key.ScheduleId, next.Kind, next.Key.Revision, next.Key.OriginalDate, next.ProjectionDate,
-                    next.CurrencyId.Value, next.OutstandingAmount, next.Status),
-            ScheduleDeficit = schedule.DeadlineDeficit,
         };
-    }
 
     /// <summary>All wallets, including archived (their reserve is always 0, archiving requires releasing it).</summary>
     public async Task<IReadOnlyList<WalletReservationDto>> BuildWalletSummariesAsync(CancellationToken cancellationToken)

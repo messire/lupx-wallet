@@ -430,18 +430,12 @@ public sealed record PlanReserveFund(
 public sealed record PlanUncertainRelease(
     LoanId LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<FundId> FundIds, decimal PotentialRelease);
 
-/// <summary>Coverage of a reserve plan occurrence (FinancialPlanPlannedReserve.status, ADR-0017 §14).</summary>
+/// <summary>
+/// Status of a planned reserve (FinancialPlanPlannedReserve.status). #139: the reserve plans and contribution strategies of a fund were
+/// removed — their coverage statuses (Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable, NoSurplus) with them.
+/// </summary>
 public enum PlanPlannedReserveStatus
 {
-    Covered,
-    PartiallyCovered,
-    NotCovered,
-    TargetReached,
-    AccountUnavailable,
-
-    /// <summary>R3: a Surplus occurrence with nothing free after the obligations and the necessary budgets (amount 0).</summary>
-    NoSurplus,
-
     /// <summary>
     /// #126/#127: a contribution from a budget item of the saved plan (debt repayment, goal saving) — a monthly estimate without an
     /// account or a date of its own (dated the first day of the month, asOf in the current month): it lowers free, never cash.
@@ -450,9 +444,10 @@ public enum PlanPlannedReserveStatus
 }
 
 /// <summary>
-/// An occurrence of a reserve plan in the forecast (FinancialPlanPlannedReserve). <paramref name="Amount"/> is in the
-/// account currency; <paramref name="Reserved"/> (covered part) and <paramref name="Shortfall"/> are in the calculation
-/// currency, null without a rate (then the occurrence is in the exclusions and outside the trajectory).
+/// A planned reserve in the forecast (FinancialPlanPlannedReserve; #139 — only the distributions of the budget items of a saved plan):
+/// <paramref name="ReservePlanId"/> — the budget item (its source id); <paramref name="Amount"/> is in the item currency;
+/// <paramref name="Reserved"/> and <paramref name="Shortfall"/> are in the calculation currency, null without a rate (then it is in
+/// the exclusions and outside the trajectory).
 /// </summary>
 public sealed record PlanPlannedReserve(
     Guid ReservePlanId,
@@ -467,33 +462,16 @@ public sealed record PlanPlannedReserve(
     decimal? Shortfall,
     PlanPlannedReserveStatus Status)
 {
-    // ---- R3 (ADR-0020 §4): the occurrence key, its strategy and execution state, the amounts in the account currency ----
-
-    public int Revision { get; init; } = 1;
-
+    /// <summary>The first day of the month of the budget item.</summary>
     public DateOnly OriginalDate { get; init; }
 
-    public bool IsStrategy { get; init; }
+    /// <summary>Always <c>PlanBudget</c> (#126/#127): a distribution of a budget item of the saved plan.</summary>
+    public string Strategy { get; init; } = "PlanBudget";
 
-    public string Strategy { get; init; } = "Manual";
-
+    /// <summary>The fund's priority in the debt repayment queue.</summary>
     public int Priority { get; init; }
 
-    public string OccurrenceStatus { get; init; } = "Planned";
-
-    public bool NeedsReconciliation { get; init; }
-
-    public decimal ExecutedAmount { get; init; }
-
-    /// <summary>The needed amount (account currency); for Surplus — what the free money allows; null — unknown (no rate).</summary>
-    public decimal? Required { get; init; }
-
-    /// <summary>The part covered by the account's free money (account currency); null — unknown.</summary>
-    public decimal? CoveredInAccountCurrency { get; init; }
-
-    public decimal? ShortfallInAccountCurrency { get; init; }
-
-    /// <summary>#126/#127: the budget item of the saved plan this estimate comes from; null — a schedule occurrence of the fund.</summary>
+    /// <summary>#126/#127: the budget item of the saved plan this estimate comes from.</summary>
     public Guid? BudgetEntryId { get; init; }
 }
 

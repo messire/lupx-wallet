@@ -84,6 +84,12 @@ export class FinancialSummaryComponent {
         currency: this.currency(data.conversion.reasons.join('; ') || `Нет курса для ${code}`),
       };
     }
+    // The page's report failed to refresh (a write, a new day): the converted answer is not read again, so the card
+    // reports that failure — with its numbers kept and «Повторить» — instead of «Обновляется…» with no request running.
+    const pageFailed = report.status === 'error' && state.status !== 'error' && state.status !== 'no-primary';
+    if (pageFailed) {
+      return { ...common, status: 'error', error: report.error, stale: report.stale, amounts: data ? this.amounts(data) : null, currency: this.currency(null) };
+    }
     return {
       ...common,
       status: data === null && state.status !== 'error' && state.status !== 'no-primary' ? 'loading' : state.status,

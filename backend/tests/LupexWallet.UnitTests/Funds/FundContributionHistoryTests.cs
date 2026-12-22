@@ -45,6 +45,23 @@ public sealed class FundContributionHistoryTests
     }
 
     [Fact]
+    public void Remainder_cancelled_later_does_not_take_the_journal_lines_of_another_record()
+    {
+        // Codex, PR #150: April executed 100 before the journal; May 40 before and 60 more on 10 June (a journal line of that day);
+        // April's remainder is cancelled on 5 July — its last update moves no reserve. History is April 100, May 40.
+        var april = Record(new DateOnly(2026, 4, 10), 100m, new DateOnly(2026, 7, 5));
+        var may = Record(new DateOnly(2026, 5, 10), 100m, new DateOnly(2026, 6, 10));
+
+        var parts = FundContributionHistory.PreJournalParts(
+            [april, may],
+            new Dictionary<FundId, DateOnly?> { [Fund] = JournalFrom },
+            new Dictionary<(FundId, AccountId), decimal> { [(Fund, Cash)] = 60m },
+            new Dictionary<(FundId, AccountId), IReadOnlySet<DateOnly>> { [(Fund, Cash)] = new HashSet<DateOnly> { new(2026, 6, 10) } });
+
+        (parts[april.Id], parts[may.Id]).Should().Be((100m, 40m));
+    }
+
+    [Fact]
     public void Lines_of_newer_records_are_not_taken_from_the_older_ones()
     {
         var older = Record(new DateOnly(2026, 5, 10), 100m, new DateOnly(2026, 7, 1));

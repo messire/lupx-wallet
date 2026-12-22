@@ -20,12 +20,15 @@ public static class FundContributionHistory
     /// <summary>
     /// The pre-journal part of every record (by its id). <paramref name="journalStarts"/> — the first complete business date of the
     /// journal of each fund (null or absent — complete from the start); <paramref name="journalExecutionLines"/> — the sum of the legacy
-    /// execution lines of the journal (reserve by an execution, minus its undo) per fund and account, all dates.
+    /// execution lines of the journal (reserve by an execution, minus its undo) per fund and account, all dates;
+    /// <paramref name="journalExecutionLineDates"/> — the UTC days those lines were recorded on (the day of a record's last update is
+    /// compared with them).
     /// </summary>
     public static IReadOnlyDictionary<Guid, decimal> PreJournalParts(
         IReadOnlyList<Record> records,
         IReadOnlyDictionary<FundId, DateOnly?> journalStarts,
-        IReadOnlyDictionary<(FundId, AccountId), decimal> journalExecutionLines)
+        IReadOnlyDictionary<(FundId, AccountId), decimal> journalExecutionLines,
+        IReadOnlyDictionary<(FundId, AccountId), IReadOnlySet<DateOnly>>? journalExecutionLineDates = null)
     {
         var result = records.ToDictionary(r => r.Id, _ => 0m);
         foreach (var group in records.GroupBy(r => (r.FundId, r.AccountId)))
@@ -50,7 +53,12 @@ public static class FundContributionHistory
 
             // The change after the start belongs to the records touched after it (latest first); a decrease (an undo after the start)
             // gives back to the latest one what it had before.
-            foreach (var record in older.Where(r => r.UpdatedOn >= journalFrom).OrderByDescending(r => r.UpdatedOn).ThenByDescending(r => r.OriginalDate))
+            // A record whose last update has no journal line of that day was last touched by a cancel or a restore of its remainder
+            // (they move no reserve): it comes after the records whose last update is an execution written to the journal.
+            var lineDates = journalExecutionLineDates?.GetValueOrDefault(group.Key);
+            foreach (var record in older.Where(r => r.UpdatedOn >= journalFrom)
+                         .OrderByDescending(r => lineDates is null || lineDates.Contains(r.UpdatedOn))
+                         .ThenByDescending(r => r.UpdatedOn).ThenByDescending(r => r.OriginalDate))
             {
                 if (changedAfterStart == 0m)
                 {

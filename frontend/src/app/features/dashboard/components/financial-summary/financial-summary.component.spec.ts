@@ -248,4 +248,28 @@ describe('FinancialSummaryComponent — the USD | EUR | RSD switch (#138)', () =
     fixture.detectChanges();
     expect(compact()).toContain('1280.00EUR');
   });
+  it('a failed refresh of the page report is shown on the converted card with a retry, not as an endless update', () => {
+    open();
+    click('EUR');
+    cardRequest('c-eur').flush(eurReport);
+    fixture.detectChanges();
+
+    facade.refreshAfterWrite();
+    reportRequest().flush({ detail: 'Сбой отчёта' }, { status: 500, statusText: 'Server Error' });
+    httpMock.expectOne(`${api}/wallets?limit=100`).flush(page([]));
+    TestBed.tick();
+    fixture.detectChanges();
+    noCardRequest();
+    expect(text()).toContain('обновить не удалось');
+    expect(compact()).toContain('1280.00EUR');
+
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.stale__retry')!.click();
+    reportRequest().flush(usdReport);
+    TestBed.tick();
+    fixture.detectChanges();
+    httpMock.match((request) => request.url === `${api}/reporting/daily-finance` && request.params.get('currencyId') === 'c-eur').forEach((request) => request.flush(eurReport));
+    fixture.detectChanges();
+    expect(text()).not.toContain('обновить не удалось');
+    expect(compact()).toContain('1280.00EUR');
+  });
 });

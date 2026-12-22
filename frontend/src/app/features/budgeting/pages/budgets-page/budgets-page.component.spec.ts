@@ -145,4 +145,34 @@ describe('BudgetsComponent', () => {
     const pace = (fixture.nativeElement as HTMLElement).querySelector('app-budgets-list [data-remaining-per-day]');
     expect(pace?.textContent?.replace(/\s+/g, ' ').trim()).toBe('осталось 400 RUB · в день 15.38 RUB');
   });
+
+  it('lists only the minimal selected branches of a category and has no «вне категорий» block (issue #141)', () => {
+    const fixture = TestBed.createComponent(BudgetsComponent);
+    fixture.detectChanges();
+    const types = [
+      { id: 't-drinks', name: 'Еда и напитки', behaviorKind: 'Expense', isActive: true, parentId: null },
+      { id: 't-meat', name: 'Мясо', behaviorKind: 'Expense', isActive: true, parentId: 't-drinks' },
+      { id: 't-chicken', name: 'Курица', behaviorKind: 'Expense', isActive: true, parentId: 't-meat' },
+      { id: 't-home', name: 'Дом', behaviorKind: 'Expense', isActive: true, parentId: null },
+    ];
+    httpMock
+      .match((req) => !req.url.startsWith(`${api}/budgets`))
+      .forEach((req) =>
+        req.flush(
+          req.request.url.endsWith('/operation-types/tree')
+            ? { data: types }
+            : req.request.url.endsWith('/expense-categories')
+              ? page([{ id: 'c-food', name: 'Еда', isActive: true, operationTypeIds: ['t-chicken', 't-drinks', 't-meat'] }])
+              : emptyPage,
+        ),
+      );
+    httpMock.expectOne((req) => req.url === `${api}/budgets`).flush(page([]));
+    fixture.componentInstance.selectTab('categories');
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('td.types-col')?.textContent?.trim()).toBe('Еда и напитки');
+    expect(el.textContent).not.toContain('вне категорий');
+    expect(el.querySelector('.notice')).toBeNull();
+  });
 });

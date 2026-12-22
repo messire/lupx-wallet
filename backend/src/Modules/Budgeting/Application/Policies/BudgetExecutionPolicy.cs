@@ -15,7 +15,10 @@ public delegate Task<string> BudgetNoRateReason(CurrencyId from, CurrencyId to, 
 /// <summary>
 /// Общая политика исполнения бюджета (ADR-0010 §5, B8; ADR-0017 §8): одна и та же для
 /// <see cref="GetBudgetExecutionQuery"/> и порта <see cref="IBudgetAnalyticsSource"/>. По каждой категории с лимитом —
-/// сумма неудалённых расходов её типов операций с датой в месяце бюджета, во всех кошельках. Расход — транзакция вида
+/// сумма неудалённых расходов её типов операций с датой в месяце бюджета, во всех кошельках. Категория расхода
+/// определяется единым разрешением по веткам дерева (<see cref="ExpenseCategoryMembershipMap.CategoryOf"/>, ADR-0010 §5, #141)
+/// <b>до</b> проверки лимита: тип категории без лимита в этом бюджете — «Без бюджета», даже если у родительской ветки
+/// лимит есть. Расход — транзакция вида
 /// <see cref="OperationKind.Expense"/> (ADR-0014 §4); считается сумма транзакции в её валюте (добор на других счетах
 /// не добавляется), другая валюта — по историческому курсу на дату операции или ближайшему более раннему (ADR-0004 §8);
 /// без курса операция исключается с причиной (ADR-0004 §9). Факты вне месяца бюджета пропускаются, поэтому можно
@@ -25,7 +28,7 @@ public static class BudgetExecutionPolicy
 {
     public static async Task<BudgetExecutionDto> EvaluateAsync(
         Budget budget,
-        IReadOnlyList<ExpenseCategory> categories,
+        ExpenseCategoryMembershipMap membership,
         IEnumerable<OperationFact> facts,
         BudgetRateResolver findRate,
         BudgetNoRateReason noRateReason,
@@ -34,10 +37,6 @@ public static class BudgetExecutionPolicy
     {
         var month = budget.BudgetMonth;
         var limitedCategoryIds = budget.Limits.Select(l => l.ExpenseCategoryId).ToHashSet();
-        var limitedCategoryByType = categories
-            .Where(c => limitedCategoryIds.Contains(c.Id))
-            .SelectMany(c => c.OperationTypeIds.Select(t => (TypeId: t, CategoryId: c.Id)))
-            .ToDictionary(x => x.TypeId, x => x.CategoryId);
 
         var rates = new Dictionary<(CurrencyId, DateOnly), AppliedRateDto?>();
         var actualByCategory = limitedCategoryIds.ToDictionary(id => id, _ => 0m);
@@ -78,7 +77,7 @@ public static class BudgetExecutionPolicy
                 amount = fact.Amount * rate.Rate;
             }
 
-            if (limitedCategoryByType.TryGetValue(typeId, out var categoryId))
+            if (membership.CategoryOf(typeId) is { } categoryId && limitedCategoryIds.Contains(categoryId))
             {
                 actualByCategory[categoryId] += amount;
             }
@@ -88,7 +87,7 @@ public static class BudgetExecutionPolicy
             }
         }
 
-        var categoryById = categories.ToDictionary(c => c.Id);
+        var categoryById = membership.Categories.ToDictionary(c => c.Id);
         var rows = budget.Limits
             .Select(limit =>
             {

@@ -77,16 +77,6 @@
     [attr.aria-labelledby]="tabsRef.tabElementId('categories')"
     [hidden]="activeTab() !== 'categories'"
   >
-    <p class="metadata categories-intro">
-      Категория группирует типы операций «Расход»; один тип входит не больше чем в одну категорию. Изменение состава применяется ко всем бюджетам,
-      включая прошлые месяцы.
-    </p>
-    @if (uncategorizedTypes().length > 0) {
-      <div class="notice" role="note">
-        <p class="notice__text">Типы расхода вне категорий (попадают в «Без бюджета»): {{ typeNameList(uncategorizedTypes()) }}.</p>
-      </div>
-    }
-
     @if (categories().length === 0) {
       <app-empty-state title="Категорий расходов пока нет" description="Добавьте категорию и выберите, какие типы расходов в неё входят" />
     } @else {

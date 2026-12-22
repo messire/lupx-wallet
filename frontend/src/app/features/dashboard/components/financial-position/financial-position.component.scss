@@ -11,6 +11,11 @@
   display: grid;
 }
 
+// #138: the switch stays in the top right corner; on a narrow card it wraps under the title.
+.currency-switch {
+  margin-left: auto;
+}
+
 // ---------------------------------------------------------------- D01 hero
 
 .hero {

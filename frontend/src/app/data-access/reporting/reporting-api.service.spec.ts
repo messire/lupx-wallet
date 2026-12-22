@@ -49,6 +49,13 @@ describe('ReportingApiService', () => {
     request.flush({});
   });
 
+  it('getDailyFinance passes the calculation currency of the card (#138)', () => {
+    service.getDailyFinance('eur-id').subscribe();
+    const request = httpMock.expectOne((req) => req.url === `${base}/daily-finance`);
+    expect(request.request.params.get('currencyId')).toBe('eur-id');
+    request.flush({});
+  });
+
   it('getUpcomingPayments passes days (30 by default)', () => {
     service.getUpcomingPayments().subscribe();
     const byDefault = httpMock.expectOne((req) => req.url === `${base}/upcoming-payments`);

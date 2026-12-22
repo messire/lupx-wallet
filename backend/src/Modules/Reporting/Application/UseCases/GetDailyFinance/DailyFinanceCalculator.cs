@@ -145,6 +145,26 @@ public sealed record DailyFinanceResult(
 
     /// <summary>R4 (#114): B of the applicable plan — applied or why not.</summary>
     public DailyAssignedBudget AssignedBudget { get; init; } = DailyAssignedBudget.None;
+
+    /// <summary>#138: the report currency and whether the calculation currency could be valued (set by the query handler).</summary>
+    public DailyFinanceConversion? Conversion { get; init; }
+}
+
+/// <summary>
+/// #138: Native — calculated in the report currency (display currency of the primary wallet); Converted — in another currency
+/// with every amount the report currency counts; RateMissing — some of them have no rate to the calculation currency.
+/// </summary>
+public enum DailyFinanceConversionStatus
+{
+    Native,
+    Converted,
+    RateMissing,
+}
+
+/// <summary>#138: the report currency of the read model and the status of the requested calculation currency.</summary>
+public sealed record DailyFinanceConversion(CurrencyId ReportCurrencyId, DailyFinanceConversionStatus Status, IReadOnlyList<string> Reasons)
+{
+    public static DailyFinanceConversion Native(CurrencyId reportCurrencyId) => new(reportCurrencyId, DailyFinanceConversionStatus.Native, []);
 }
 
 /// <summary>

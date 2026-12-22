@@ -52,6 +52,7 @@ describe('NoirPositionComponent (dashboard.position)', () => {
     stale: false,
     noWallets: false,
     amounts,
+    currency: null,
     links: { wallets: '/wallets', details: '/dashboard/liquidity' },
   };
 

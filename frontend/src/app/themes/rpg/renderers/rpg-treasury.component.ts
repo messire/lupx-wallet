@@ -1,6 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { DashboardPositionIntent, DashboardPositionViewModel } from '../../../features/dashboard/view-models/dashboard-position.view-model';
+import { SegmentedChoiceComponent } from '@shared/ui/segmented-choice/segmented-choice.component';
+import {
+  DashboardPositionCurrencyCode,
+  DashboardPositionIntent,
+  DashboardPositionViewModel,
+} from '../../../features/dashboard/view-models/dashboard-position.view-model';
 import { RpgMotionFx } from '../motion/rpg-motion-fx';
 import { RpgIconComponent } from '../ui/rpg-icon.component';
 
@@ -11,7 +16,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
 @Component({
   selector: 'rpg-treasury',
   standalone: true,
-  imports: [RouterLink, RpgIconComponent],
+  imports: [RouterLink, SegmentedChoiceComponent, RpgIconComponent],
   providers: [RpgMotionFx],
   template: `
     @let view = vm();
@@ -26,10 +31,16 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
           <span class="rpg-lore" aria-hidden="true">Казна странника</span>
           <h2 id="dash-hero-title">Финансовое положение</h2>
         </div>
-        @if (data?.currencyCode; as code) {
+        @if (view.currency; as currency) {
+          <app-segmented-choice class="currency-switch" label="Валюта карточки" [options]="currency.options" (choose)="selectCurrency($event)" />
+        } @else if (data?.currencyCode; as code) {
           <span class="rpg-tag rpg-tag--gold">{{ code }}</span>
         }
       </div>
+
+      @if (view.currency?.unavailable; as unavailable) {
+        <p class="rpg-stale" role="status">{{ unavailable.code }} недоступна: {{ unavailable.reason }}</p>
+      }
 
       @if (view.stale) {
         <p class="rpg-stale" role="status">
@@ -137,6 +148,13 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
     :host {
       display: grid;
       min-width: 0;
+    }
+    /* #138: the USD | EUR | RSD switch in the corner; wraps under the title on a narrow card. */
+    .rpg-phead {
+      flex-wrap: wrap;
+    }
+    .currency-switch {
+      margin-left: auto;
     }
     .treasury {
       padding: 16px 20px;
@@ -264,6 +282,11 @@ export class RpgTreasuryComponent {
   constructor() {
     // The position changes with every confirmed money write except a transfer between own wallets.
     this.fx.watchChanges((change) => (change.kind === 'transfer' ? [] : ['position']));
+  }
+
+  /** #138: the USD | EUR | RSD switch of the card. */
+  selectCurrency(code: DashboardPositionCurrencyCode): void {
+    this.action.emit({ type: 'select-currency', code });
   }
 
   retry(): void {

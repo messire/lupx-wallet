@@ -1,10 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { SegmentedChoiceComponent } from '@shared/ui/segmented-choice/segmented-choice.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
-import { DashboardPositionIntent, DashboardPositionViewModel } from '../../../features/dashboard/view-models/dashboard-position.view-model';
+import {
+  DashboardPositionCurrencyCode,
+  DashboardPositionIntent,
+  DashboardPositionViewModel,
+} from '../../../features/dashboard/view-models/dashboard-position.view-model';
 import { RoninEnsoComponent } from '../ui/enso.component';
 import { InkSegment } from '../ui/ink';
 
@@ -16,7 +21,7 @@ import { InkSegment } from '../ui/ink';
 @Component({
   selector: 'rn-dashboard-position',
   standalone: true,
-  imports: [RouterLink, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent, RoninEnsoComponent],
+  imports: [RouterLink, SegmentedChoiceComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent, RoninEnsoComponent],
   template: `
     @let view = vm();
     @let data = view.amounts;
@@ -40,10 +45,16 @@ import { InkSegment } from '../ui/ink';
       <div class="hero__body">
         <h2 class="rn-eyebrow hero__label" id="dash-hero-title">
           Финансовое положение
-          @if (data?.currencyCode; as code) {
-            <span class="rn-chip rn-chip--solid">{{ code }}</span>
+          @if (!view.currency && data?.currencyCode) {
+            <span class="rn-chip rn-chip--solid">{{ data?.currencyCode }}</span>
           }
         </h2>
+        @if (view.currency; as currency) {
+          <app-segmented-choice class="currency-switch" label="Валюта карточки" [options]="currency.options" (choose)="selectCurrency($event)" />
+        }
+        @if (view.currency?.unavailable; as unavailable) {
+          <p class="rn-stale" role="status">{{ unavailable.code }} недоступна: {{ unavailable.reason }}</p>
+        }
 
         @if (view.stale) {
           <p class="rn-stale" role="status">
@@ -148,6 +159,10 @@ import { InkSegment } from '../ui/ink';
     :host {
       display: block;
       height: 100%;
+    }
+    /* #138: the USD | EUR | RSD switch under the title. */
+    .currency-switch {
+      margin: 4px 0 8px;
     }
     .hero {
       display: grid;
@@ -334,6 +349,11 @@ export class RoninDashboardPositionComponent {
       { percent: composition.reservedShare, tone: 'usu' },
     ];
   });
+
+  /** #138: the USD | EUR | RSD switch of the card. */
+  selectCurrency(code: DashboardPositionCurrencyCode): void {
+    this.action.emit({ type: 'select-currency', code });
+  }
 
   retry(): void {
     this.action.emit({ type: 'retry' });

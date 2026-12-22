@@ -6,16 +6,25 @@
       <span class="nr-kicker">Форма 1 · <em>Обзор</em></span>
       <h2 class="nr-title" id="dash-hero-title">Финансовое положение</h2>
     </div>
-    @if (data) {
+    @if (data || view.currency) {
       <div class="nr-meta">
-        @if (data.excluded.length > 0) {
-          <span class="nr-tag nr-tag--red">Сумма неполная</span>
-        } @else {
-          <span class="nr-tag">Данные полные</span>
+        @if (view.currency; as currency) {
+          <app-segmented-choice class="currency-switch" label="Валюта карточки" [options]="currency.options" (choose)="selectCurrency($event)" />
+        }
+        @if (data) {
+          @if (data.excluded.length > 0) {
+            <span class="nr-tag nr-tag--red">Сумма неполная</span>
+          } @else {
+            <span class="nr-tag">Данные полные</span>
+          }
         }
       </div>
     }
   </div>
+
+  @if (view.currency?.unavailable; as unavailable) {
+    <p class="nr-stale" role="status">{{ unavailable.code }} недоступна: {{ unavailable.reason }}</p>
+  }
 
   @if (view.stale) {
     <p class="nr-stale" role="status">

@@ -1,6 +1,11 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { DashboardPositionIntent, DashboardPositionViewModel } from '../../../features/dashboard/view-models/dashboard-position.view-model';
+import { SegmentedChoiceComponent } from '@shared/ui/segmented-choice/segmented-choice.component';
+import {
+  DashboardPositionCurrencyCode,
+  DashboardPositionIntent,
+  DashboardPositionViewModel,
+} from '../../../features/dashboard/view-models/dashboard-position.view-model';
 import { SpIconComponent } from '../ui/sp-icon.component';
 import { SpPulseDirective } from '../ui/sp-motion.directives';
 import { SpVistaComponent } from '../ui/sp-vista.component';
@@ -14,7 +19,7 @@ import { SpVistaComponent } from '../ui/sp-vista.component';
 @Component({
   selector: 'sp-position',
   standalone: true,
-  imports: [RouterLink, SpIconComponent, SpPulseDirective, SpVistaComponent],
+  imports: [RouterLink, SegmentedChoiceComponent, SpIconComponent, SpPulseDirective, SpVistaComponent],
   template: `
     @let view = vm();
     @let data = view.amounts;
@@ -24,10 +29,16 @@ import { SpVistaComponent } from '../ui/sp-vista.component';
         <div class="hero__k">
           <span class="sp-deco" aria-hidden="true">Солнечный запас</span>
           <h2 class="hero__title" id="dash-hero-title">Свободные средства</h2>
-          @if (data?.currencyCode) {
+          @if (view.currency; as currency) {
+            <app-segmented-choice class="currency-switch" label="Валюта карточки" [options]="currency.options" (choose)="selectCurrency($event)" />
+          } @else if (data?.currencyCode) {
             <span class="sp-tag is-quiet">{{ data?.currencyCode }}</span>
           }
         </div>
+
+        @if (view.currency?.unavailable; as unavailable) {
+          <p class="sp-stale" role="status"><span>{{ unavailable.code }} недоступна: {{ unavailable.reason }}</span></p>
+        }
 
         @if (view.stale) {
           <p class="sp-stale" role="status">
@@ -152,6 +163,11 @@ export class SpPositionComponent {
 
   /** The free-funds figure reacts to a confirmed write of this session that changes it (a transfer does not; never a reload). */
   protected readonly pulseAll = { kinds: ['income', 'expense', 'reserve', 'release', 'fund-spending', 'adjustment'] } as const;
+
+  /** #138: the USD | EUR | RSD switch of the card. */
+  selectCurrency(code: DashboardPositionCurrencyCode): void {
+    this.action.emit({ type: 'select-currency', code });
+  }
 
   retry(): void {
     this.action.emit({ type: 'retry' });

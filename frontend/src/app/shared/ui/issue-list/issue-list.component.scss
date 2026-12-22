@@ -1,0 +1,122 @@
+@use '../../styles/touch';
+
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.issue-list {
+  display: grid;
+  gap: var(--lw-space-2);
+  margin: 0 0 var(--lw-issue-gap, var(--lw-space-4));
+  padding: 0;
+  list-style: none;
+}
+
+.issue {
+  display: grid;
+  gap: var(--lw-space-1, 4px);
+  min-width: 0;
+  padding: var(--lw-space-3);
+  border: 1px solid var(--lw-issue-border, var(--lw-border));
+  border-inline-start: 3px solid var(--lw-issue-accent, var(--lw-warning));
+  border-radius: var(--lw-issue-radius, var(--lw-radius-sm));
+  background: var(--lw-issue-background, var(--lw-surface));
+  color: var(--lw-text);
+  font-size: var(--lw-type-small);
+  overflow-wrap: anywhere;
+}
+
+.issue__text {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--lw-type-body, inherit);
+}
+
+.issue__effects,
+.issue__status {
+  margin: 0;
+  color: var(--lw-text-secondary);
+}
+
+.issue__status {
+  color: var(--lw-text);
+}
+
+.issue__caption {
+  color: var(--lw-text-secondary);
+}
+
+.issue__items {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issue__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--lw-space-2);
+}
+
+.issue__item-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+
+  &::before {
+    content: '— ';
+    font-weight: 400;
+    color: var(--lw-text-secondary);
+  }
+}
+
+.issue__link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.issue__more > summary {
+  cursor: pointer;
+  color: var(--lw-text-secondary);
+}
+
+.issue__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lw-space-2);
+  margin-top: var(--lw-space-1, 4px);
+}
+
+.issue__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  @include touch.touch-target;
+  padding: 0 var(--lw-space-3);
+  border: 1px solid var(--lw-control-border);
+  border-radius: var(--lw-issue-radius, var(--lw-radius-sm));
+  background: var(--lw-control-fill, transparent);
+  color: var(--lw-text);
+  font: inherit;
+  font-size: var(--lw-type-small);
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--lw-control-fill-hover, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--lw-focus);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    color: var(--lw-disabled-text);
+    cursor: default;
+  }
+}

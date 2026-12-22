@@ -221,5 +221,5 @@ public sealed class RefreshExchangeRatesCommandHandler(
     }
 
     private static ExchangeRateQuoteDto ToDto(ExchangeRateQuote quote) =>
-        new(quote.FromCurrencyId.Value, quote.ToCurrencyId.Value, quote.Rate.Rate);
+        new(quote.FromCurrencyId.Value, quote.ToCurrencyId.Value, quote.Rate.Rate) { IsManual = quote.IsManual };
 }

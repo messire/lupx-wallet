@@ -106,6 +106,13 @@
 - `GET /reporting/total-amount?date=…`: курс на дату или ближайший более ранний (выходной); `ratesAsOfDate` — фактически примененная дата. Если подходящего курса нет (в том числе пока история курсов не догружена), кошелек **исключается** из суммы с указанием причины в `excludedWallets[].reason` (с кодом валюты и датой, например «Курс валюты EUR на дату 2026-05-01 недоступен.») — сумма неполная, ошибки нет.
 - `POST /exchange-rates/refresh` обновляет курсы только **активных** валют и список доступных валют; историю курсов в запросе не догружает, но после ответа запускает ее дозагрузку в фоновом процессе. `502` — не удалось обновить пары либо список доступных: источник недоступен, ответ со списком пуст или неразборчив, список не удалось сохранить (возвращаются последние известные курсы). Кнопка доступна и без основного кошелька: в этом случае обновляется только список доступных.
 
+### Ручной ввод курса (#142, ADR-0031)
+
+- `PUT /exchange-rates/manual { fromCurrencyId, toCurrencyId, rate, date? }` → `200 ManualExchangeRate { fromCurrencyId, toCurrencyId, rate, date, stored }` — курс, введённый пользователем: `rate` — единиц `to` за 1 единицу `from`; с `date` — курс истории на эту дату (действует и как «ближайший более ранний» для следующих дат без своего курса), без `date` (`null`) — последний известный курс пары. Источник курсов не вызывается, суточный отсчёт не перезапускается: это не `POST /exchange-rates/refresh`.
+- Хранится к основной валюте P (ADR-0004 §4), `stored` — сохранённая пара: `from → P` — как введён; `P → to` — обратным `to → P = 1 / rate`; пара без P — через известную сторону. `ExchangeRateQuote.isManual = true`; курс источника той же пары (и даты) заменяет ручной при следующей загрузке.
+- `400 exchange-rate-validation-error` — нет валюты или курса, `rate ≤ 0`, валюты совпадают, валюта не среди активных, `date` позже сегодняшней (бизнес-дата). `409 exchange-rate-conflict` — нет основного кошелька либо ни одна из валют пары не основная и ни у одной нет курса к основной.
+- Запись — в аудите (`ExchangeRate`, `RateSetManually`). Отчёты читают курс сразу после ответа.
+
 ## Настройки и бизнес-дата (ADR-0020 §1, R0 #84)
 
 - `GET /settings` → `{ timeZoneId, timeZoneIsDefault, businessDate, updatedAt }`. Одна запись; до явного выбора `timeZoneId = "UTC"`, `timeZoneIsDefault = true` (значение миграции).
@@ -422,6 +429,15 @@ Rate limiting за пределами `/auth/login` не предусмотре�
   - При `scope=Wallets` плановые операции без кошелька и платежи по кредитам, которые ещё ожидаются, есть в `forecast.movements` со `scopeMembership = Unassigned`, но в траекторию (`forecast.days`, `forecast.*`, `cashEnd`) не входят.
   - `reserves.funds[]`, `reserves.uncertainReleases[]` и `budgets.months[]` до P2.1/P2.3 — пустые списки (`reserves.available` = период не прошедший, `reserveNotReleasedAssumption` — как в расчёте; метрика `Budgets` — `Unavailable`).
   - `404` без основного кошелька — problem details (`application/problem+json`), как у остальных отчётов. Ошибки формата параметров (дата не `yyyy-MM-dd`, не uuid, неизвестный `scope`) — тот же `400` problem details.
+
+### Причины неполноты и исключения (#142, ADR-0031)
+
+- `totals.coverage[].details[]` (и у месяца) — `FinancialPlanCoverageReason { code, kind, scope, text, exclusionIds, rateCurrencyId, planId, entryId }`; `reasons[]` — тексты тех же причин. `kind`: `Problem` (устранимый пропуск), `RateMissing` (суммы без курса — `exclusionIds` → `exclusions[].id`), `Derived` (следствие причин рядом), `Limitation` (штатное ограничение модели: история резервов не хранится, будущий период не сверяется — не предупреждение). `scope`: `Metric` — значение на конец периода, `Start` — только значение на начало. Клиент показывает причины по `kind` и `code`, строки не разбирает.
+- `totals.balances.reservedStartReason` — почему `reservedStart`/`freeStart` = `null` в текущем периоде (`Limitation`, `Start`). Покрытие `ReservedBalance`/`FreeBalance` эту причину не несёт: текущий месяц без исключений — `Complete`.
+- Взнос статьи плана без счёта и дня (`plannedReserves[].status = Estimated`) `Partial` не даёт; сумма месяца учитывается один раз.
+- `exclusions[]`: `id` (с 1), `reasonCode` (`RateMissing`), `rate { fromCurrencyId, toCurrencyId, basis, date }` — пара без курса; `basis = Latest` → `date = null` (дата не выдумывается), `Historical` → курс на `date` или ближайший более ранний. `metrics[]` — все показатели, которые исключение оставляет неполными, включая производные. Названия объектов клиент берёт по идентификаторам исключения.
+- Матрица сохранённого плана (`GET /reporting/financial-plans/{id}/matrix`): `months[].closingFreeCoverage` — покрытие самой суммы `closing.free`; `months[].coverage` на неё не переносится; `coverage.details[]` у месяца и матрицы; `exclusions[]` — суммы без курса общей проекции.
+- Действия клиента: «Обновить курсы» (`POST /exchange-rates/refresh`, только для `basis = Latest`) и «Указать вручную» (`PUT /exchange-rates/manual` с парой и датой из `rate`), затем повторный запрос плана с теми же параметрами.
 
 ## Явные связи планирования (R1b, ADR-0020 §2/§8)
 

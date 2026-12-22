@@ -43,7 +43,7 @@
                 <th scope="col" class="sector" [class.is-current]="column.isCurrent">
                   <span class="sector__code num" aria-hidden="true">S{{ c + 1 }}</span>
                   <a class="link" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
-                  <span class="sector__kind">{{ column.timeframeLabel }}@if (column.incomplete) {<span title="Неполные данные"> ≈</span>}</span>
+                  <span class="sector__kind">{{ column.timeframeLabel }}</span>
                 </th>
               }
             </tr>

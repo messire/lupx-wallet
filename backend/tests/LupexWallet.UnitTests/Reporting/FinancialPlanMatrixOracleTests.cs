@@ -718,7 +718,12 @@ public sealed class FinancialPlanMatrixOracleTests
         var matrix = Matrix(setup);
         var november = Month(matrix, Nov);
 
-        november.CoverageReasons.Should().OnlyContain(r => r.Contains("резерв", StringComparison.OrdinalIgnoreCase), "only the coverage of the balances");
+        // #142: «История резервов не хранится» is a regular limit — not a reason of the month, told at the closing free itself.
+        november.CoverageStatus.Should().Be(PlanCoverageStatus.Complete);
+        november.CoverageReasons.Should().BeEmpty();
+        november.ClosingFreeCoverage.Status.Should().Be(PlanCoverageStatus.Unavailable);
+        november.ClosingFreeCoverage.Details.Should().ContainSingle().Which.Kind.Should().Be(PlanReasonKind.Limitation);
+        matrix.CoverageStatus.Should().Be(PlanCoverageStatus.Complete);
         november.PlanFactIncomplete.Should().BeFalse();
         matrix.Totals.ClosedMonths.Status.Should().Be("Complete");
         matrix.Totals.ClosedMonths.Expense.Should().Be(-50m);

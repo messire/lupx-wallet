@@ -1,10 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { catchError, of } from 'rxjs';
+import { readAllPages } from '@shared/pagination/cursor-page';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
+import { PlanningApiService } from '../../../../data-access/planning/planning-api.service';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
+import { ManualRateDialogComponent } from '../../components/manual-rate-dialog/manual-rate-dialog.component';
 import { PlanningOverviewViewComponent } from '../../components/planning-overview/planning-overview-view.component';
 import { PLANNING_OVERVIEW_HORIZONS, toPlanningQueryParams } from '../../state/planning-query';
+import { PlanRateActions } from '../../state/plan-rate-actions.service';
 import { PLANNING_VIEW, PlanningStateService } from '../../state/planning-state.service';
 import {
   PlanningOverviewIntent,
@@ -20,26 +24,44 @@ import {
  *
  * Period: the month (default) or 3/6/12 months from it — the URL param `period` (the redirect of the old
  * `/analytics/forecast?months=N` writes it). It is the Обзор's own: the matrix horizon never changes it.
+ *
+ * #142 (ADR-0031): the commands of the plan issues — «Обновить курсы» and «Указать вручную» — run here ({@link PlanRateActions})
+ * and end with a reload of the read model for the same query (period, currency and wallets stay in the URL).
  */
 @Component({
   selector: 'app-planning-overview',
   standalone: true,
-  imports: [ThemeSlotComponent],
-  providers: [PlanningStateService, { provide: PLANNING_VIEW, useValue: 'overview' }],
+  imports: [ThemeSlotComponent, ManualRateDialogComponent],
+  providers: [PlanningStateService, PlanRateActions, { provide: PLANNING_VIEW, useValue: 'overview' }],
   template: `
     <div class="page">
       <lw-theme-slot name="planning.overview" [fallback]="renderer" [vm]="vm()" (action)="onAction($event)" />
+      <app-manual-rate-dialog
+        [rate]="rateActions.dialog()?.rate ?? null"
+        [saving]="rateActions.saving()"
+        [error]="rateActions.dialogError()"
+        (save)="rateActions.save($event, recalculate)"
+        (closed)="rateActions.closeDialog()"
+      />
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlanningOverviewComponent {
   private readonly state = inject(PlanningStateService);
+  private readonly planning = inject(PlanningApiService);
+  readonly rateActions = inject(PlanRateActions);
 
   readonly renderer = PlanningOverviewViewComponent;
 
   private readonly currencies = signal<{ id: string; code: string }[]>([]);
   private readonly wallets = signal<{ id: string; name: string }[]>([]);
+  /** Descriptions of planned transactions — read once, only when an issue names one (the read model has no names). */
+  private readonly plannedTransactions = signal<{ id: string; name: string }[] | null>(null);
+  private plannedRequested = false;
+
+  /** The recalculation after a command of an issue: the same query, so the period, currency and wallets stay. */
+  readonly recalculate = (): void => this.state.refresh();
 
   readonly period = computed<PlanningOverviewPeriod>(() => this.state.overviewPeriod());
 
@@ -65,6 +87,8 @@ export class PlanningOverviewComponent {
       currencies: this.currencies(),
       wallets: this.wallets(),
       sharedQuery,
+      plannedTransactions: this.plannedTransactions() ?? [],
+      issueState: this.rateActions.state(this.state.loading()),
     });
   });
 
@@ -78,6 +102,15 @@ export class PlanningOverviewComponent {
       .list({ limit: 100 })
       .pipe(catchError(() => of(null)))
       .subscribe((page) => page && this.wallets.set(page.data.filter((wallet) => !wallet.isArchived).map(({ id, name }) => ({ id, name }))));
+    effect(() => {
+      const named = this.state.plan()?.exclusions.some((exclusion) => !!exclusion.plannedTransactionId) ?? false;
+      if (named && !this.plannedRequested) {
+        this.plannedRequested = true;
+        readAllPages((cursor) => this.planning.list({ limit: 100, cursor }))
+          .pipe(catchError(() => of(null)))
+          .subscribe((plans) => plans && this.plannedTransactions.set(plans.flatMap((plan) => (plan.description ? [{ id: plan.id, name: plan.description }] : []))));
+      }
+    });
   }
 
   onAction(intent: PlanningOverviewIntent): void {
@@ -104,6 +137,13 @@ export class PlanningOverviewComponent {
         break;
       case 'retry':
         this.state.refresh();
+        break;
+      case 'issue':
+        this.rateActions.handle(
+          this.vm().issues.find((issue) => issue.key === intent.issueKey),
+          intent.actionId,
+          this.recalculate,
+        );
         break;
     }
   }

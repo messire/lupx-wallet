@@ -79,7 +79,14 @@ public sealed record FinancialPlanDebtForecastResponse(
     bool OverdueRisk,
     string Status);
 
-public sealed record FinancialPlanMatrixCoverageResponse(string Status, IReadOnlyList<string> Reasons);
+public sealed record FinancialPlanMatrixCoverageResponse(string Status, IReadOnlyList<string> Reasons)
+{
+    /// <summary>#142: the structured reasons behind <see cref="Reasons"/>.</summary>
+    public IReadOnlyList<FinancialPlanCoverageReasonResponse> Details { get; init; } = [];
+
+    public static FinancialPlanMatrixCoverageResponse Of(PlanCoverageStatus status, IReadOnlyList<PlanCoverageReason> details) =>
+        new(status.ToString(), details.Select(d => d.Text).ToList()) { Details = FinancialPlanCoverageReasonResponse.Of(details) };
+}
 
 public sealed record FinancialPlanMatrixGroupResponse(string Group, FinancialPlanMatrixAmountsResponse Amounts, string? EffectiveAssigned);
 
@@ -116,7 +123,11 @@ public sealed record FinancialPlanMatrixMonthResponse(
     string? Deficit,
     string ReserveShortfall,
     FinancialPlanMatrixCoverageResponse Coverage,
-    IReadOnlyList<FinancialPlanMatrixItemResponse> Items);
+    IReadOnlyList<FinancialPlanMatrixItemResponse> Items)
+{
+    /// <summary>#142: the completeness of closing.free itself (the month coverage is not carried onto it).</summary>
+    public FinancialPlanMatrixCoverageResponse ClosingFreeCoverage { get; init; } = new("Complete", []);
+}
 
 public sealed record FinancialPlanMatrixClosedMonthsUnavailableResponse(string? Income, string? Expense, string? Reserve);
 
@@ -198,6 +209,9 @@ public sealed record FinancialPlanMatrixResponse(
 {
     /// <summary>#126: the debt queue with the coverage forecast over the plan period (empty without a debt repayment item).</summary>
     public IReadOnlyList<FinancialPlanDebtForecastResponse> DebtQueue { get; init; } = [];
+
+    /// <summary>#142: the amounts left out of the projection for a missing rate (the rate reasons of the coverage refer to them).</summary>
+    public IReadOnlyList<FinancialPlanExclusionResponse> Exclusions { get; init; } = [];
 }
 
 internal static class FinancialPlanMatrixResponseMapper
@@ -233,7 +247,7 @@ internal static class FinancialPlanMatrixResponseMapper
 
     public static FinancialPlanMatrixResponse ToResponse(FinancialPlanMatrix m) => new(
         m.PlanId, m.Name, m.Status, m.AsOf, m.From, m.To, m.CurrencyId.Value, m.Scope.ToString(), m.RatesAsOfDate, m.RateSource, m.IsEmpty,
-        new FinancialPlanMatrixCoverageResponse(m.CoverageStatus.ToString(), m.CoverageReasons),
+        FinancialPlanMatrixCoverageResponse.Of(m.CoverageStatus, m.CoverageDetails),
         m.Months.Select(month => new FinancialPlanMatrixMonthResponse(
             M(month.Month), month.Timeframe.ToString(), month.Closed, month.ActualAsOf, B(month.Opening), B(month.Closing),
             A(month.Income), A(month.Expense), A(month.Reserve), G(month.Groups),
@@ -247,11 +261,14 @@ internal static class FinancialPlanMatrixResponseMapper
                 new FinancialPlanMatrixReserveOutsidePlanResponse(
                     N(month.Reconciliation.ReserveOutsidePlan.Amount), Details(month.Reconciliation.ReserveOutsidePlan.Details))),
             D(month.MinCash), D(month.MinFree), month.FirstNegativeCashDate, month.FirstNegativeFreeDate, N(month.Deficit),
-            S(month.ReserveShortfall), new FinancialPlanMatrixCoverageResponse(month.CoverageStatus.ToString(), month.CoverageReasons),
+            S(month.ReserveShortfall), FinancialPlanMatrixCoverageResponse.Of(month.CoverageStatus, month.CoverageDetails),
             month.Items.Select(i => new FinancialPlanMatrixItemResponse(
                 i.Kind.ToString(), i.SourceId, i.Name, i.Direction, i.Group, A(i.Amounts), N(i.EffectiveAssigned), i.Status, i.Reason,
                 Details(i.Details), FinancialPlanItemRefResponse.Of(i.IncludedIn), i.HasOverride, i.Excluded, i.Closed,
-                i.FundBudget is { } b ? FundBudget(b) : null)).ToList()))
+                i.FundBudget is { } b ? FundBudget(b) : null)).ToList())
+            {
+                ClosingFreeCoverage = FinancialPlanMatrixCoverageResponse.Of(month.ClosingFreeCoverage.Status, month.ClosingFreeCoverage.Details),
+            })
             .ToList(),
         new FinancialPlanMatrixTotalsResponse(
             A(m.Totals.Income), A(m.Totals.Expense), A(m.Totals.Reserve), G(m.Totals.Groups), N(m.Totals.EffectiveAssigned),
@@ -277,6 +294,7 @@ internal static class FinancialPlanMatrixResponseMapper
             N(m.MainPage.FreeEnd), N(m.MainPage.AvailableToMonthEnd), m.MainPage.CurrencyId?.Value, m.MainPage.Matches, m.MainPage.Reason))
     {
         DebtQueue = DebtQueue(m.DebtQueue),
+        Exclusions = m.Exclusions.Select(e => FinancialPlanExclusionResponse.Of(e, m.CurrencyId)).ToList(),
     };
 
     public static FinancialPlanFundBudgetResponse FundBudget(MatrixFundBudget b) => new(

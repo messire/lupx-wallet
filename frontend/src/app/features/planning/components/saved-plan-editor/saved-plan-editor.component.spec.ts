@@ -175,4 +175,49 @@ describe('SavedPlanEditorComponent (#116)', () => {
     expect(el().querySelector('[data-row][data-source="f-free"] [data-row-secondary]')!.textContent).toContain('Погашение кредита «Ипотека»');
     expect(el().querySelector('[data-row][data-source="l-1"] [data-row-secondary]')!.textContent).not.toContain('Погашение');
   });
+
+  // #142 (ADR-0031)
+  it('#142: the forecast of the free balance carries its own reason — never the month coverage, no bare «неполно», no tooltip', () => {
+    const base = editorMatrix();
+    const months = base.months.map((month) => ({ ...month, coverage: { status: 'Partial' as const, reasons: ['Строки расходятся с итогами месяца'] } }));
+    fixture.componentRef.setInput('matrix', { ...base, months });
+    fixture.detectChanges();
+    const free = fixture.nativeElement.querySelector('tr[data-total="free"]') as HTMLElement;
+    expect(free.querySelector('[data-partial]')).toBeNull();
+    expect(free.querySelector('[data-free-note]')).toBeNull();
+    expect(free.querySelector('[title]')).toBeNull();
+    expect(fixture.nativeElement.textContent.toLowerCase()).not.toContain('неполно');
+
+    fixture.componentRef.setInput('issueView', {
+      issues: [
+        {
+          key: 'rate:c-eur:c-usd:latest',
+          text: 'Нет курса EUR → USD',
+          effects: ['Прогноз свободного остатка: июн 2027'],
+          items: [{ key: 'i-1', label: 'Взнос статьи плана «Отпуск»', text: '200 EUR', link: null }],
+          actions: [{ id: 'enter-rate', label: 'Указать вручную', link: null }],
+          status: null,
+          busy: false,
+          rate: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', fromCode: 'EUR', toCode: 'USD', date: null },
+        },
+      ],
+      freeNotes: new Map([
+        ['2027-05', { text: 'история резервов не хранится', tone: 'info' }],
+        ['2027-06', { text: 'не учтено 200 EUR — нет курса EUR → USD', tone: 'warning' }],
+      ]),
+    });
+    fixture.detectChanges();
+    const note = (month: string) => free.querySelector(`td[data-month="${month}"] [data-free-note]`);
+    expect(note('2027-06')?.textContent).toBe('не учтено 200 EUR — нет курса EUR → USD');
+    expect(note('2027-06')?.getAttribute('data-tone')).toBe('warning');
+    expect(note('2027-05')?.textContent).toBe('история резервов не хранится');
+    expect(note('2027-07')).toBeNull();
+
+    const events: unknown[] = [];
+    fixture.componentInstance.issueAction.subscribe((event) => events.push(event));
+    const issue = fixture.nativeElement.querySelector('[data-issue="rate:c-eur:c-usd:latest"]') as HTMLElement;
+    expect(issue.textContent).toContain('Взнос статьи плана «Отпуск»');
+    (issue.querySelector('[data-issue-action="enter-rate"]') as HTMLButtonElement).click();
+    expect(events).toEqual([{ issueKey: 'rate:c-eur:c-usd:latest', actionId: 'enter-rate' }]);
+  });
 });

@@ -59,7 +59,7 @@ describe('planning renderers of the themes', () => {
         expect(Array.from(el.querySelectorAll('button')).some((button) => button.textContent?.includes('Повторить'))).toBe(true);
       });
 
-      it('shows every card value and detail of the overview verbatim, with the coverage marks', async () => {
+      it('shows every card value and detail of the overview verbatim, with the named reasons instead of coverage marks (#142)', async () => {
         const el = await render(theme.renderers['planning.overview'], overviewFixture);
         // A theme may typeset the currency code apart (a non-breaking space); the text itself is unchanged.
         const text = (el.textContent ?? '').replace(/\u00a0/g, ' ');
@@ -69,10 +69,24 @@ describe('planning renderers of the themes', () => {
             expect(text).toContain(line.text);
           }
         }
-        expect(text).toContain('неполно');
+        // #142 (ADR-0031): no «Неполно» banner and no nameless badge in any theme — the issue names the reason, the object
+        // with its amount and the actions; a card says what is known about its own values.
+        expect(text.toLowerCase()).not.toContain('неполно');
         expect(text).toContain('недоступно');
-        expect(text).toContain('Неполно');
-        // Owner rule (UX-02): no server explanations — neither «Допущения» nor coverage reasons are rendered.
+        for (const issue of overviewFixture.issues) {
+          const node = el.querySelector(`[data-issue="${issue.key}"]`)!;
+          expect(node.textContent).toContain(issue.text);
+          for (const item of issue.items) {
+            expect(node.textContent).toContain(item.label);
+            expect(node.textContent).toContain(item.text);
+          }
+          for (const action of issue.actions) {
+            expect(node.querySelector(`[data-issue-action="${action.id}"]`)?.textContent).toContain(action.label);
+          }
+        }
+        expect(el.querySelector('[data-card="planned"] [data-card-note]')?.textContent).toBe('не учтено 0.01 BTC — нет курса BTC → USD');
+        expect(el.querySelector('[data-card="end"] [data-card-note]')?.textContent).toBe('Деньги: история резервов не хранится');
+        expect(el.querySelector('[data-card="gap"] [data-card-note]')).toBeNull();
         expect(text).not.toContain('Допущения');
         expect(el.querySelector('a[href^="/planning/plan"]')).not.toBeNull();
         expect(el.querySelector('a[href^="/planning/calendar"]')).not.toBeNull();

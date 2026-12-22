@@ -1,3 +1,6 @@
+using LupexWallet.Reporting.Application;
+using LupexWallet.SharedKernel;
+
 namespace LupexWallet.Reporting.Api;
 
 // DTO по контракту docs/api/openapi.yaml (схема TotalAmount, дополнена полем excludedWallets —
@@ -135,7 +138,31 @@ public sealed record FinancialPlanAmountResponse(MoneyResponse Amount, MoneyResp
 
 public sealed record FinancialPlanDatedAmountResponse(MoneyResponse? Amount, DateOnly? Date);
 
-public sealed record FinancialPlanMetricCoverageResponse(string Metric, string Status, IReadOnlyList<string> Reasons);
+/// <summary>
+/// #142 (ADR-0031): a structured coverage reason. <c>Kind</c> — Problem, RateMissing (see <c>ExclusionIds</c>), Derived or
+/// Limitation (a regular limit, no action); <c>Scope</c> — Metric or Start (only the value at the start of the period).
+/// </summary>
+public sealed record FinancialPlanCoverageReasonResponse(
+    string Code,
+    string Kind,
+    string Scope,
+    string Text,
+    IReadOnlyList<int> ExclusionIds,
+    Guid? RateCurrencyId,
+    Guid? PlanId,
+    Guid? EntryId)
+{
+    public static FinancialPlanCoverageReasonResponse Of(PlanCoverageReason r) => new(
+        r.Code, r.Kind.ToString(), r.Scope.ToString(), r.Text, r.ExclusionIds, r.RateCurrencyId?.Value, r.PlanId, r.EntryId);
+
+    public static IReadOnlyList<FinancialPlanCoverageReasonResponse> Of(IEnumerable<PlanCoverageReason> reasons) => reasons.Select(Of).ToList();
+}
+
+public sealed record FinancialPlanMetricCoverageResponse(string Metric, string Status, IReadOnlyList<string> Reasons)
+{
+    /// <summary>#142: the structured reasons behind <see cref="Reasons"/> (the same sentences, in the same order).</summary>
+    public IReadOnlyList<FinancialPlanCoverageReasonResponse> Details { get; init; } = [];
+}
 
 public sealed record FinancialPlanScheduleTotalsResponse(
     MoneyResponse AssignedIncome,
@@ -182,7 +209,11 @@ public sealed record FinancialPlanBalancesResponse(
     FinancialPlanDatedAmountResponse MinCash,
     FinancialPlanDatedAmountResponse MinFree,
     DateOnly? FirstNegativeCashDate,
-    DateOnly? FirstNegativeFreeDate);
+    DateOnly? FirstNegativeFreeDate)
+{
+    /// <summary>#142: why reservedStart and freeStart are null in a period that is not a past one (no reserve history); null otherwise.</summary>
+    public FinancialPlanCoverageReasonResponse? ReservedStartReason { get; init; }
+}
 
 public sealed record FinancialPlanTotalsResponse(
     FinancialPlanScheduleTotalsResponse Schedule,
@@ -422,7 +453,31 @@ public sealed record FinancialPlanExclusionResponse(
     MoneyResponse Amount,
     DateOnly? ValuationDate,
     string Reason,
-    IReadOnlyList<string> Metrics);
+    IReadOnlyList<string> Metrics)
+{
+    /// <summary>#142: the number of the exclusion within the response; coverage reasons refer to it (exclusionIds).</summary>
+    public int Id { get; init; }
+
+    /// <summary>#142: the structured reason — always RateMissing.</summary>
+    public string ReasonCode { get; init; } = "RateMissing";
+
+    /// <summary>#142: the pair without a rate. <c>Date</c> null — the latest known rate (no date is made up).</summary>
+    public FinancialPlanMissingRateResponse? Rate { get; init; }
+
+    public static FinancialPlanExclusionResponse Of(PlanExclusion e, CurrencyId calculationCurrencyId) => new(
+        e.Item.SourceType.ToString(), e.Item.BudgetId?.Value, e.Item.ExpenseCategoryId?.Value, e.Item.ReservePlanId, e.Item.WalletId?.Value,
+        e.Item.AccountId?.Value, e.Item.PlannedTransactionId?.Value, e.Item.OccurrenceDate, e.Item.LoanId?.Value, e.Item.Position,
+        e.Item.OperationId?.Value, e.Item.FundId?.Value,
+        new MoneyResponse(e.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture), e.CurrencyId.Value), e.ValuationDate, e.Reason,
+        e.Metrics.Select(x => x.ToString()).ToList())
+    {
+        Id = e.Id,
+        Rate = new FinancialPlanMissingRateResponse(e.RateCurrencyId.Value, calculationCurrencyId.Value, e.Basis.ToString(), e.ValuationDate),
+    };
+}
+
+/// <summary>#142: a missing rate «from → to» of the basis (Latest — <c>Date</c> null; Historical — the rate of <c>Date</c> or the closest earlier).</summary>
+public sealed record FinancialPlanMissingRateResponse(Guid FromCurrencyId, Guid ToCurrencyId, string Basis, DateOnly? Date);
 
 public sealed record FinancialPlanAppliedRateResponse(
     Guid FromCurrencyId, Guid ToCurrencyId, string Rate, DateOnly RateDate, string Basis, string Source);

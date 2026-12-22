@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { environment } from '../../../../../environments/environment';
 import { ThemeService } from '../../../../core/theme/theme.service';
 import { TEST_DUSK_ID, provideTestThemes } from '../../../../core/theme/theme.testing';
@@ -14,6 +14,20 @@ const page = <T>(data: T[]) => ({ data, pagination: { nextCursor: null, hasMore:
 
 describe('PlanningOverviewComponent (slot planning.overview)', () => {
   let httpMock: HttpTestingController;
+
+  // jsdom has no HTMLDialogElement.showModal/close (see dialog.component.spec.ts).
+  const dialogProto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  const original = { showModal: dialogProto['showModal'], close: dialogProto['close'] };
+  beforeAll(() => {
+    dialogProto['showModal'] = function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    dialogProto['close'] = function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+      this.dispatchEvent(new Event('close'));
+    };
+  });
+  afterAll(() => Object.assign(dialogProto, original));
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -80,28 +94,156 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     expect(root.querySelector('[data-card="planned"]')).not.toBeNull();
   });
 
-  it('Partial coverage and exclusions are short warnings with the source amount', async () => {
-    const fixture = await open();
+  // ------------------------------------------------------------------------------------------------ #142 (ADR-0031)
+
+  const rateKey = `rate:${FIXTURE_EUR}:${FIXTURE_USD}:latest`;
+  const issue = (root: HTMLElement) => root.querySelector<HTMLElement>(`[data-issue="${rateKey}"]`);
+  const click = (root: HTMLElement, selector: string) => (root.querySelector(selector) as HTMLElement).click();
+
+  /** 350 EUR of the account «Основной» are left out of cash and free at the end: no last rate EUR → USD. */
+  function planWithoutRate() {
     const plan = decemberFinancialPlan();
-    plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial', reasons: [] } : entry));
+    const reason = { code: 'RateMissing', kind: 'RateMissing' as const, scope: 'Metric' as const, text: 'Счета без курса не учтены', exclusionIds: [1], rateCurrencyId: null, planId: null, entryId: null };
+    plan.totals.coverage = plan.totals.coverage.map((entry) =>
+      entry.metric === 'CashBalance' || entry.metric === 'FreeBalance' ? { ...entry, status: 'Partial', reasons: [reason.text], details: [reason] } : entry,
+    );
     plan.exclusions = [
       {
-        sourceType: 'PlannedOccurrence',
-        plannedTransactionId: 'p-x',
-        occurrenceDate: '2026-12-02',
-        amount: { amount: '800', currencyId: 'c-xxx', currencyCode: 'XXX' },
-        valuationDate: null,
-        reason: 'Нет курса',
-        metrics: ['Forecast'],
+        id: 1,
+        reasonCode: 'RateMissing',
+        rate: { fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, basis: 'Latest', date: null },
+        sourceType: 'Account',
+        walletId: FIXTURE_WALLET,
+        accountId: 'a-1',
+        amount: { amount: '350', currencyId: FIXTURE_EUR },
+        valuationDate: '2026-12-06',
+        reason: 'Нет курса EUR → USD',
+        metrics: ['CashBalance', 'FreeBalance'],
       },
     ];
-    planRequests()[0].flush(plan);
+    return plan;
+  }
+
+  it('#142: the current month without exclusions shows no warning, no «Неполно» and no card badge', async () => {
+    const fixture = await open();
+    planRequests()[0].flush(decemberFinancialPlan());
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    const notice = root.querySelector('.notice--warning')!;
-    expect(text(notice as HTMLElement)).toContain('Прогноз: неполно');
-    expect(text(notice as HTMLElement)).toContain('800 XXX · нет курса');
-    expect(text(card(root, 'expected'))).toContain('неполно');
+    expect(root.querySelector('[data-issue]')).toBeNull();
+    expect(root.querySelector('.notice--warning')).toBeNull();
+    expect(root.querySelector('[data-card-note]')).toBeNull();
+    expect(text(root).toLowerCase()).not.toContain('неполно');
+  });
+
+  it('#142: a missing rate is explained once — the account, its amount, both amounts it affects — with the actions', async () => {
+    const fixture = await open();
+    planRequests()[0].flush(planWithoutRate());
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('[data-issue]')).toHaveLength(1);
+    expect(text(issue(root)!)).toContain('Нет курса EUR → USD');
+    expect(text(issue(root)!)).toContain('Затронуто: Деньги на 31.12.2026, Свободно на 31.12.2026');
+    expect(text(issue(root)!)).toContain('Счёт «Основной · EUR»350 EUR');
+    expect(text(card(root, 'end'))).toContain('Деньги, Свободно: не учтено 350 EUR — нет курса EUR → USD');
+    expect(card(root, 'planned').querySelector('[data-card-note]')).toBeNull();
+    expect(text(root).toLowerCase()).not.toContain('неполно');
+  });
+
+  it('#142: «Обновить курсы» without a result keeps the explanation and the actions and says what happened; the query stays', async () => {
+    const fixture = await open('/planning?month=2026-12&period=3&scope=AllWallets');
+    const [first] = planRequests();
+    first.flush(planWithoutRate());
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    click(root, '[data-issue-action="refresh-rates"]');
+    fixture.detectChanges();
+    expect(issue(root)!.getAttribute('aria-busy')).toBe('true');
+    const refresh = httpMock.expectOne(`${environment.apiBaseUrl}/exchange-rates/refresh`);
+    expect(refresh.request.method).toBe('POST');
+    refresh.flush({ lastSuccessfulUpdate: '2026-12-06T10:00:00Z', rates: [] });
+    fixture.detectChanges();
+
+    // The recalculation runs with the same period, currency and wallets.
+    const [again] = planRequests();
+    expect(again.request.params.toString()).toBe(first.request.params.toString());
+    expect(again.request.params.get('scope')).toBe('AllWallets');
+    expect(root.querySelector('[data-issue-status]')).toBeNull();
+    again.flush(planWithoutRate());
+    fixture.detectChanges();
+
+    expect(text(issue(root)!)).toContain('Нет курса EUR → USD');
+    expect(text(root.querySelector('[data-issue-status]') as HTMLElement)).toContain('Курсы обновлены, курса EUR → USD в источнике нет');
+    expect(issue(root)!.getAttribute('aria-busy')).toBe('false');
+    expect(root.querySelector('[data-issue-action="refresh-rates"]')).not.toBeNull();
+    expect(root.querySelector('[data-issue-action="enter-rate"]')).not.toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/planning?month=2026-12&period=3&scope=AllWallets');
+  });
+
+  it('#142: a failed refresh keeps the issue and shows the error; nothing is recalculated', async () => {
+    const fixture = await open();
+    planRequests()[0].flush(planWithoutRate());
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    click(root, '[data-issue-action="refresh-rates"]');
+    httpMock.expectOne(`${environment.apiBaseUrl}/exchange-rates/refresh`).flush({ title: 'Источник курсов недоступен' }, { status: 502, statusText: 'Bad Gateway' });
+    fixture.detectChanges();
+    expect(planRequests()).toHaveLength(0);
+    expect(text(root.querySelector('[data-issue-status]') as HTMLElement)).toContain('Источник курсов недоступен');
+    expect(root.querySelector('[data-issue-action="refresh-rates"]')).not.toBeNull();
+  });
+
+  it('#142: «Указать вручную» saves the rate of exactly this pair (no invented date) and the recalculation removes the fixed reason', async () => {
+    const fixture = await open();
+    planRequests()[0].flush(planWithoutRate());
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    click(root, '[data-issue-action="enter-rate"]');
+    fixture.detectChanges();
+    const dialog = root.querySelector('[data-manual-rate]') as HTMLElement;
+    expect(text(dialog)).toContain('1 EUR =');
+    expect(text(dialog)).toContain('Последний известный курс');
+    const input = dialog.querySelector('[data-manual-rate-input]') as HTMLInputElement;
+    input.value = '1,08';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    click(root, '[data-manual-rate-save] button');
+    fixture.detectChanges();
+
+    const save = httpMock.expectOne(`${environment.apiBaseUrl}/exchange-rates/manual`);
+    expect(save.request.method).toBe('PUT');
+    expect(save.request.body).toEqual({ fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, rate: '1.08', date: null });
+    save.flush({ fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, rate: '1.08', date: null, stored: { fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, rate: '1.08', isManual: true } });
+    fixture.detectChanges();
+    expect(root.querySelector('[data-manual-rate]')).toBeNull();
+
+    planRequests()[0].flush(decemberFinancialPlan());
+    fixture.detectChanges();
+    expect(root.querySelector('[data-issue]')).toBeNull();
+    expect(root.querySelector('[data-card-note]')).toBeNull();
+    expect(root.querySelector('[data-issue-status]')).toBeNull();
+  });
+
+  it('#142: a refused manual rate stays in the dialog with the server reason; the explanation stays on the page', async () => {
+    const fixture = await open();
+    planRequests()[0].flush(planWithoutRate());
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    click(root, '[data-issue-action="enter-rate"]');
+    fixture.detectChanges();
+    const input = root.querySelector('[data-manual-rate-input]') as HTMLInputElement;
+    input.value = '1.08';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    click(root, '[data-manual-rate-save] button');
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/exchange-rates/manual`)
+      .flush({ title: 'Курс нельзя сохранить', detail: 'Нет курса ни одной из валют к основной' }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(text(root.querySelector('[data-manual-rate-error]') as HTMLElement)).toContain('Нет курса ни одной из валют к основной');
+    expect(planRequests()).toHaveLength(0);
+    expect(issue(root)).not.toBeNull();
   });
 
   it('the period is the Обзор own `period` param: one request on entry, the matrix horizon does not change it', async () => {

@@ -165,6 +165,7 @@ test('Кабинет плана #100: переключение A→B с заде
     const dialog = await openCategoryLink(page);
     await expect(dialog.locator('[data-option]', { hasText: CATEGORY_PREFIX })).toHaveCount(CATEGORY_COUNT);
     await dialog.locator(`[data-option="${categoryIds[CATEGORY_COUNT - 1]}"]`).click();
+    await dialog.locator('[data-limit-amount]').fill('100');
     const save = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/template'));
     await dialog.locator('[data-link-submit] button').click();
     expect((await save).url()).toContain(`/financial-plans/${planB.id}/template`);

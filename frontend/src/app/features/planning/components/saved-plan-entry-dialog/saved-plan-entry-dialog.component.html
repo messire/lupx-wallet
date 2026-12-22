@@ -60,6 +60,17 @@
           </div>
         }
 
+        @if (categoryLimit()) {
+          <div class="entity-form" [formGroup]="limitForm" data-limit-form>
+            <app-field label="Лимит в месяц" [required]="mode() === 'link'">
+              <div class="input-suffix">
+                <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-limit-amount />
+                <span class="input-suffix__code">{{ currencyCode() }}</span>
+              </div>
+            </app-field>
+          </div>
+        }
+
         @if (phase() === 'created' && flow().error) {
           <div class="entry__warning" role="alert" data-record-created>
             <span>Запись создана, не добавлена в план · {{ flow().error }}</span>

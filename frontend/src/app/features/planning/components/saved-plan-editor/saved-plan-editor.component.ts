@@ -135,13 +135,16 @@ export class SavedPlanEditorComponent {
     return SAVED_PLAN_ENTRY_KIND_LABELS[row.kind];
   }
 
-  /** The template value: an amount, «По графику», «Без суммы» (#139: a legacy fund link) or unknown. */
   /** The row is an entry of the template (a month-only entry has no template amount). */
   inTemplate(row: SavedPlanMatrixRow): boolean {
     const keys = this.templateKeys();
     return keys === null || keys.has(rowKey(row));
   }
 
+  /**
+   * The template value: an amount, «По графику», «Без суммы» (#139: a legacy fund link) or unknown. #143: a category limit
+   * without a template amount (a plan made before #143) offers to set it once — «Задать лимит».
+   */
   templateText(row: SavedPlanMatrixRow): string {
     if (!this.inTemplate(row)) {
       return '—';
@@ -152,7 +155,7 @@ export class SavedPlanEditorComponent {
       case 'BySchedule':
         return 'По графику';
       case 'NoAmount':
-        return 'Без суммы';
+        return row.kind === 'BudgetCategory' && row.editAction.template.action === 'EditLimitAmount' && this.canEditTemplate(row) ? 'Задать лимит' : 'Без суммы';
       default:
         return '—';
     }

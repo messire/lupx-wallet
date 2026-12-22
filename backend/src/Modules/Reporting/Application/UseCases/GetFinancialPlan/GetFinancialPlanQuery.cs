@@ -207,9 +207,16 @@ public sealed class GetFinancialPlanQueryHandler(
         // months between asOf and From — to the month of To. The still expected planned expenses of a category are those
         // of the whole month, so the occurrences after To up to the end of its month are read as well.
         var budgetExecutions = await budgetAnalyticsSource.ListMonthExecutionsAsync(from < asOf ? from : asOf, to, cancellationToken);
-        var memberships = budgetExecutions.Count == 0
+        // #143 (ADR-0030): the composition of a category limit of an applied plan is read whether the months have budgets or not.
+        var categoryLimits = assignmentPlans.Any(p => p.Months.Any(m => m.Items.Any(i => i.Kind == PlanAssignmentKind.BudgetCategory)));
+        var memberships = budgetExecutions.Count == 0 && !categoryLimits
             ? []
             : await budgetAnalyticsSource.ListCategoryMembershipAsync(cancellationToken);
+        if (categoryLimits)
+        {
+            assignmentPlans = assignmentPlans.Select(p => WithCategoryCoverage(p, memberships)).ToList();
+        }
+
         // R1b (ADR-0020 §2): the budget choice of the months is the owner's (Budgeting) — read only when there are budgets.
         var selections = budgetExecutions.Count == 0
             ? []
@@ -218,7 +225,7 @@ public sealed class GetFinancialPlanQueryHandler(
         // The expected expenses of the whole month of To are needed by the budgets and, R4, by the everyday assignments of the
         // active plan (their residual is limit − actual − planned of the month), budgets or not (review of PR #90).
         var monthTailNeeded = budgetExecutions.Count > 0
-                              || assignmentPlans.Any(p => p.Months.Any(m => m.Items.Any(i => i.Kind == PlanAssignmentKind.Everyday)));
+                              || assignmentPlans.Any(p => p.Months.Any(m => m.Items.Count > 0));
         var budgetTail = monthTailNeeded && to < toMonthEnd && toMonthEnd >= asOf
             ? await planScheduleSource.ListScheduleAsync(to.AddDays(1), toMonthEnd, asOf, cancellationToken)
             : [];
@@ -305,6 +312,7 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.FundList.Select(f => f.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
             .Concat(assignmentPlans.Select(p => p.CurrencyId))
+            .Concat(assignmentPlans.SelectMany(p => p.Months).SelectMany(m => m.Items).Where(i => i.CurrencyId is not null).Select(i => i.CurrencyId!.Value))
             .Concat(fundBudgets.Select(b => b.CurrencyId))
             .Concat(fundContributions.Select(c => c.CurrencyId))
             .Distinct()
@@ -397,7 +405,33 @@ public sealed class GetFinancialPlanQueryHandler(
     private static DateOnly MonthStart(DateOnly date) => new(date.Year, date.Month, 1);
 
 
-    /// <summary>The assignments of a plan (everyday limits and budget category links); the other entries are references only.</summary>
+    /// <summary>
+    /// #143 (ADR-0030): the category limits of a plan with what the category covers — its types by the branches of the type tree
+    /// (#141; independent of any monthly budget), its current name and whether it is necessary. A category that no longer exists
+    /// limits nothing: its amount is dropped from the projection (the plan shows the link as unavailable).
+    /// </summary>
+    public static PlanAssignmentPlanInput WithCategoryCoverage(PlanAssignmentPlanInput plan, IReadOnlyList<ExpenseCategoryMembership> memberships)
+    {
+        var categories = memberships.ToDictionary(m => m.ExpenseCategoryId.Value);
+        return plan with
+        {
+            Months = plan.Months.Select(m => m with
+            {
+                Items = m.Items.Select(i => i.Kind != PlanAssignmentKind.BudgetCategory
+                    ? i
+                    : categories.TryGetValue(i.SourceId, out var category)
+                        ? i with
+                        {
+                            Name = i.Name.Length > 0 ? i.Name : category.Name,
+                            OperationTypeIds = category.OperationTypeIds,
+                            IsNecessary = category.IsNecessary,
+                        }
+                        : i with { Amount = null, CurrencyId = null }).ToList(),
+            }).ToList(),
+        };
+    }
+
+    /// <summary>The assignments of a plan (everyday limits and category limits); the other entries are references only.</summary>
     public static PlanAssignmentPlanInput ToAssignmentPlan(FinancialPlanDefinitionView plan) =>
         new PlanAssignmentPlanInput(plan.Id, plan.Name, plan.CurrencyId, plan.From, plan.To, plan.Months.Select(m => new PlanAssignmentMonthInput(
             m.Month,
@@ -408,7 +442,10 @@ public sealed class GetFinancialPlanQueryHandler(
                     e.SourceId,
                     e.Name ?? string.Empty,
                     e.Amount,
-                    e.OperationTypeIds.Select(t => new OperationTypeId(t)).ToList()))
+                    e.OperationTypeIds.Select(t => new OperationTypeId(t)).ToList())
+                {
+                    CurrencyId = e.Kind == FinancialPlanEntryKind.BudgetCategory && e.CurrencyId is { } currency ? new CurrencyId(currency) : null,
+                })
                 .ToList())).ToList())
         {
             FundBudgets = FundBudgetsOf(plan),

@@ -48,7 +48,10 @@ public sealed record FinancialPlanEntryView(
     /// <summary>#116 (ADR-0025 §1): the entry of this month comes from a month override, not from the template.</summary>
     public bool HasOverride { get; init; }
 
-    /// <summary>#126/#127: the currency of the amount of a debt repayment / goal saving item (null for the other kinds).</summary>
+    /// <summary>
+    /// #126/#127: the currency of the amount of a debt repayment / goal saving item. #143: of a category limit — only an amount
+    /// carried over by the migration without a rate (the currency of its budget); null — the plan currency.
+    /// </summary>
     public Guid? CurrencyId { get; init; }
 }
 
@@ -72,7 +75,15 @@ public sealed record FinancialPlanDefinitionView(
     FinancialPlanScopeKind Scope,
     string Status,
     int Version,
-    IReadOnlyList<FinancialPlanMonthView> Months);
+    IReadOnlyList<FinancialPlanMonthView> Months)
+{
+    /// <summary>
+    /// #143: the entries of the template in force now (what the column «Шаблон» edits) — the amount of a category limit is the
+    /// template's own, not derived from the months. Not stored in the history records.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<FinancialPlanEntryView> Template { get; init; } = [];
+}
 
 /// <summary>
 /// Read-only port of Planning for Reporting (ADR-0024 §3, #114; ADR-0001 way 3): the open plans of a range for the month-by-month
@@ -117,7 +128,10 @@ public sealed record FinancialPlanIntentView(
 /// Income, Expense, Reserve (fund contributions), Limit (everyday and budget limits) or Unknown (release blocker #98: a deleted
 /// planned transaction whose direction cannot be read — neither income nor an assignment).
 /// </param>
-/// <param name="Status">Ok, Unavailable, RateMissing, OutsideScope, NoBudget, Conflict.</param>
+/// <param name="Status">
+/// Ok, Unavailable, RateMissing, OutsideScope, Conflict, NoAmount (#143: a category limit without an amount in the month);
+/// NoBudget — only in revisions approved before #143.
+/// </param>
 public sealed record FinancialPlanExpandedItem(
     FinancialPlanEntryKind Kind,
     Guid SourceId,

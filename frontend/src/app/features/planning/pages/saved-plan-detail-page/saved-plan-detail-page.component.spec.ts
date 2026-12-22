@@ -487,50 +487,90 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       expect(el().querySelector('[data-item-dialog]')).not.toBeNull();
     });
 
-    it('№11: a limit of a budget category asks the month\'s budgets and writes into the one the user chose', () => {
-      const category = matrixRowFixture({
-        kind: 'BudgetCategory',
-        sourceId: 'cat-1',
-        name: 'Продукты',
-        group: 'Everyday',
-        direction: 'Limit',
-        template: { state: 'Unknown', amount: null },
-        editAction: { template: { action: 'CreateBudgetLimit', reason: null }, month: { action: 'CreateBudgetLimit', reason: null } },
+    describe('#143: a category limit is the plan\'s own amount', () => {
+      const categoryEntry = (amount: string | null) => ({ kind: 'BudgetCategory' as const, sourceId: 'cat-1', name: null, amount, operationTypeIds: [], excluded: false });
+      const categoryRow = (state: 'Amount' | 'NoAmount', amount: string | null) =>
+        matrixRowFixture({
+          kind: 'BudgetCategory',
+          sourceId: 'cat-1',
+          name: 'Продукты',
+          group: 'Everyday',
+          direction: 'Limit',
+          template: { state, amount },
+          editAction: {
+            template: { action: 'EditLimitAmount', reason: null, sourceCurrencyId: 'c-usd' },
+            month: { action: 'EditLimitAmount', reason: null, sourceCurrencyId: 'c-usd' },
+          },
+        });
+      function open(templateAmount: string | null, planned: string | null, hasOverride = false, overrides: SavedPlan['overrides'] = []): void {
+        const base = editorMatrix();
+        const item = {
+          ...base.months[1].items[0],
+          kind: 'BudgetCategory' as const,
+          sourceId: 'cat-1',
+          name: 'Продукты',
+          group: 'Everyday' as const,
+          status: 'Ok' as const,
+          hasOverride,
+          amounts: amounts({ planned, unavailable: { ...amounts().unavailable, planned: planned === null ? 'NoPlannedAmount' : null } }),
+        };
+        const plan = savedPlanFixture();
+        setUp(
+          { tab: 'editor' },
+          savedPlanFixture({ template: [...plan.template, categoryEntry(templateAmount)], overrides }),
+          editorMatrix({
+            rows: [...base.rows, categoryRow(templateAmount === null ? 'NoAmount' : 'Amount', templateAmount)],
+            months: [base.months[0], { ...base.months[1], items: [...base.months[1].items, item] }],
+          }),
+        );
+      }
+      function type(amount: string): void {
+        const dialog = el().querySelector<HTMLElement>('[data-item-dialog]')!;
+        const input = dialog.querySelector<HTMLInputElement>('[data-amount-input]')!;
+        input.value = amount;
+        input.dispatchEvent(new Event('input'));
+        dialog.querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
+      }
+
+      it('a plan made before #143 has no template amount: «Шаблон» offers to set it once and writes the template, no budget is touched', () => {
+        open(null, null);
+        const cell = el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-template-cell]')!;
+        expect(cell.textContent).toContain('Задать лимит');
+        expect(el().textContent).not.toContain('В бюджетах месяца нет лимита этой категории');
+        cell.click();
+        fixture.detectChanges();
+        type('100');
+        const put = take('/financial-plans/fp-1/template', 'PUT');
+        expect(put.request.body.entries).toContainEqual({ kind: 'BudgetCategory', sourceId: 'cat-1', amount: '100' });
+        expect(put.request.body.entries).toHaveLength(3);
+        put.flush(savedPlanFixture({ version: 4 }));
+        take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+        httpMock.expectNone((request) => request.url.includes('/budget'));
       });
-      const base = editorMatrix();
-      const item = { ...base.months[1].items[0], kind: 'BudgetCategory' as const, sourceId: 'cat-1', name: 'Продукты', group: 'Everyday' as const, status: 'NoBudget' as const, amounts: amounts({ planned: null }) };
-      setUp({ tab: 'editor' }, savedPlanFixture(), editorMatrix({ rows: [...base.rows, category], months: [base.months[0], { ...base.months[1], items: [...base.months[1].items, item] }] }));
-      el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
-      fixture.detectChanges();
-      expect(el().querySelector('[data-budget-loading]')).not.toBeNull();
-      take('/budget-selections/2027-01').flush({
-        id: 's', month: '2027-01', mode: 'Automatic', status: 'Consistent', selectedBudgetIds: [], effectiveBudgetIds: ['b-1', 'b-2'], conflictCategoryIds: [], missingBudgetIds: [], updatedAt: null,
-        budgets: [
-          { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true },
-          { budgetId: 'b-2', currencyId: 'c-usd', expenseCategoryIds: ['other'], isEffective: true },
-        ],
+
+      it('a month takes its own amount; the template and its other entries are sent back unchanged', () => {
+        open('100', '100');
+        el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
+        fixture.detectChanges();
+        type('150');
+        const put = take('/financial-plans/fp-1/months/2027-01', 'PUT');
+        expect(put.request.body.entries).toEqual([{ kind: 'BudgetCategory', sourceId: 'cat-1', amount: '150' }]);
+        put.flush(savedPlanFixture({ version: 4 }));
+        take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+        httpMock.expectNone((request) => request.url.includes('/budget'));
       });
-      fixture.detectChanges();
-      const dialog = el().querySelector<HTMLElement>('[data-item-dialog]')!;
-      const select = dialog.querySelector<HTMLSelectElement>('[data-budget-choice] select')!;
-      select.value = 'b-2';
-      select.dispatchEvent(new Event('change'));
-      const input = dialog.querySelector<HTMLInputElement>('[data-amount-input]')!;
-      input.value = '400';
-      input.dispatchEvent(new Event('input'));
-      dialog.querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
-      take('/budget-selections/2027-01').flush({
-        id: 's', month: '2027-01', mode: 'Automatic', status: 'Consistent', selectedBudgetIds: [], effectiveBudgetIds: ['b-1', 'b-2'], conflictCategoryIds: [], missingBudgetIds: [], updatedAt: null,
-        budgets: [
-          { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true },
-          { budgetId: 'b-2', currencyId: 'c-usd', expenseCategoryIds: ['other'], isEffective: true },
-        ],
+
+      it('«Вернуть к шаблону» removes only the month amount of the category; a template change keeps the month amounts of the other entries', () => {
+        const monthOverride = [{ month: '2027-01', closed: false, hasOverride: true, entries: [categoryEntry('150'), { kind: 'Everyday' as const, sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-food'], excluded: false }] }];
+        open('100', '150', true, monthOverride);
+        el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
+        fixture.detectChanges();
+        el().querySelector<HTMLElement>('[data-item-dialog] [data-item-reset] button')!.click();
+        const put = take('/financial-plans/fp-1/months/2027-01', 'PUT');
+        expect(put.request.body.entries).toEqual([{ kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-food'] }]);
+        put.flush(savedPlanFixture({ version: 4 }));
+        take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
       });
-      const put = take('/budgets/b-2/limits/cat-1', 'PUT');
-      expect(put.request.body).toEqual({ limit: '400' });
-      put.flush({});
-      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
-      take('/expense-categories').flush(page([]));
     });
   });
 

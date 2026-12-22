@@ -644,8 +644,8 @@ public enum PlanAssignmentStatus
     /// <summary>A closed month (its last day before asOf): only the assigned limit, no estimate.</summary>
     Closed,
 
-    /// <summary>A budget category link without a limit of that category in the chosen budgets of the month.</summary>
-    NoBudget,
+    /// <summary>#143: a category limit without an amount in the month (no override and no template amount): nothing is assumed.</summary>
+    NoAmount,
 
     /// <summary>
     /// An everyday assignment whose types overlap a category limited by a chosen budget of the month, or a linked category
@@ -660,9 +660,8 @@ public enum PlanAssignmentStatus
 /// <summary>
 /// An assignment of a month (R4) in the plan currency: the assigned limit, the actual expenses of its types in the scope (Latest
 /// rates), the still expected planned expenses and loan payments of its types, and the residual estimate
-/// max(0, limit − actual − planned) — for a budget link, the values of the budget category converted to the plan currency.
-/// <paramref name="InForecast"/> — its daily shares are part of the forecast (an everyday estimate; a budget link is already
-/// in the forecast through the budget and adds nothing).
+/// max(0, limit − actual − planned) — the same for an everyday assignment and a category limit (#143: the amount is the plan's).
+/// <paramref name="InForecast"/> — its daily shares are part of the forecast.
 /// </summary>
 public sealed record PlanAssignmentResult(
     DateOnly Month,
@@ -678,10 +677,13 @@ public sealed record PlanAssignmentResult(
     string? Reason)
 {
     /// <summary>
-    /// Release blocker #98: the operation types of the limit (of the everyday assignment, or of the budget category of a link;
-    /// empty when the month has no such category) — what the plan/fact matrix attributes to it. Not part of the API.
+    /// Release blocker #98: the operation types of the limit (of the everyday assignment, or the coverage of the category of a
+    /// category limit by the branches of the type tree — #141, #143) — what the plan/fact matrix attributes to it. Not part of the API.
     /// </summary>
     public IReadOnlyList<OperationTypeId> OperationTypeIds { get; init; } = [];
+
+    /// <summary>#143: the category of a category limit is necessary (the category's own flag). Not part of the API.</summary>
+    public bool IsNecessary { get; init; }
 }
 
 /// <summary>

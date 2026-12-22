@@ -120,9 +120,9 @@ of about a minute between them.
   link without a planned amount and without a fact (#139). в) June Продукты → 450 through the cell: the deviation is recomputed (UI = API),
   the previous history record has 400 (API and «История изменений»), a reload keeps mode, month and value. г) The answer of a
   create is lost (`route.fetch()`, then `abort('timedout')`): the record is found in «Связать» and linked, one POST. д) Another
-  plan (2028) is opened while the add is held: it has no link, the record exists. е) A category with a June budget (through the
-  API): the June cell writes the limit of that budget (`GET /budgets/{id}`), July — «Нет бюджета месяца» and a link to
-  `/planning/budgets?month=2027-07`. ж) `?tab=matrix` → «План/факт», `?revision=N` → the history with the record N. Screenshots
+  plan (2028) is opened while the add is held: it has no link, the record exists. е) A category limit (#143) with a June budget of 100 (through
+  the API): linked with the plan's own 300 — every month plans 300; the June cell → 250 only in June, the budget stays 100
+  (`GET /budgets/{id}`); July (no budget) is edited the same way; «Вернуть к шаблону» puts June back to 300. ж) `?tab=matrix` → «План/факт», `?revision=N` → the history with the record N. Screenshots
   into `E2E_SCREENSHOTS_DIR` (default `e2e/screenshots/issue116`): `<theme>_<width>_<editor|plan-fact>.png` for every theme at
   1440 and 390 px (no page overflow); `drawer-create`, `drawer-link`, `cell` — every theme at 1440, the first two themes at 390;
   `closed-month`, `history` — the first three themes at 1440. Removes everything it created and resets the clock.

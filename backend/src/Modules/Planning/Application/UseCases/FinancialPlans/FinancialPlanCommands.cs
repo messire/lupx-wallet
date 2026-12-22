@@ -356,14 +356,16 @@ public sealed class FinancialPlanReferences(
             plan.Status.ToString(), plan.Version,
             months.Select(m =>
             {
-                var monthOverrides = overrides.GetValueOrDefault(m.Month) ?? [];
                 return new FinancialPlanMonthView(
                     m.Month,
-                    m.Entries.Select(e => View(e, monthOverrides.Any(o => o.Key == e.Key))).ToList())
+                    m.Entries.Select(e => View(e, plan.IsOverridden(m.Month, e.Key))).ToList())
                 {
                     Excluded = excluded[m.Month].Select(e => View(e, true)).ToList(),
                 };
-            }).ToList());
+            }).ToList())
+        {
+            Template = plan.LatestTemplate().Select(e => View(e, false)).ToList(),
+        };
     }
 
     /// <summary>The current names of the sources of <paramref name="entries"/> (an everyday assignment — its own name).</summary>

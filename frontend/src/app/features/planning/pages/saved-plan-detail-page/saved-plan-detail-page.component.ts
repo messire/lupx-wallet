@@ -48,13 +48,7 @@ import {
   sign,
 } from '../../saved/saved-plan-cabinet.logic';
 import { SavedPlanLookups } from '../../saved/saved-plan-lookups.service';
-import {
-  BudgetChoiceRequiredError,
-  BudgetConflictError,
-  NoBudgetOfMonthError,
-  NoOccurrenceError,
-  SavedPlanSourceCommands,
-} from '../../saved/saved-plan-source-commands.service';
+import { NoOccurrenceError, SavedPlanSourceCommands } from '../../saved/saved-plan-source-commands.service';
 import {
   SAVED_PLAN_SCOPE_LABELS,
   SAVED_PLAN_STATUS_LABELS,
@@ -69,6 +63,8 @@ import {
   withEveryday,
   withEverydayAmount,
   withFundBudget,
+  withLimitAmount,
+  withMonthLimitAmount,
   withMonthFundBudget,
   withEverydayChanged,
   withMonthAmount,
@@ -194,7 +190,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
 
   readonly flow = new CreateAttachFlow({
     getPlan: (id) => this.api.get(id),
-    attach: (plan, kind, sourceId, where) => this.attach(plan, kind, sourceId, where),
+    attach: (plan, kind, sourceId, where, amount) => this.attach(plan, kind, sourceId, where, amount ?? null),
     currentPlan: () => (this.ready() ? this.plan() : null),
     attached: (plan) => {
       this.entryTarget.set(null);
@@ -678,16 +674,12 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
     const month = cell.month ? (matrix.months.find((m) => m.month === cell.month) ?? null) : null;
     const item = month ? monthItem(month, cell.row) : null;
-    let action = cell.month ? cell.row.editAction.month : cell.row.editAction.template;
-    if (cell.row.kind === 'BudgetCategory' && cell.month === null && action.action !== 'None') {
-      action = { action: 'None', reason: 'Лимит задаётся в бюджете месяца — выберите месяц' };
-    }
+    const action = cell.month ? cell.row.editAction.month : cell.row.editAction.template;
     const entry = cell.month
       ? (plan.months.find((m) => m.month.slice(0, 7) === cell.month)?.entries.find((e) => e.kind === cell.row.kind && e.sourceId === cell.row.sourceId) ??
         planEntry(plan, cell.row.kind, cell.row.sourceId))
       : planEntry(plan, cell.row.kind, cell.row.sourceId);
     this.itemError.set(null);
-    const budgetLimit = cell.row.kind === 'BudgetCategory' && cell.month !== null && (action.action === 'EditBudgetLimit' || action.action === 'CreateBudgetLimit');
     const context: ItemDialogContext = {
       mode: 'cell',
       row: cell.row,
@@ -705,24 +697,8 @@ export class SavedPlanDetailPageComponent implements OnInit {
             ? (item?.amounts.planned ?? null)
             : cell.row.template.amount,
       editFrom: plan.editFrom,
-      budget: budgetLimit && !(month?.closed ?? false) ? { status: 'loading' } : null,
     };
     this.itemContext.set(context);
-    if (context.budget && cell.month) {
-      // Review S5 №11: the budget of the limit by the rule of the month's choice (one / the user's choice / conflict / none).
-      const target = cell.month;
-      this.track(
-        this.sourceCommands.budgetTargetOf(cell.row.sourceId, target).subscribe({
-          next: (budget) => this.itemContext.update((current) => (current?.row.sourceId === cell.row.sourceId && current.month === target ? { ...current, budget } : current)),
-          error: (error: unknown) =>
-            this.itemContext.update((current) =>
-              current?.row.sourceId === cell.row.sourceId && current.month === target
-                ? { ...current, budget: { status: 'error', message: extractErrorMessage(error, 'Не удалось загрузить бюджеты месяца.') } }
-                : current,
-            ),
-        }),
-      );
-    }
   }
 
   closeItem(): void {
@@ -744,7 +720,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
     const onDone = (): void => this.itemContext.set(null);
     switch (command.type) {
       case 'amount':
-        this.runAmount(context, command.amount, command.budgetId ?? null, target, plan, onError, onDone);
+        this.runAmount(context, command.amount, target, plan, onError, onDone);
         return;
       case 'exclude':
         if (month) {
@@ -777,7 +753,6 @@ export class SavedPlanDetailPageComponent implements OnInit {
   private runAmount(
     context: ItemDialogContext,
     amount: string,
-    budgetId: string | null,
     target: PlanTarget,
     plan: SavedPlan,
     onError: (e: string) => void,
@@ -817,11 +792,15 @@ export class SavedPlanDetailPageComponent implements OnInit {
       case 'EditAmountFrom':
         this.sourceSave(this.sourceCommands.changeAmountFrom(row.sourceId, month ?? plan.editFrom, plan.to.slice(0, 7), amount), onError, onDone, 'PlannedTransaction');
         return;
-      case 'EditBudgetLimit':
-      case 'CreateBudgetLimit':
-        if (month) {
-          this.sourceSave(this.sourceCommands.setLimit(row.sourceId, month, amount, budgetId), onError, onDone, 'BudgetCategory');
-        }
+      case 'EditLimitAmount':
+        // #143: the amount of a category limit is the plan's own — the template or only this month; no budget is written.
+        this.save(
+          month === null
+            ? this.api.setTemplate(target.id, target.version, withLimitAmount(plan.template, row.sourceId, amount))
+            : this.api.setMonth(target.id, month, target.version, withMonthLimitAmount(plan, month, row.sourceId, amount)),
+          onError,
+          onDone,
+        );
         return;
       default:
         onError('Сумма не меняется здесь');
@@ -841,7 +820,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
       // An assignment without its name, amount and types anywhere in the plan cannot be written back: only the exclusion goes.
       return context.entry ? withMonthAmount(plan, month, context.entry, context.entry.amount ?? '0') : withoutMonthOverride(plan, month, kind, sourceId);
     }
-    return withMonthLink(plan, month, kind, sourceId);
+    return withMonthLink(plan, month, kind, sourceId, context.entry?.amount ?? null);
   }
 
   /**
@@ -932,7 +911,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
     command: Observable<unknown>,
     onError: (message: string) => void,
     onDone: () => void,
-    kind: 'PlannedTransaction' | 'BudgetCategory' | null = null,
+    kind: 'PlannedTransaction' | null = null,
   ): void {
     this.busy.set(true);
     this.saveState.set({ status: 'saving' });
@@ -954,14 +933,7 @@ export class SavedPlanDetailPageComponent implements OnInit {
         },
         error: (error: unknown) => {
           this.busy.set(false);
-          const message =
-            error instanceof NoBudgetOfMonthError
-              ? 'Нет бюджета месяца — создайте или выберите бюджет месяца'
-              : error instanceof BudgetConflictError
-                ? 'Категория в нескольких бюджетах месяца — выберите бюджет в бюджетах месяца'
-                : error instanceof BudgetChoiceRequiredError || error instanceof NoOccurrenceError
-                  ? error.message
-                  : extractErrorMessage(error, 'Не удалось сохранить источник.');
+          const message = error instanceof NoOccurrenceError ? error.message : extractErrorMessage(error, 'Не удалось сохранить источник.');
           this.saveState.set({ status: 'error', message });
           onError(message);
         },
@@ -1004,8 +976,8 @@ export class SavedPlanDetailPageComponent implements OnInit {
     }
   }
 
-  private attach(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, where: EntryWhere): Observable<SavedPlan> {
-    const write = attachWrite(plan, kind, sourceId, where);
+  private attach(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, where: EntryWhere, amount: string | null = null): Observable<SavedPlan> {
+    const write = attachWrite(plan, kind, sourceId, where, amount);
     if (write === null) {
       return of(plan);
     }

@@ -16,21 +16,6 @@
 
       @if (c.mode === 'cell' && amountEditable()) {
         <form class="entity-form" [formGroup]="amountForm" (ngSubmit)="submitAmount()" novalidate data-amount-form>
-          @if (budget(); as b) {
-            @if (b.status === 'choose') {
-              <label class="item__budget" data-budget-choice>
-                <span>Бюджет месяца</span>
-                <select aria-label="Бюджет месяца" (change)="chosenBudget.set($any($event.target).value || null)">
-                  <option value="" [selected]="chosenBudget() === null">Выберите бюджет</option>
-                  @for (option of b.budgets; track option.budgetId) {
-                    <option [value]="option.budgetId" [attr.data-budget-option]="option.budgetId">
-                      Бюджет {{ c.month ? monthLabel(c.month) : '' }} · {{ code(option.currencyId) }} · категорий {{ option.expenseCategoryIds.length }}
-                    </option>
-                  }
-                </select>
-              </label>
-            }
-          }
           <app-field [label]="c.month ? 'Сумма в месяце' : 'Сумма в шаблоне'" [required]="true" [hint]="itemAmount() ? '0 — пропуск месяца' : null">
             <div class="input-suffix">
               <input appFieldControl type="text" appAmountInput placeholder="0.00" formControlName="amount" data-amount-input />
@@ -51,9 +36,7 @@
           </div>
         </form>
       } @else if (c.mode === 'cell') {
-        @if (budget()?.status === 'loading') {
-          <p class="item__note muted" data-budget-loading>Бюджет месяца…</p>
-        } @else if (reason(); as why) {
+        @if (reason(); as why) {
           <p class="item__note" data-action-reason>{{ why }}</p>
         }
         @if (error()) {

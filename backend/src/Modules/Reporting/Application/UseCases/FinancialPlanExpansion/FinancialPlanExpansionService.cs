@@ -49,8 +49,8 @@ public sealed class FinancialPlanExpansionService(
     /// <summary>
     /// The pure part of the capture (ADR-0024 §5): the nominal intents of every reference of the open months (last day ≥ asOf),
     /// in the currency of the source. Planned transaction — the planned amount of each occurrence of the scope by its effective
-    /// date (key — the occurrence date; skipped — 0); loan — the amount of each schedule item by its due date; budget link — the
-    /// limit of the category in the chosen budget of the month (key yyyy-MM; no budget — no occurrence; two budgets — unknown);
+    /// date (key — the occurrence date; skipped — 0); loan — the amount of each schedule item by its due date; a category limit
+    /// (#143) keeps its amount in the plan itself, as an everyday assignment — nothing to capture;
     /// fund (a legacy «Fund» link) — not applicable: #139, a fund has no contribution schedule, its planned amount is set by the plan
     /// items «Накопление на цель» / «Погашение долгов» (Planning keeps the intents of the passed dates and drops the future ones).
     /// </summary>
@@ -62,9 +62,11 @@ public sealed class FinancialPlanExpansionService(
         {
             var monthEnd = month.Month.AddMonths(1).AddDays(-1);
             bool InMonth(DateOnly? date) => date is { } d && d >= month.Month && d <= monthEnd;
-            // #126/#127: a budget item keeps its planned amount in the plan itself (template versions by month) — nothing to capture.
+            // #126/#127, #143: a budget item and a category limit keep their planned amount in the plan itself (template versions
+            // by month, month overrides) — nothing to capture.
             foreach (var entry in month.Entries
-                         .Where(e => e.Kind is not (FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving))
+                         .Where(e => e.Kind is not (FinancialPlanEntryKind.Everyday or FinancialPlanEntryKind.BudgetCategory
+                             or FinancialPlanEntryKind.DebtRepayment or FinancialPlanEntryKind.GoalSaving))
                          .DistinctBy(e => (e.Kind, e.SourceId)))
             {
                 var occurrences = new List<FinancialPlanCapturedOccurrence>();
@@ -94,25 +96,6 @@ public sealed class FinancialPlanExpansionService(
                         }
 
                         break;
-                    case FinancialPlanEntryKind.BudgetCategory:
-                    {
-                        var label = month.Month.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
-                        var limits = result.Budgets.FirstOrDefault(b => b.Month == label)?.Budgets
-                            .Where(b => b.IsSelected)
-                            .SelectMany(b => b.Categories.Where(c => c.ExpenseCategoryId.Value == entry.SourceId).Select(c => (b.CurrencyId, c)))
-                            .ToList() ?? [];
-                        if (limits.Count == 1 && !limits[0].c.IsConflict)
-                        {
-                            occurrences.Add(new FinancialPlanCapturedOccurrence(label, month.Month, limits[0].c.Limit, limits[0].CurrencyId));
-                        }
-                        else if (limits.Count > 1 || limits.Any(l => l.c.IsConflict))
-                        {
-                            occurrences.Add(new FinancialPlanCapturedOccurrence(label, month.Month, null, null));
-                        }
-
-                        break;
-                    }
-
                     case FinancialPlanEntryKind.Fund:
                         notApplicable = true;
                         break;
@@ -131,7 +114,7 @@ public sealed class FinancialPlanExpansionService(
     /// The pure part: a calculated projection of the plan period mapped to the plan's entries by month, with the actual contributions
     /// of the funds of the plan scope by month (<paramref name="fundFacts"/>, plan currency; #139 — reserve movements netted).
     /// <para>Release blocker #98 — every assignment once: a planned transaction or loan of the month whose operation type is one of
-    /// a limit's of the same month (everyday assignment or budget category link) is inside that cap (<c>IncludedIn</c>); the limit
+    /// a limit's of the same month (everyday assignment or category limit) is inside that cap (<c>IncludedIn</c>); the limit
     /// is assigned max(cap, the scheduled amounts inside it) and the items inside it do not add to the month. A legacy «Fund» link
     /// is assigned its actual contribution of the month (#139: nothing is expected — a fund has no contribution schedule). A planned transaction whose direction cannot be read is <c>Unknown</c> — neither income nor an assignment.</para>
     /// </summary>
@@ -284,18 +267,20 @@ public sealed class FinancialPlanExpansionService(
             : new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, label, "Reserve", null, "RateMissing", "Нет курса");
     }
 
-    /// <summary>An everyday assignment or a budget link: its limit in the month (plan currency).</summary>
+    /// <summary>An everyday assignment or a category limit (#143): its limit in the month (plan currency); no amount — <c>NoAmount</c>.</summary>
     private static FinancialPlanExpandedItem Assignment(FinancialPlanEntryView entry, string name, PlanAssignmentResult? assignment)
     {
         if (assignment is null)
         {
-            return new FinancialPlanExpandedItem(entry.Kind, entry.SourceId, name, "Limit", entry.Amount, "Ok", null);
+            return new FinancialPlanExpandedItem(
+                entry.Kind, entry.SourceId, name, "Limit", entry.Amount,
+                entry.Kind == FinancialPlanEntryKind.BudgetCategory && entry.Amount is null ? "NoAmount" : "Ok", null);
         }
 
         var status = assignment.Status switch
         {
             PlanAssignmentStatus.Ok or PlanAssignmentStatus.Closed => "Ok",
-            PlanAssignmentStatus.NoBudget => "NoBudget",
+            PlanAssignmentStatus.NoAmount => "NoAmount",
             PlanAssignmentStatus.Conflict => "Conflict",
             _ => "RateMissing",
         };
@@ -306,7 +291,7 @@ public sealed class FinancialPlanExpansionService(
 
 /// <summary>
 /// Release blocker #98 (ADR-0020 §2 «Бюджет — лимит, не дополнительный платёж»; ADR-0025): which limit of a month a planned
-/// transaction or a loan payment is inside of. A limit — an everyday assignment or a budget category link of the month with a
+/// transaction or a loan payment is inside of. A limit — an everyday assignment or a category limit of the month with a
 /// known amount (Ok or Conflict) — covers the operation types of the assignment (<see cref="PlanAssignmentResult.OperationTypeIds"/>);
 /// a planned transaction is inside it by its operation type, a loan by its expense type (R1b). The first such limit of the month
 /// (entry order) wins. Pure.

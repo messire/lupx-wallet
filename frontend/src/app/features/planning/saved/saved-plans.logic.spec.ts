@@ -1,5 +1,7 @@
 import { SavedPlanEntry } from '../../../data-access/financial-plans/financial-plans-api.models';
 import {
+  attachWrite,
+  entryWrite,
   monthExcluded,
   monthLabel,
   monthOverrideKeys,
@@ -10,7 +12,9 @@ import {
   templateWrite,
   withEveryday,
   withEverydayAmount,
+  withLimitAmount,
   withLink,
+  withMonthLimitAmount,
   withMonthAmount,
   withMonthEveryday,
   withMonthExcluded,
@@ -96,5 +100,55 @@ describe('saved plans logic', () => {
     expect(withoutMonthOverride(plan, '2027-02', 'PlannedTransaction', 'p-1')).toEqual([]);
     expect([...monthOverrideKeys(plan, '2027-03')]).toEqual(['Everyday:e-1']);
     expect(monthExcluded(plan, '2027-02').map((entry) => entry.sourceId)).toEqual(['p-1']);
+  });
+
+  describe('#143: a category limit keeps the plan\'s own amount', () => {
+    const category = (amount: string | null, currencyId?: string): SavedPlanEntry => ({ kind: 'BudgetCategory', sourceId: 'cat', name: null, amount, operationTypeIds: [], excluded: false, currencyId });
+
+    it('the amount of the template is sent back with every write (an explicit 0 too); a limit without an amount stays without it', () => {
+      expect(templateWrite([category('100'), category('0'), category(null)])).toEqual([
+        { kind: 'BudgetCategory', sourceId: 'cat', amount: '100' },
+        { kind: 'BudgetCategory', sourceId: 'cat', amount: '0' },
+        { kind: 'BudgetCategory', sourceId: 'cat' },
+      ]);
+      // Another entry of the template changes: the limit of the category is not lost.
+      expect(withEverydayAmount([everyday, category('100')], 'e-1', '700')[1]).toEqual({ kind: 'BudgetCategory', sourceId: 'cat', amount: '100' });
+    });
+
+    it('the template amount and the month amount are written apart; the other months and entries are not touched', () => {
+      expect(withLimitAmount([everyday, category(null)], 'cat', ' 120 ')).toEqual([
+        { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '600', operationTypeIds: ['t-1'] },
+        { kind: 'BudgetCategory', sourceId: 'cat', amount: '120' },
+      ]);
+      const plan = { overrides: [{ month: '2027-02', closed: false, hasOverride: true, entries: [category('150'), { ...everyday, amount: '900' }] }] };
+      expect(withMonthLimitAmount(plan, '2027-02', 'cat', '0')).toEqual([
+        { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-1'] },
+        { kind: 'BudgetCategory', sourceId: 'cat', amount: '0' },
+      ]);
+      expect(withMonthLimitAmount(plan, '2027-03', 'cat', '80')).toEqual([{ kind: 'BudgetCategory', sourceId: 'cat', amount: '80' }]);
+      // «Вернуть к шаблону»: only the month amount of the category goes.
+      expect(withoutMonthOverride(plan, '2027-02', 'BudgetCategory', 'cat')).toEqual([
+        { kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-1'] },
+      ]);
+    });
+
+    it('a month amount carried over in the budget currency (no rate) is sent back as stored when another entry of the month changes', () => {
+      expect(entryWrite(category('90', 'c-gbp'))).toEqual({ kind: 'BudgetCategory', sourceId: 'cat', amount: '90', currencyId: 'c-gbp' });
+      const plan = { overrides: [{ month: '2027-02', closed: false, hasOverride: true, entries: [category('90', 'c-gbp')] }] };
+      expect(withMonthExcluded(plan, '2027-02', 'Loan', 'l-1')[0]).toEqual({ kind: 'BudgetCategory', sourceId: 'cat', amount: '90', currencyId: 'c-gbp' });
+    });
+
+    it('a category is linked with its amount (the template or one month); linked again — nothing to write', () => {
+      expect(withLink([everyday], 'BudgetCategory', 'cat', '100')[1]).toEqual({ kind: 'BudgetCategory', sourceId: 'cat', amount: '100' });
+      expect(withLink([everyday], 'BudgetCategory', 'cat')[1]).toEqual({ kind: 'BudgetCategory', sourceId: 'cat' });
+      expect(withLink([everyday], 'Loan', 'l-1', '100')[1]).toEqual({ kind: 'Loan', sourceId: 'l-1' });
+      const plan = { template: [everyday], overrides: [] };
+      expect(attachWrite(plan, 'BudgetCategory', 'cat', { scope: 'month', month: '2027-02' }, '70')).toEqual({
+        scope: 'month',
+        month: '2027-02',
+        entries: [{ kind: 'BudgetCategory', sourceId: 'cat', amount: '70' }],
+      });
+      expect(attachWrite({ template: [category('100')], overrides: [] }, 'BudgetCategory', 'cat', { scope: 'template' }, '70')).toBeNull();
+    });
   });
 });

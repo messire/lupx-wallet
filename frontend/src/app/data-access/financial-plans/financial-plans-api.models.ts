@@ -24,7 +24,10 @@ export interface SavedPlanEntry {
   amount: string | null;
   operationTypeIds: string[];
   excluded: boolean;
-  /** #126/#127: the currency of a DebtRepayment/GoalSaving amount; null for the other kinds. */
+  /**
+   * #126/#127: the currency of a DebtRepayment/GoalSaving amount. #143: of a category limit (BudgetCategory) — only an amount
+   * carried over from a monthly budget in another currency without a rate; null — the plan currency.
+   */
   currencyId?: string | null;
 }
 
@@ -36,7 +39,7 @@ export interface SavedPlanEntryWrite {
   amount?: string | null;
   operationTypeIds?: string[] | null;
   excluded?: boolean | null;
-  /** #126/#127: required for DebtRepayment/GoalSaving. */
+  /** #126/#127: required for DebtRepayment/GoalSaving. #143: BudgetCategory — only as stored (an amount carried over without a rate). */
   currencyId?: string | null;
 }
 
@@ -120,7 +123,8 @@ export interface SavedPlanItemRef {
   kind: 'Everyday' | 'BudgetCategory';
   sourceId: string;
 }
-export type SavedPlanItemStatus = 'Ok' | 'Unavailable' | 'RateMissing' | 'OutsideScope' | 'NoBudget' | 'Conflict' | 'NotForecast';
+/** #143: NoAmount — a category limit without an amount in the month; NoBudget — only in revisions stored before #143. */
+export type SavedPlanItemStatus = 'Ok' | 'Unavailable' | 'RateMissing' | 'OutsideScope' | 'NoAmount' | 'NoBudget' | 'Conflict' | 'NotForecast';
 
 export interface SavedPlanExpansionItem {
   kind: SavedPlanEntryKind;
@@ -198,7 +202,6 @@ export type SavedPlanMatrixReason =
   | 'IntentUnknown'
   | 'RateMissing'
   | 'SourceUnavailable'
-  | 'NoBudget'
   | 'Conflict'
   | 'Partial'
   | 'Period'
@@ -257,7 +260,7 @@ export interface SavedPlanMatrixDetail {
   label: string | null;
 }
 
-export type SavedPlanMatrixItemStatus = Exclude<SavedPlanItemStatus, 'NotForecast'> | 'Excluded';
+export type SavedPlanMatrixItemStatus = Exclude<SavedPlanItemStatus, 'NotForecast' | 'NoAmount' | 'NoBudget'> | 'Excluded';
 
 export type SavedPlanMatrixGroupName = 'Income' | 'Payments' | 'Everyday' | 'Goals' | 'Unknown';
 
@@ -419,8 +422,7 @@ export type SavedPlanMatrixEditActionName =
   | 'EditEverydayAmount'
   | 'EditOccurrenceAmount'
   | 'EditAmountFrom'
-  | 'EditBudgetLimit'
-  | 'CreateBudgetLimit'
+  | 'EditLimitAmount'
   | 'EditItemAmount'
   | 'OpenSource'
   | 'None';
@@ -429,7 +431,7 @@ export interface SavedPlanMatrixEditAction {
   action: SavedPlanMatrixEditActionName;
   reason: string | null;
   /**
-   * The currency of the source's own amount (planned transaction, budget of the month), when known: `Edit*` only in the plan
+   * The currency of the source's own amount (planned transaction), when known: `Edit*` only in the plan
    * currency; another one — `OpenSource` with the reason (review S5, C3). Null — Everyday, fund, loan or unknown.
    */
   sourceCurrencyId?: string | null;

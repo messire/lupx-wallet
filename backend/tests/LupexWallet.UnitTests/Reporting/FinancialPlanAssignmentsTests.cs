@@ -20,6 +20,7 @@ public sealed class FinancialPlanAssignmentsTests
     private static readonly AccountId Cash = AccountId.New();
     private static readonly OperationTypeId Food = OperationTypeId.New();
     private static readonly OperationTypeId Cafe = OperationTypeId.New();
+    private static readonly OperationTypeId FoodChild = OperationTypeId.New();
     private static readonly ExpenseCategoryId FoodCategory = ExpenseCategoryId.New();
     private static readonly Guid PlanId = Guid.NewGuid();
     private static readonly Guid FoodKey = Guid.NewGuid();
@@ -43,7 +44,13 @@ public sealed class FinancialPlanAssignmentsTests
     private static FinancialPlanEntryView Everyday(decimal amount, params OperationTypeId[] types) =>
         new(FinancialPlanEntryKind.Everyday, FoodKey, "Еда", amount, (types.Length > 0 ? types : [Food]).Select(t => t.Value).ToList());
 
-    private static FinancialPlanEntryView BudgetLink() => new(FinancialPlanEntryKind.BudgetCategory, FoodCategory.Value, null, null, []);
+    /// <summary>#143: a category limit of the plan — its own amount (null — not set), the types come from the category.</summary>
+    private static FinancialPlanEntryView CategoryLimit(decimal? amount, CurrencyId? currency = null) =>
+        new(FinancialPlanEntryKind.BudgetCategory, FoodCategory.Value, null, amount, []) { CurrencyId = currency?.Value };
+
+    /// <summary>The category «Продукты» covers Food and its child type (#141), whatever the monthly budgets hold.</summary>
+    private static readonly LupexWallet.Budgeting.Application.ExpenseCategoryMembership[] Memberships =
+        [new(FoodCategory, "Продукты", true, [Food, FoodChild])];
 
     /// <summary>An open saved plan of 3 months (by default December–February, SpendableIncluded, USD) with the same entries each month.</summary>
     private static FinancialPlanDefinitionView SavedPlan(
@@ -95,7 +102,7 @@ public sealed class FinancialPlanAssignmentsTests
             AsOf, from, to, ReportingScopePolicy.Resolve(PlanScopeKind.SpendableIncluded, Wallets()), accounts, closings,
             (occurrences ?? []).ToList(), [], (ledger ?? []).ToList(), [], Budgets: (budgets ?? []).ToList())
         {
-            AssignmentPlans = application.AssignmentPlans,
+            AssignmentPlans = application.AssignmentPlans.Select(p => GetFinancialPlanQueryHandler.WithCategoryCoverage(p, Memberships)).ToList(),
             PlanConflicts = application.Conflicts,
         };
         var rates = new PlanRateTable.Builder(Usd, AsOf).WithLatest(Eur, 1.1m, AsOf).WithCode(NoRate, "XTS").Build();
@@ -172,20 +179,67 @@ public sealed class FinancialPlanAssignmentsTests
     }
 
     [Fact]
-    public void Budget_link_does_not_double_the_budget_and_bounds_B_by_its_estimate()
+    public void Category_limit_100_without_any_budget_is_in_the_forecast_and_counts_a_child_type()
     {
-        var (withLink, plan) = Calculate(SavedPlan(items: BudgetLink()), budgets: [Budget(600m)]);
-        var (budgetOnly, _) = Calculate(null, budgets: [Budget(600m)]);
+        // #143 п. 1: no monthly budget at all; an expense of 35 by a child type of the category (#141).
+        var (daily, plan) = Calculate(SavedPlan(items: CategoryLimit(100m)), ledger: [Expense(AsOf, 35m, FoodChild)]);
 
-        plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(600m);
-        withLink.FreeEnd.Should().Be(budgetOnly.FreeEnd).And.Be(1000m);
-        withLink.AssignedBudget.Amount.Should().Be(600m);
-        withLink.DailyLimit.Amount.Should().Be(30m);
-        budgetOnly.DailyLimit.Amount.Should().Be(80m);
-        var link = plan.Assignments().Single(i => i.Month == D(12, 1));
-        link.Name.Should().Be("Продукты");
-        link.Limit.Should().Be(600m);
-        link.InForecast.Should().BeTrue();
+        var limit = plan.Assignments().Single(i => i.Month == D(12, 1));
+        limit.Status.Should().Be(PlanAssignmentStatus.Ok);
+        limit.Name.Should().Be("Продукты");
+        limit.Limit.Should().Be(100m);
+        limit.Actual.Should().Be(35m);
+        limit.Estimate.Should().Be(65m);
+        limit.InForecast.Should().BeTrue();
+        limit.OperationTypeIds.Should().BeEquivalentTo([Food, FoodChild]);
+        plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(65m);
+        daily.AssignedBudget.Amount.Should().Be(65m);
+        daily.AssignedBudget.Reasons.Should().BeEmpty();
+        // The months without a fact keep the whole amount.
+        plan.Assignments().Should().OnlyContain(i => i.Limit == 100m);
+    }
+
+    [Fact]
+    public void Category_limit_100_and_a_budget_of_200_for_the_same_category_put_one_limit_in_the_forecast()
+    {
+        // #143 п. 4: the plan shows 100, the budget shows 200, the forecast takes the plan's amount once.
+        var (withLimit, plan) = Calculate(SavedPlan(items: CategoryLimit(100m)), budgets: [Budget(200m)]);
+        var (budgetOnly, budgetPlan) = Calculate(null, budgets: [Budget(200m)]);
+
+        plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(100m);
+        budgetPlan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(200m);
+        withLimit.FreeEnd.Should().Be(1500m);
+        budgetOnly.FreeEnd.Should().Be(1400m);
+        var limit = plan.Assignments().Single(i => i.Month == D(12, 1));
+        limit.Limit.Should().Be(100m);
+        limit.Status.Should().Be(PlanAssignmentStatus.Ok);
+        limit.InForecast.Should().BeTrue();
+        var budget = plan.Budgets.Single(b => b.Month == "2026-12").Budgets.Single().Categories.Single();
+        budget.Limit.Should().Be(200m);
+        budget.Estimate.Should().Be(200m);
+        budget.EstimateInForecast.Should().BeFalse("the plan's own limit of the category replaces the budget's estimate in the forecast");
+        withLimit.AssignedBudget.Amount.Should().Be(100m);
+        withLimit.AssignedBudget.Reasons.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Category_limit_of_a_necessary_category_stays_in_the_mandatory_trajectory()
+    {
+        var necessary = Memberships[0] with { IsNecessary = true };
+        var application = GetFinancialPlanQueryHandler.ApplyOpenPlans([SavedPlan(items: CategoryLimit(100m))], PlanScopeKind.SpendableIncluded, D(12, 1), D(12, 31), AsOf);
+        var item = GetFinancialPlanQueryHandler.WithCategoryCoverage(application.AssignmentPlans.Single(), [necessary]).Months[0].Items.Single();
+
+        item.IsNecessary.Should().BeTrue();
+        item.OperationTypeIds.Should().BeEquivalentTo([Food, FoodChild]);
+    }
+
+    [Fact]
+    public void Category_limit_of_a_deleted_category_limits_nothing()
+    {
+        var application = GetFinancialPlanQueryHandler.ApplyOpenPlans([SavedPlan(items: CategoryLimit(100m))], PlanScopeKind.SpendableIncluded, D(12, 1), D(12, 31), AsOf);
+        var item = GetFinancialPlanQueryHandler.WithCategoryCoverage(application.AssignmentPlans.Single(), []).Months[0].Items.Single();
+
+        item.Amount.Should().BeNull();
     }
 
     [Fact]
@@ -203,13 +257,46 @@ public sealed class FinancialPlanAssignmentsTests
     }
 
     [Fact]
-    public void Budget_link_without_a_budget_in_the_month_bounds_nothing()
+    public void Category_limit_without_an_amount_bounds_nothing_and_warns_about_nothing()
     {
-        var (daily, plan) = Calculate(SavedPlan(items: BudgetLink()));
+        // #143: a link made before it whose template was never set — no amount is not a 0 and not the limit of a budget.
+        var (daily, plan) = Calculate(SavedPlan(items: CategoryLimit(null)), budgets: [Budget(600m)]);
 
-        plan.Assignments().Single(i => i.Month == D(12, 1)).Status.Should().Be(PlanAssignmentStatus.NoBudget);
+        var limit = plan.Assignments().Single(i => i.Month == D(12, 1));
+        limit.Status.Should().Be(PlanAssignmentStatus.NoAmount);
+        limit.Limit.Should().BeNull();
+        limit.Reason.Should().BeNull();
         daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.NoAssignments);
+        daily.AssignedBudget.Reasons.Should().BeEmpty();
+        // The budget of the month is still in the forecast: the plan replaces nothing.
+        plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(600m);
+        plan.Budgets.Single(b => b.Month == "2026-12").Budgets.Single().Categories.Single().EstimateInForecast.Should().BeTrue();
         daily.DailyLimit.Amount.Should().Be(80m);
+    }
+
+    [Fact]
+    public void Category_limit_of_zero_is_a_known_limit_not_an_absent_one()
+    {
+        var (daily, plan) = Calculate(SavedPlan(items: CategoryLimit(0m)), budgets: [Budget(600m)]);
+
+        var limit = plan.Assignments().Single(i => i.Month == D(12, 1));
+        limit.Status.Should().Be(PlanAssignmentStatus.Ok);
+        limit.Limit.Should().Be(0m);
+        limit.Estimate.Should().Be(0m);
+        plan.Forecast.Days.Sum(d => d.BudgetOutflow).Should().Be(0m);
+        daily.AssignedBudget.Status.Should().Be(DailyAssignedBudgetStatus.Applied);
+        daily.AssignedBudget.Amount.Should().Be(0m);
+    }
+
+    [Fact]
+    public void Category_limit_carried_over_in_another_currency_is_converted_by_the_latest_rate()
+    {
+        // 100 EUR at 1.1 → 110 USD: an amount the migration of #143 could not convert is converted on reading.
+        var (_, plan) = Calculate(SavedPlan(items: CategoryLimit(100m, Eur)));
+
+        var limit = plan.Assignments().Single(i => i.Month == D(12, 1));
+        limit.Limit.Should().Be(110m);
+        limit.Status.Should().Be(PlanAssignmentStatus.Ok);
     }
 
     [Fact]
@@ -255,13 +342,15 @@ public sealed class FinancialPlanAssignmentsTests
     }
 
     [Fact]
-    public void Unknown_budget_link_B_is_unknown_even_when_free_coverage_is_complete()
+    public void Category_limit_without_a_rate_is_unknown_and_the_error_is_not_hidden()
     {
-        // A budget link whose budget has no rate: B is unknown whatever the coverage of the free trajectory.
-        var noRateBudget = new PlanBudgetInput(
-            BudgetId.New(), D(12, 1), NoRate, [new PlanBudgetCategoryInput(FoodCategory, "Продукты", 600m, 0m, [Food])], 0m, 0);
-        var (daily, _) = Calculate(SavedPlan(items: BudgetLink()), balance: 1000m, budgets: [noRateBudget]);
+        // #143: a real conversion error stays visible — B is unknown whatever the coverage of the free trajectory.
+        var (daily, plan) = Calculate(SavedPlan(items: CategoryLimit(600m, NoRate)), balance: 1000m);
 
+        var limit = plan.Assignments().Single(i => i.Month == D(12, 1));
+        limit.Status.Should().Be(PlanAssignmentStatus.RateMissing);
+        limit.Limit.Should().BeNull();
+        limit.Reason.Should().Be("Нет курса валюты лимита");
         daily.AssignedBudget.Blocking.Should().BeTrue();
         ((decimal?)daily.AvailableToMonthEnd).Should().BeNull();
         daily.AvailableCoverage.Status.Should().Be(PlanCoverageStatus.Partial);

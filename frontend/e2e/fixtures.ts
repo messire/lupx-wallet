@@ -630,7 +630,7 @@ export async function addPlanEveryday(page: Page, options: { name: string; amoun
 }
 
 /** #116: links an existing source to the template through «+ <group>» → «Связать существующую» of the editor. */
-export async function linkPlanSource(page: Page, options: { group: string; kind?: string; search: string; id: string }): Promise<void> {
+export async function linkPlanSource(page: Page, options: { group: string; kind?: string; search: string; id: string; limit?: string }): Promise<void> {
   await page.locator(`[data-editor] [data-add="${options.group}"]`).first().click();
   const dialog = page.locator('[data-entry-dialog]');
   await expect(dialog).toBeVisible();
@@ -645,6 +645,10 @@ export async function linkPlanSource(page: Page, options: { group: string; kind?
   await dialog.locator('[data-entry-search]').fill(options.search);
   await dialog.locator(`[data-option="${options.id}"]`).click();
   await expect(dialog.locator(`[data-option="${options.id}"]`)).toHaveAttribute('aria-selected', 'true');
+  if (options.limit !== undefined) {
+    // #143: a category limit takes the plan's own amount when it is linked.
+    await dialog.locator('[data-limit-amount]').fill(options.limit);
+  }
   await dialog.locator('[data-link-submit] button').click();
   await expect(dialog).toBeHidden();
   await expect(page.locator(`[data-editor] [data-row][data-source="${options.id}"]`)).toBeVisible();

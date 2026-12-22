@@ -1219,6 +1219,12 @@ public static class FinancialPlanCalculator
 
             /// <summary>R1b: the budget is in the month's choice.</summary>
             public bool IsSelected { get; init; } = true;
+
+            /// <summary>
+            /// #143 (ADR-0030): the applied saved plan has its own limit for this category in the month — the plan's amount is the one
+            /// in the forecast, the estimate of the budget stays in the budgets block only (one limit once, never both).
+            /// </summary>
+            public bool SupersededByPlan { get; init; }
         }
 
         /// <summary>Digits of a daily share: rounded down, the remainder goes to the last day of the month (ADR-0017 §13).</summary>
@@ -1256,6 +1262,12 @@ public static class FinancialPlanCalculator
                 .Select(i => (Item: i, Loan: loanTypes[i.LoanId!.Value], Projection: OverduePolicy.Carry(i.EffectiveDate!.Value, _asOf)))
                 .ToList();
             var selections = input.BudgetSelectionList.ToDictionary(s => new DateOnly(s.Month.Year, s.Month.Month, 1));
+            // #143: the category limits of the applied plans (an amount is set) — their months take the plan's amount, not the budget's.
+            var planLimits = input.AssignmentPlans
+                .SelectMany(p => p.Months.SelectMany(m => m.Items
+                    .Where(i => i.Kind == PlanAssignmentKind.BudgetCategory && i.Amount is not null)
+                    .Select(i => (m.Month, i.SourceId))))
+                .ToHashSet();
 
             foreach (var budget in input.BudgetList.OrderBy(b => b.Month))
             {
@@ -1266,6 +1278,7 @@ public static class FinancialPlanCalculator
                 foreach (var category in budget.Categories)
                 {
                     var conflict = selection?.ConflictCategoryIds.Contains(category.ExpenseCategoryId) ?? false;
+                    var superseded = planLimits.Contains((monthStart, category.ExpenseCategoryId.Value));
                     if (monthEnd < _asOf)
                     {
                         _budgetEstimates.Add(new BudgetEstimateState(
@@ -1273,6 +1286,7 @@ public static class FinancialPlanCalculator
                         {
                             IsConflict = conflict,
                             IsSelected = budgetSelected,
+                            SupersededByPlan = superseded,
                         });
                         continue;
                     }
@@ -1283,7 +1297,8 @@ public static class FinancialPlanCalculator
                     // #95 (ADR-0020 §2): a budget left out of the month's choice, or a conflicting category, never enters the
                     // forecast — an amount it misses (no rate) leaves only the budgets block incomplete, not the forecast or the
                     // (mandatory) trajectory of the chosen budgets.
-                    PlanMetric[] missingMetrics = budgetSelected && !conflict ? [PlanMetric.Budgets, PlanMetric.Forecast] : [PlanMetric.Budgets];
+                    // #143: nor does the estimate of a category the applied plan limits itself.
+                    PlanMetric[] missingMetrics = budgetSelected && !conflict && !superseded ? [PlanMetric.Budgets, PlanMetric.Forecast] : [PlanMetric.Budgets];
                     foreach (var (o, _) in expected.Where(x => x.Projection >= monthStart && x.Projection <= monthEnd
                                                                && types.Contains(x.Occurrence.OperationTypeId)))
                     {
@@ -1322,13 +1337,14 @@ public static class FinancialPlanCalculator
                         {
                             IsConflict = conflict,
                             IsSelected = budgetSelected,
+                            SupersededByPlan = superseded,
                         });
                         continue;
                     }
 
                     var estimate = Math.Max(0m, category.Limit - category.Actual - planned);
                     // R1b (ADR-0020 §2): only the chosen budgets, and a category limited by two of them is not summed.
-                    var inForecast = _scope.UnassignedInScope && budgetSelected && !conflict;
+                    var inForecast = _scope.UnassignedInScope && budgetSelected && !conflict && !superseded;
                     var estimateRateMissing = false;
                     if (inForecast && estimate > 0m)
                     {
@@ -1358,6 +1374,7 @@ public static class FinancialPlanCalculator
                     {
                         IsConflict = conflict,
                         IsSelected = budgetSelected,
+                        SupersededByPlan = superseded,
                     });
                 }
             }
@@ -1385,10 +1402,13 @@ public static class FinancialPlanCalculator
         /// actual expenses of its types in the scope from the 1st to min(asOf, month end) by Latest rates, still expected planned
         /// expenses and loan payments of its types (as for a budget, ADR-0017 §13), residual estimate
         /// max(0, limit − actual − planned) spread evenly from max(asOf, 1st) to the month end as a discretionary outflow (not in
-        /// the mandatory trajectory — B bounds the daily limit instead, no double deduction). A budget category link only reads
-        /// the category's values from the chosen budgets of the month: the budget estimate is already in the forecast, nothing
-        /// is added (one limit once). An everyday assignment overlapping a category of a chosen budget of the month is not in
-        /// the forecast (Conflict). A closed month has only its limit.
+        /// the mandatory trajectory — B bounds the daily limit instead, no double deduction). A category limit (#143, ADR-0030) is
+        /// calculated by the same rules: its amount is the plan's own (the override of the month, then the template; absent —
+        /// <see cref="PlanAssignmentStatus.NoAmount"/>, nothing is assumed), its types are the coverage of the category by the
+        /// branches of the type tree (#141), whatever the monthly budgets hold; a budget of the month that limits the same category
+        /// leaves the forecast for the plan's amount (<c>SupersededByPlan</c>: one limit once), and the residual of a necessary
+        /// category stays in the mandatory trajectory. An everyday assignment overlapping a category of a chosen budget of the month
+        /// is not in the forecast (Conflict). A closed month has only its limit.
         /// </summary>
         private void BuildAssignments()
         {
@@ -1443,19 +1463,38 @@ public static class FinancialPlanCalculator
                 var states = _budgetEstimates.Where(e => e.MonthStart == monthStart && e.IsSelected).ToList();
                 foreach (var item in month.Items)
                 {
-                    if (item.Kind == PlanAssignmentKind.BudgetCategory)
+                    var categoryLimit = item.Kind == PlanAssignmentKind.BudgetCategory;
+                    if (categoryLimit && item.Amount is null)
                     {
-                        // #98: the category types — what the matrix attributes to the link (its scheduled expenses are inside it).
-                        var category = states.FirstOrDefault(e => e.Category.ExpenseCategoryId.Value == item.SourceId)?.Category;
-                        _assignments.Add(BudgetLink(item, monthStart, closed, states, plan.CurrencyId) with
-                        {
-                            OperationTypeIds = category?.OperationTypeIds ?? [],
-                        });
+                        // #143: no amount of the plan for this month (a link made before #143 without a template) — nothing is
+                        // assumed from a budget and nothing enters the forecast; an absent amount is never a 0.
+                        _assignments.Add(new PlanAssignmentResult(
+                            monthStart, item.Kind, item.SourceId, item.Name, null, null, null, null, false, PlanAssignmentStatus.NoAmount, null));
                         continue;
                     }
 
-
                     var limit = item.Amount ?? 0m;
+                    if (item.CurrencyId is { } own && own != plan.CurrencyId)
+                    {
+                        // #143: an amount carried over in the currency of its budget (no rate at the migration) — by Latest, never 1:1.
+                        if (ToBudgetCurrency(limit, own, plan.CurrencyId) is { } converted)
+                        {
+                            limit = converted;
+                        }
+                        else
+                        {
+                            if (!closed)
+                            {
+                                AddGlobalReason($"Назначение «{item.Name}» без курса — не в прогнозе");
+                            }
+
+                            _assignments.Add(new PlanAssignmentResult(
+                                monthStart, item.Kind, item.SourceId, item.Name, null, null, null, null, false, PlanAssignmentStatus.RateMissing,
+                                "Нет курса валюты лимита"));
+                            continue;
+                        }
+                    }
+
                     var types = item.OperationTypeIds.ToHashSet();
                     var rateMissing = false;
                     var actual = 0m;
@@ -1521,7 +1560,9 @@ public static class FinancialPlanCalculator
                     }
 
                     var estimate = Math.Max(0m, limit - actual - planned);
-                    var overlap = states.FirstOrDefault(e => !e.IsConflict && e.Category.OperationTypeIds.Any(types.Contains));
+                    // A category limit never conflicts with a budget: the budget of its category is superseded, the other categories
+                    // share no type with it (#141: a type belongs to one category).
+                    var overlap = categoryLimit ? null : states.FirstOrDefault(e => !e.IsConflict && e.Category.OperationTypeIds.Any(types.Contains));
                     if (overlap is not null)
                     {
                         _assignments.Add(new PlanAssignmentResult(
@@ -1542,7 +1583,7 @@ public static class FinancialPlanCalculator
                             {
                                 var amount = i == days - 1 ? estimate - share * (days - 1) : share;
                                 _budgetOutflows.Add(new PlanBudgetOutflow(
-                                    from.AddDays(i), default, default, amount * rate, false, item.SourceId));
+                                    from.AddDays(i), default, default, amount * rate, item.IsNecessary, item.SourceId));
                             }
                         }
                         else
@@ -1560,15 +1601,13 @@ public static class FinancialPlanCalculator
                 }
             }
 
-            // #98: the types of an everyday assignment — what the matrix attributes to it (its scheduled expenses are inside it).
+            // #98: the types of a limit (an everyday assignment's own, a category's coverage) — what the matrix attributes to it (its
+            // scheduled expenses are inside it).
             for (var i = 0; i < _assignments.Count; i++)
             {
                 var a = _assignments[i];
-                if (a.Kind == PlanAssignmentKind.Everyday)
-                {
-                    var types = plan.Months.First(m => m.Month == a.Month).Items.First(x => x.Kind == a.Kind && x.SourceId == a.SourceId).OperationTypeIds;
-                    _assignments[i] = a with { OperationTypeIds = types };
-                }
+                var item = plan.Months.First(m => m.Month == a.Month).Items.First(x => x.Kind == a.Kind && x.SourceId == a.SourceId);
+                _assignments[i] = a with { OperationTypeIds = item.OperationTypeIds, IsNecessary = item.IsNecessary };
             }
 
             return new PlanAssignments(
@@ -1582,58 +1621,6 @@ public static class FinancialPlanCalculator
             {
                 _globalForecastReasons.Add(reason);
             }
-        }
-
-        /// <summary>A budget category link of a month: the values of the category in the chosen budgets, in the plan currency.</summary>
-        private PlanAssignmentResult BudgetLink(
-            PlanAssignmentInput item, DateOnly monthStart, bool closed, IReadOnlyList<BudgetEstimateState> states, CurrencyId planCurrency)
-        {
-            var categoryStates = states.Where(e => e.Category.ExpenseCategoryId.Value == item.SourceId).ToList();
-            if (categoryStates.Count == 0)
-            {
-                return new PlanAssignmentResult(
-                    monthStart, item.Kind, item.SourceId, item.Name, null, null, null, null, false, PlanAssignmentStatus.NoBudget,
-                    "В бюджетах месяца нет лимита этой категории");
-            }
-
-            var state = categoryStates[0];
-            var name = state.Category.Name;
-            if (state.IsConflict)
-            {
-                return new PlanAssignmentResult(
-                    monthStart, item.Kind, item.SourceId, name, null, null, null, null, false, PlanAssignmentStatus.Conflict,
-                    "Категорию ограничивают два бюджета месяца — выберите один");
-            }
-
-            var currency = state.Budget.CurrencyId;
-            var limit = ToBudgetCurrency(state.Category.Limit, currency, planCurrency);
-            if (limit is null)
-            {
-                return new PlanAssignmentResult(
-                    monthStart, item.Kind, item.SourceId, name, null, null, null, null, false, PlanAssignmentStatus.RateMissing,
-                    "Нет курса валюты бюджета");
-            }
-
-            if (closed)
-            {
-                // R5: the fact of the closed month in the plan currency (null without a rate); no estimate.
-                return new PlanAssignmentResult(
-                    monthStart, item.Kind, item.SourceId, name, limit, ToBudgetCurrency(state.Category.Actual, currency, planCurrency), null, null,
-                    false, PlanAssignmentStatus.Closed, null);
-            }
-
-            if (state.PlannedRateMissing || state.EstimateRateMissing)
-            {
-                return new PlanAssignmentResult(
-                    monthStart, item.Kind, item.SourceId, name, limit, null, null, null, false, PlanAssignmentStatus.RateMissing,
-                    "Нет курса для части сумм бюджета");
-            }
-
-            var actual = ToBudgetCurrency(state.Category.Actual, currency, planCurrency);
-            var planned = state.Planned is { } p ? ToBudgetCurrency(p, currency, planCurrency) : null;
-            var estimate = state.Estimate is { } e ? ToBudgetCurrency(e, currency, planCurrency) : null;
-            return new PlanAssignmentResult(
-                monthStart, item.Kind, item.SourceId, name, limit, actual, planned, estimate, state.InForecast, PlanAssignmentStatus.Ok, null);
         }
 
         /// <summary>An amount in another currency in the budget currency through the Latest rates; null without a rate (never 1:1).</summary>
@@ -1777,7 +1764,7 @@ public static class FinancialPlanCalculator
         {
             var start = Max(from, _asOf);
             // #95: only the budgets that may enter the forecast (chosen, not in conflict) can leave it incomplete.
-            if (_budgetEstimates.Any(e => (e.PlannedRateMissing || e.EstimateRateMissing) && e.IsSelected && !e.IsConflict && e.Overlaps(start, to)))
+            if (_budgetEstimates.Any(e => (e.PlannedRateMissing || e.EstimateRateMissing) && e.IsSelected && !e.IsConflict && !e.SupersededByPlan && e.Overlaps(start, to)))
             {
                 yield return "Оценка бюджетов без курса";
             }

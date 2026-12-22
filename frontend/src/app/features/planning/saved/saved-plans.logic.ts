@@ -32,6 +32,7 @@ export const SAVED_PLAN_ITEM_STATUS_LABELS: Record<SavedPlanItemStatus, string> 
   Unavailable: 'Недоступен',
   RateMissing: 'Нет курса',
   OutsideScope: 'Вне области',
+  NoAmount: 'Без суммы',
   NoBudget: 'Нет бюджета',
   Conflict: 'Пересечение с бюджетом',
   NotForecast: 'Не прогнозируется',
@@ -43,7 +44,6 @@ export const SAVED_PLAN_MATRIX_STATUS_LABELS: Record<SavedPlanMatrixItemStatus, 
   Unavailable: SAVED_PLAN_ITEM_STATUS_LABELS.Unavailable,
   RateMissing: SAVED_PLAN_ITEM_STATUS_LABELS.RateMissing,
   OutsideScope: SAVED_PLAN_ITEM_STATUS_LABELS.OutsideScope,
-  NoBudget: SAVED_PLAN_ITEM_STATUS_LABELS.NoBudget,
   Conflict: SAVED_PLAN_ITEM_STATUS_LABELS.Conflict,
   Excluded: 'Исключено в месяце',
 };
@@ -112,8 +112,21 @@ export function templateWrite(template: readonly SavedPlanEntry[]): SavedPlanEnt
       ? { kind: entry.kind, sourceId: entry.sourceId, name: entry.name, amount: entry.amount, operationTypeIds: [...entry.operationTypeIds] }
       : isFundBudgetKind(entry.kind)
         ? fundBudgetWrite(entry.kind, entry.sourceId, entry.amount ?? '0', entry.currencyId ?? '')
-        : { kind: entry.kind, sourceId: entry.sourceId },
+        : entry.kind === 'BudgetCategory'
+          ? categoryLimitWrite(entry.sourceId, entry.amount)
+          : { kind: entry.kind, sourceId: entry.sourceId },
   );
+}
+
+/**
+ * #143: the write model of a category limit — the category and the plan's own amount in the plan currency (null — not set
+ * yet, «0» — an explicit zero). `currencyId` — only a stored month amount carried over without a rate, sent back as it is.
+ */
+export function categoryLimitWrite(sourceId: string, amount: string | null | undefined, currencyId: string | null = null): SavedPlanEntryWrite {
+  if (amount === null || amount === undefined || amount.trim() === '') {
+    return { kind: 'BudgetCategory', sourceId };
+  }
+  return currencyId ? { kind: 'BudgetCategory', sourceId, amount: amount.trim(), currencyId } : { kind: 'BudgetCategory', sourceId, amount: amount.trim() };
 }
 
 /** #126/#127: a plan item with its own amount and currency (DebtRepayment / GoalSaving). */
@@ -216,13 +229,30 @@ export function entryWrite(entry: SavedPlanEntry): SavedPlanEntryWrite {
     ? { kind: entry.kind, sourceId: entry.sourceId, name: entry.name, amount: entry.amount, operationTypeIds: [...entry.operationTypeIds] }
     : isFundBudgetKind(entry.kind)
       ? fundBudgetWrite(entry.kind, entry.sourceId, entry.amount ?? '0', entry.currencyId ?? '')
-      : { kind: entry.kind, sourceId: entry.sourceId };
+      : entry.kind === 'BudgetCategory'
+        ? categoryLimitWrite(entry.sourceId, entry.amount, entry.currencyId ?? null)
+        : { kind: entry.kind, sourceId: entry.sourceId };
 }
 
 /** The template with a link to an existing source (no duplicate: the server rejects a source given twice). */
-export function withLink(template: readonly SavedPlanEntry[], kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
+export function withLink(template: readonly SavedPlanEntry[], kind: SavedPlanEntryKind, sourceId: string, amount: string | null = null): SavedPlanEntryWrite[] {
   const entries = templateWrite(template);
-  return entries.some((entry) => entry.kind === kind && entry.sourceId === sourceId) ? entries : [...entries, { kind, sourceId }];
+  return entries.some((entry) => entry.kind === kind && entry.sourceId === sourceId) ? entries : [...entries, linkWrite(kind, sourceId, amount)];
+}
+
+/** A link of a source; a category limit carries the plan's own amount (#143). */
+function linkWrite(kind: SavedPlanEntryKind, sourceId: string, amount: string | null): SavedPlanEntryWrite {
+  return kind === 'BudgetCategory' ? categoryLimitWrite(sourceId, amount) : { kind, sourceId };
+}
+
+/** #143: the template with the amount of the category limit `sourceId` (the months without their own amount follow it). */
+export function withLimitAmount(template: readonly SavedPlanEntry[], sourceId: string, amount: string): SavedPlanEntryWrite[] {
+  return templateWrite(template).map((entry) => (entry.kind === 'BudgetCategory' && entry.sourceId === sourceId ? categoryLimitWrite(sourceId, amount) : entry));
+}
+
+/** #143: the month with its own amount of the category limit `sourceId` (the template and the other months are not touched). */
+export function withMonthLimitAmount(plan: Pick<SavedPlan, 'overrides'>, month: string, sourceId: string, amount: string): SavedPlanEntryWrite[] {
+  return [...withoutKey(monthOverrideWrite(plan, month), 'BudgetCategory', sourceId), categoryLimitWrite(sourceId, amount)];
 }
 
 /** The template with a new amount of the everyday assignment `sourceId` (the user's input, as typed). */
@@ -253,8 +283,14 @@ export function withMonthAmount(plan: Pick<SavedPlan, 'overrides'>, month: strin
 }
 
 /** The month with a link to a source only in this month (a one-off payment, a goal payment). */
-export function withMonthLink(plan: Pick<SavedPlan, 'overrides'>, month: string, kind: SavedPlanEntryKind, sourceId: string): SavedPlanEntryWrite[] {
-  return [...withoutKey(monthOverrideWrite(plan, month), kind, sourceId), { kind, sourceId }];
+export function withMonthLink(
+  plan: Pick<SavedPlan, 'overrides'>,
+  month: string,
+  kind: SavedPlanEntryKind,
+  sourceId: string,
+  amount: string | null = null,
+): SavedPlanEntryWrite[] {
+  return [...withoutKey(monthOverrideWrite(plan, month), kind, sourceId), linkWrite(kind, sourceId, amount)];
 }
 
 /** The month with a new everyday assignment of its own (no key — the server gives one). */
@@ -341,16 +377,17 @@ export function attachWrite(
   kind: SavedPlanEntryKind,
   sourceId: string,
   where: { scope: 'template' } | { scope: 'month'; month: string },
+  amount: string | null = null,
 ): AttachWrite | null {
   if (where.scope === 'template') {
     return plan.template.some((entry) => entry.kind === kind && entry.sourceId === sourceId)
       ? null
-      : { scope: 'template', entries: withLink(plan.template, kind, sourceId) };
+      : { scope: 'template', entries: withLink(plan.template, kind, sourceId, amount) };
   }
   const own = plan.overrides.find((o) => o.month.slice(0, 7) === where.month)?.entries ?? [];
   return own.some((entry) => entry.kind === kind && entry.sourceId === sourceId && !entry.excluded)
     ? null
-    : { scope: 'month', month: where.month, entries: withMonthLink(plan, where.month, kind, sourceId) };
+    : { scope: 'month', month: where.month, entries: withMonthLink(plan, where.month, kind, sourceId, amount) };
 }
 
 /** The template with the everyday assignment `sourceId` changed (name, amount, the explicit set of expense types). */

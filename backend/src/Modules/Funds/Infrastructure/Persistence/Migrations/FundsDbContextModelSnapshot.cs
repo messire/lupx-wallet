@@ -156,8 +156,6 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_funds_contribution_schedule", "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL AND schedule_effective_from IS NULL) OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
-
                             t.HasCheckConstraint("ck_funds_kind", "kind IN ('Unclassified', 'Goal', 'Debt')");
 
                             t.HasCheckConstraint("ck_funds_kind_debt_no_loan", "kind <> 'Debt' OR linked_loan_id IS NULL");

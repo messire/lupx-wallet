@@ -811,7 +811,7 @@ CREATE TABLE funds.funds (
     CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL)),
     CONSTRAINT ck_funds_strategy        CHECK (strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')),
     CONSTRAINT ck_funds_priority        CHECK (priority BETWEEN 0 AND 100),
-    CONSTRAINT ck_funds_deadline_target_date CHECK (strategy <> 'Deadline' OR target_date IS NOT NULL),
+    -- ck_funds_deadline_target_date удалён миграцией DropFundDeadlineTargetDateCheck (v0.20.0): strategy — только история, срок необязателен
     CONSTRAINT ck_funds_contribution_schedule CHECK (
         (strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL
             AND schedule_effective_from IS NULL)

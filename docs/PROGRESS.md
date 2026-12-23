@@ -1,5 +1,9 @@
 # Прогресс проекта
 
+## Релиз v0.20.0: находка ревью релизного PR (2026-12-23)
+
+- У старого фонда со стратегией `Deadline` (колонка-история после #139) очистка срока падала на проверке БД `ck_funds_deadline_target_date`. Миграция `DropFundDeadlineTargetDateCheck` (Funds) снимает проверку; откат возвращает её как `NOT VALID`. Тест `The_target_date_of_a_fund_with_the_legacy_Deadline_strategy_can_be_cleared`; integration Funds 81/81.
+
 ## Issue #142 — финансовый план: реальные причины вместо «Неполно», ручной ввод курса (2026-12-20)
 
 Ветка `i142` поверх `integ` (staging + #135–#141, #143).

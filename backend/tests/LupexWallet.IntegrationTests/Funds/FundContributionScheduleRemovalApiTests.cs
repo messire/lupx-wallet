@@ -222,6 +222,27 @@ public sealed class FundContributionScheduleRemovalApiTests(ApiTestFixture fixtu
         Amount((await ReadAsync(await Client.GetAsync($"/api/v1/funds/{fund}"), HttpStatusCode.OK)).GetProperty("reserved")).Should().Be(25m);
     }
 
+    [Fact]
+    public async Task The_target_date_of_a_fund_with_the_legacy_Deadline_strategy_can_be_cleared()
+    {
+        var setup = await ArrangeAsync();
+        var fund = await FundAsync(setup, "Отпуск");
+        await SqlAsync($"""
+            UPDATE funds.funds SET strategy = 'Deadline', target_date = DATE '2027-06-30', contribution_wallet_id = '{setup.WalletId}',
+                contribution_currency_id = '{setup.Usd}', contribution_day = 15, contribution_start_date = DATE '2026-10-01',
+                schedule_revision = 1, schedule_effective_from = DATE '2026-10-01'
+            WHERE id = '{fund}';
+            """);
+
+        var response = await Client.PatchAsJsonAsync($"/api/v1/funds/{fund}", new
+        {
+            Name = "Отпуск", TargetAmount = "1000", CurrencyId = setup.Usd, Kind = "Goal", TargetDate = (DateOnly?)null,
+        });
+
+        var view = await ReadAsync(response, HttpStatusCode.OK);
+        view.GetProperty("targetDate").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
     private void Today(int year, int month, int day) => Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(year, month, day, 10, 0, 0, TimeSpan.Zero));
 
     private async Task<decimal?> ActualAsync(Guid plan, string month, Guid fund) =>

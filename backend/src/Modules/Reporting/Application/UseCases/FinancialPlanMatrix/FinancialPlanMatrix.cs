@@ -259,6 +259,24 @@ public sealed record MatrixMonth(
     /// coverage of the balances (e.g. «История резервов не хранится»). Not part of the API.
     /// </summary>
     public bool PlanFactIncomplete { get; init; }
+
+    /// <summary>
+    /// #142: the structured reasons of <see cref="CoverageReasons"/> (the same sentences): only real gaps of the month. The regular
+    /// limits of the model (the reserve history is not stored) are not a reason of the month — they are told at the value.
+    /// </summary>
+    public IReadOnlyList<PlanCoverageReason> CoverageDetails { get; init; } = [];
+
+    /// <summary>
+    /// #142: the completeness of <see cref="Closing"/>.Free itself — the FreeBalance coverage of the month in the shared projection
+    /// (Unavailable with a Limitation for a past month). The coverage of the month is never carried onto this amount.
+    /// </summary>
+    public MatrixValueCoverage ClosingFreeCoverage { get; init; } = MatrixValueCoverage.Complete;
+}
+
+/// <summary>#142: the completeness of one amount of the matrix with its own reasons.</summary>
+public sealed record MatrixValueCoverage(PlanCoverageStatus Status, IReadOnlyList<PlanCoverageReason> Details)
+{
+    public static readonly MatrixValueCoverage Complete = new(PlanCoverageStatus.Complete, []);
 }
 
 /// <summary>
@@ -401,6 +419,12 @@ public sealed record FinancialPlanMatrix(
 {
     /// <summary>#126: the debt queue with the coverage forecast over the plan period (read-only; empty without a debt repayment item).</summary>
     public IReadOnlyList<PlanDebtForecast> DebtQueue { get; init; } = [];
+
+    /// <summary>#142: the structured reasons of <see cref="CoverageReasons"/> — the real gaps of the months, one per sentence.</summary>
+    public IReadOnlyList<PlanCoverageReason> CoverageDetails { get; init; } = [];
+
+    /// <summary>#142: the amounts the shared projection left out for a missing rate; the rate reasons refer to them by id.</summary>
+    public IReadOnlyList<PlanExclusion> Exclusions { get; init; } = [];
 }
 
 /// <summary>A dated contribution line of a fund (a reserve movement or a pre-journal legacy execution) in the plan currency (null — no rate).</summary>
@@ -484,14 +508,21 @@ public static class FinancialPlanMatrixBuilder
             months.Add(new MonthBuilder(month, result, assignments, scheduleDirections, inputs, projected).Build());
         }
 
-        var reasons = new List<string>();
-        foreach (var reason in months.SelectMany(m => m.CoverageReasons))
+        var details = new List<PlanCoverageReason>();
+        foreach (var reason in months.SelectMany(m => m.CoverageDetails))
         {
-            if (!reasons.Contains(reason))
+            var index = details.FindIndex(r => r.Text == reason.Text);
+            if (index < 0)
             {
-                reasons.Add(reason);
+                details.Add(reason);
+            }
+            else
+            {
+                details[index] = details[index].WithExclusions(reason.ExclusionIds);
             }
         }
+
+        var reasons = details.Select(d => d.Text).ToList();
 
         var isEmpty = plan.Months.All(m => m.Entries.Count == 0 && m.Excluded.Count == 0);
         return new FinancialPlanMatrix(
@@ -502,6 +533,8 @@ public static class FinancialPlanMatrixBuilder
             MainPage(plan, asOf, months, inputs.Daily))
         {
             DebtQueue = result.DebtQueue,
+            CoverageDetails = details,
+            Exclusions = result.Exclusions,
         };
     }
 
@@ -669,6 +702,9 @@ public static class FinancialPlanMatrixBuilder
                     { Status: PlanAssignmentStatus.RateMissing } => MatrixValue.Unknown(MatrixReason.RateMissing),
                     // A deleted category limits nothing in the projection; the amount a closed month had stays readable.
                     _ when Closed && entry is { Amount: { } stored, CurrencyId: null } => MatrixValue.Of(stored),
+                    // The same, but the stored amount is still in the budget currency (the migration found no rate, ADR-0030): the
+                    // month has an amount that cannot be shown in the plan currency — «no rate», not «without a planned amount».
+                    _ when Closed && entry is { Amount: not null, CurrencyId: not null } => MatrixValue.Unknown(MatrixReason.RateMissing),
                     _ => MatrixValue.Unknown(MatrixReason.NoPlannedAmount),
                 };
             }
@@ -1195,8 +1231,22 @@ public static class FinancialPlanMatrixBuilder
             decimal? unallocated = income.Planned is { } plannedIncome && effectiveAssigned is { } assigned ? plannedIncome - assigned : null;
 
             var balances = projected?.Totals.Balances;
-            var status = PlanCoverageStatus.Complete;
-            var reasons = new List<string>();
+            // #142: only the real gaps make a month incomplete. A regular limit of the model (no reserve history of a past month,
+            // the unknown reserve at the start of the current one) is told at the value it leaves empty (ClosingFreeCoverage).
+            var reasons = new List<PlanCoverageReason>();
+            void Add(PlanCoverageReason reason)
+            {
+                var index = reasons.FindIndex(r => r.Text == reason.Text);
+                if (index < 0)
+                {
+                    reasons.Add(reason);
+                }
+                else
+                {
+                    reasons[index] = reasons[index].WithExclusions(reason.ExclusionIds);
+                }
+            }
+
             foreach (var coverage in projected?.Totals.Coverage ?? [])
             {
                 if (coverage.Metric is PlanMetric.Reconciliation or PlanMetric.ActualHistorical or PlanMetric.Schedule)
@@ -1204,32 +1254,34 @@ public static class FinancialPlanMatrixBuilder
                     continue;
                 }
 
-                if (coverage.Status != PlanCoverageStatus.Complete)
+                foreach (var detail in coverage.Details.Where(d => d.Kind != PlanReasonKind.Limitation))
                 {
-                    status = PlanCoverageStatus.Partial;
-                    reasons.AddRange(coverage.Reasons.Where(r => !reasons.Contains(r)));
+                    Add(detail);
                 }
             }
 
             foreach (var item in items.Where(i => i.Status is "RateMissing" or "Unavailable" || i.Group == MatrixGroup.Unknown))
             {
-                var itemReasons = new List<string>();
                 if (item.Status is "RateMissing" or "Unavailable" && item.Reason is not null)
                 {
-                    itemReasons.Add($"«{item.Name}»: {item.Reason}");
+                    Add(new PlanCoverageReason(PlanReasonCodes.ItemUnavailable, $"«{item.Name}»: {item.Reason}", PlanReasonKind.Problem)
+                    {
+                        EntryId = item.SourceId,
+                    });
                 }
 
                 if (item.Group == MatrixGroup.Unknown)
                 {
-                    itemReasons.Add($"«{item.Name}»: направление неизвестно");
+                    Add(new PlanCoverageReason(PlanReasonCodes.DirectionUnknown, $"«{item.Name}»: направление неизвестно", PlanReasonKind.Problem)
+                    {
+                        EntryId = item.SourceId,
+                    });
                 }
-
-                reasons.AddRange(itemReasons.Where(r => !reasons.Contains(r)));
             }
 
-            foreach (var reason in _reasons.Where(r => !reasons.Contains(r)))
+            foreach (var reason in _reasons)
             {
-                reasons.Add(reason);
+                Add(reason);
             }
 
             // Reconciliation with the full fact of the projection (#115).
@@ -1249,10 +1301,9 @@ public static class FinancialPlanMatrixBuilder
                 }
             }
 
-            if (reconciliationReasons.Count > 0)
+            foreach (var reason in reconciliationReasons)
             {
-                status = PlanCoverageStatus.Partial;
-                reasons.AddRange(reconciliationReasons.Where(r => !reasons.Contains(r)));
+                Add(new PlanCoverageReason(PlanReasonCodes.RowsNotReconciled, reason, PlanReasonKind.Problem));
             }
 
             // #139: the contributions of the month of the funds outside the plan of the month — not linked («Fund»), not the goal of a
@@ -1294,11 +1345,15 @@ public static class FinancialPlanMatrixBuilder
                 balances?.FirstNegativeFreeDate,
                 deficit,
                 Closed ? 0m : projected?.Totals.Forecast.PlannedReserveShortfall ?? 0m,
-                reasons.Count > 0 ? PlanCoverageStatus.Partial : status,
-                reasons,
+                reasons.Count > 0 ? PlanCoverageStatus.Partial : PlanCoverageStatus.Complete,
+                reasons.Select(r => r.Text).ToList(),
                 items)
             {
                 PlanFactIncomplete = reconciliationReasons.Count > 0 || _reasons.Count > 0 || unknownMatters,
+                CoverageDetails = reasons,
+                ClosingFreeCoverage = projected?.Totals.Coverage.FirstOrDefault(c => c.Metric == PlanMetric.FreeBalance) is { } free
+                    ? new MatrixValueCoverage(free.Status, free.Details)
+                    : MatrixValueCoverage.Complete,
             };
         }
 

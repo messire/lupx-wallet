@@ -709,7 +709,18 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
     /// Поля схем, которые при текущей модели данных не бывают непустыми (ADR-0017 §7). #139: плановый взнос — только месячная
     /// оценка статьи плана без счёта, его accountId/walletId всегда null (поля сохранены для совместимости контракта).
     /// </summary>
-    private static readonly string[] UnreachableWithCurrentData = ["FinancialPlanPlannedReserve.accountId", "FinancialPlanPlannedReserve.walletId"];
+    /// <remarks>
+    /// #142: planId/entryId/rateCurrencyId причины покрытия заполняются только у причин назначений сохранённого плана
+    /// (AssignmentRateMissing, PlanConflict); в декабрьском сценарии сохранённого плана нет — поля приходят как null.
+    /// </remarks>
+    private static readonly string[] UnreachableWithCurrentData =
+    [
+        "FinancialPlanCoverageReason.entryId",
+        "FinancialPlanCoverageReason.planId",
+        "FinancialPlanCoverageReason.rateCurrencyId",
+        "FinancialPlanPlannedReserve.accountId",
+        "FinancialPlanPlannedReserve.walletId",
+    ];
 
     [Fact]
     public async Task EveryFieldOfTheFinancialPlanSchemas_IsInTheResponse_AndEveryResponseFieldIsInTheSchemas()

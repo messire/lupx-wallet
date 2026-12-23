@@ -685,4 +685,117 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
     });
   });
+
+  describe('#142: rate commands of the plan issues', () => {
+    const KEY = 'rate:c-eur:c-usd:latest';
+    const detail = { code: 'RateMissing', kind: 'RateMissing' as const, scope: 'Metric' as const, text: 'Счета без курса не учтены', exclusionIds: [1], rateCurrencyId: null, planId: null, entryId: null };
+    const partial = { status: 'Partial' as const, reasons: [detail.text], details: [detail] };
+    const complete = { status: 'Complete' as const, reasons: [], details: [] };
+    const withGap = (): SavedPlanMatrix =>
+      editorMatrix({
+        exclusions: [
+          {
+            id: 1,
+            reasonCode: 'RateMissing',
+            rate: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', basis: 'Latest', date: null },
+            sourceType: 'Account',
+            walletId: 'w-1',
+            accountId: 'a-1',
+            amount: { amount: '350', currencyId: 'c-eur' },
+            valuationDate: null,
+            reason: 'Курс валюты EUR недоступен.',
+            metrics: ['CashBalance', 'FreeBalance'],
+          },
+        ],
+        months: [matrixMonthFixture({ month: '2027-01', coverage: partial, closingFreeCoverage: partial })],
+      });
+    const fixed = (): SavedPlanMatrix => editorMatrix({ exclusions: [], months: [matrixMonthFixture({ month: '2027-01', coverage: complete, closingFreeCoverage: complete })] });
+    const issue = (): HTMLElement | null => el().querySelector<HTMLElement>(`[data-issue="${KEY}"]`);
+    const action = (id: string): HTMLButtonElement => issue()!.querySelector<HTMLButtonElement>(`[data-issue-action="${id}"]`)!;
+    const matrixPath = '/reporting/financial-plans/fp-1/matrix';
+
+    it('«Обновить курсы» refreshes and rereads the matrix of the same plan; a reason that stayed keeps its actions and says so', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      expect(issue(), 'the issue is shown in the editor').not.toBeNull();
+      expect(el().querySelector('[data-free-note]')?.textContent).toContain('не учтено');
+
+      action('refresh-rates').click();
+      fixture.detectChanges();
+      expect(action('refresh-rates').disabled).toBe(true);
+      take('/exchange-rates/refresh', 'POST').flush({ lastSuccessfulUpdate: null, rates: [] });
+      fixture.detectChanges();
+      // Only the matrix is recalculated: the plan (its period, currency and wallets) is not reread or changed.
+      httpMock.expectNone(`${api}/financial-plans/fp-1`);
+      expect(issue()!.querySelector('[data-issue-status]'), 'no outcome before the new answer').toBeNull();
+      take(matrixPath).flush(withGap());
+      fixture.detectChanges();
+
+      expect(issue()!.querySelector('[data-issue-status]')?.textContent).toContain('Курсы обновлены');
+      expect(action('refresh-rates').disabled).toBe(false);
+      expect(action('enter-rate').disabled).toBe(false);
+    });
+
+    it('a failed refresh keeps the issue with the error text and asks for no recalculation', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      action('refresh-rates').click();
+      take('/exchange-rates/refresh', 'POST').flush({ detail: 'Источник курсов недоступен.' }, { status: 502, statusText: 'Bad Gateway' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(`${api}${matrixPath}`);
+      expect(issue()!.querySelector('[data-issue-status]')?.textContent).toContain('Источник курсов недоступен.');
+      expect(action('refresh-rates').disabled).toBe(false);
+    });
+
+    it('«Указать вручную» saves the rate of exactly the pair of the issue, rereads the matrix and the fixed reason disappears', () => {
+      setUp({ tab: 'plan-fact' }, savedPlanFixture(), withGap());
+      action('enter-rate').click();
+      fixture.detectChanges();
+      const input = el().querySelector<HTMLInputElement>('[data-manual-rate-input]')!;
+      input.value = '1,1';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      el().querySelector<HTMLFormElement>('[data-manual-rate]')!.dispatchEvent(new Event('submit'));
+
+      const write = take('/exchange-rates/manual', 'PUT');
+      expect(write.request.body).toEqual({ fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.1', date: null });
+      write.flush({ fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.1', date: null, stored: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.1', isManual: true } });
+      take(matrixPath).flush(fixed());
+      fixture.detectChanges();
+
+      expect(issue()).toBeNull();
+      expect(el().querySelector('[data-manual-rate]')).toBeNull();
+      expect(el().querySelector('[data-free-note]')).toBeNull();
+    });
+
+    it('a refused manual rate stays in the dialog with the server text; nothing is recalculated', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      action('enter-rate').click();
+      fixture.detectChanges();
+      fixture.componentInstance.rateActions.save('0.9', fixture.componentInstance.recalculateIssues);
+      take('/exchange-rates/manual', 'PUT').flush({ detail: 'Курсы хранятся к основной валюте RSD.' }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(`${api}${matrixPath}`);
+      expect(el().querySelector('[data-manual-rate-error]')?.textContent).toContain('Курсы хранятся к основной валюте RSD.');
+      expect(issue()).not.toBeNull();
+    });
+
+    it('a recalculation that never gets its matrix (the plan cannot be reread) does not leave the issues busy', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      const recalculating = (): boolean => (fixture.componentInstance as unknown as { issueRecalculating: () => boolean }).issueRecalculating();
+      action('refresh-rates').click();
+      take('/exchange-rates/refresh', 'POST').flush({ lastSuccessfulUpdate: null, rates: [] });
+      // The matrix answers for another period: the plan is reread before the next matrix request…
+      take(matrixPath).flush({ ...withGap(), from: '2030-01-01', to: '2030-12-31' });
+      fixture.detectChanges();
+      fixture.componentInstance.recalculateIssues();
+      expect(recalculating()).toBe(true);
+      // …and that reread fails: no matrix request follows.
+      take('/financial-plans/fp-1').flush({ detail: 'Сервис недоступен.' }, { status: 503, statusText: 'Service Unavailable' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(`${api}${matrixPath}`);
+      expect(recalculating()).toBe(false);
+    });
+  });
 });

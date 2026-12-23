@@ -1,7 +1,5 @@
 import {
   FinancialPlan,
-  FinancialPlanCoverageStatus,
-  FinancialPlanExclusion,
   FinancialPlanExclusionSourceType,
   FinancialPlanMetric,
   FinancialPlanPlannedReserveStatus,
@@ -9,11 +7,13 @@ import {
 } from '../../../data-access/reporting/financial-plan.models';
 import { Money, formatAmount, isZeroAmount } from '@shared/money/money';
 import { addDays, formatDateText } from '@shared/ui/date-input/calendar-date';
+import { IssueListItem } from '@shared/ui/issue-list/issue-list.component';
+import { NO_PLAN_ISSUE_STATE, PlanIssue, PlanIssueNames, PlanIssueState, PlanIssueTarget, buildPlanIssues, valueNote } from './plan-issues.view-model';
 
 /**
  * Slot `planning.overview` — «Планирование → Обзор» (`/planning`, ADR-0017 §5, §11, §13, §14, UC-34): the period
- * panel (month / horizon, calculation currency, wallet scope), first-level cards, warnings of incompleteness, the
- * daily chart of the cash trajectory and drill-down links to the matrix, the calendar, plans, loans and funds.
+ * panel (month / horizon, calculation currency, wallet scope), first-level cards, the real problems of the calculation
+ * with their actions (#142, ADR-0031: no «Неполно» banner, no nameless card badges), the daily chart of the cash trajectory and drill-down links to the matrix, the calendar, plans, loans and funds.
  * Owner: pages/overview-page/PlanningOverviewComponent (PlanningStateService: URL query, request, reload after writes;
  * lookups of currencies and wallets). Default renderer: components/planning-overview/PlanningOverviewViewComponent.
  *
@@ -44,12 +44,21 @@ export interface PlanningOverviewLine {
 
 export type PlanningOverviewCardId = 'planned' | 'end' | 'execution' | 'now' | 'expected' | 'actual' | 'reserves' | 'gap';
 
+/**
+ * What is known about a value of a card, said at the card (#142): `warning` — an amount left out with its reason
+ * («Свободно: не учтено 350 EUR — нет курса EUR → USD»), `info` — a regular limit of the model («история резервов не хранится»).
+ */
+export interface PlanningOverviewNote {
+  readonly key: string;
+  readonly text: string;
+  readonly tone: 'info' | 'warning';
+}
+
 export interface PlanningOverviewCard {
   readonly id: PlanningOverviewCardId;
   readonly title: string;
-  /** Worst coverage of the card's metrics; `Partial` → «неполные», `Unavailable` → «недоступно». */
-  readonly coverage: FinancialPlanCoverageStatus;
-  readonly coverageText: string | null;
+  /** Named reasons of the card's values; empty — every value is complete. */
+  readonly notes: readonly PlanningOverviewNote[];
   /** First-level values (calculation currency). */
   readonly values: readonly PlanningOverviewLine[];
   /** Details: parts of the values, original currencies, items. */
@@ -126,20 +135,6 @@ export interface PlanningOverviewDayRow {
   readonly negative: boolean;
 }
 
-/**
- * Short marks of incompleteness only (owner rule: no explanatory sentences in the UI). The server `coverage.reasons`
- * and `assumptions` stay in the API for other clients and are not rendered (UX-02); the rates date is the panel's
- * «Курсы на …».
- */
-export interface PlanningOverviewWarnings {
-  /** Metrics with `Partial`/`Unavailable` coverage: «Прогноз: неполно», «Сверка: недоступно». */
-  readonly coverage: readonly { readonly metric: FinancialPlanMetric; readonly text: string }[];
-  /** Items left out of the totals: what, amount in its own currency, «нет курса» — the missing sum is not zero. */
-  readonly exclusions: readonly PlanningOverviewLine[];
-  /** Loan obligations without a date (not in the trajectory). */
-  readonly undatedLoans: readonly PlanningOverviewLine[];
-}
-
 export type PlanningOverviewStatus = 'loading' | 'error' | 'ready';
 
 export interface PlanningOverviewViewModel {
@@ -153,7 +148,11 @@ export interface PlanningOverviewViewModel {
   readonly cards: readonly PlanningOverviewCard[];
   readonly chart: PlanningOverviewChart | null;
   readonly days: readonly PlanningOverviewDayRow[];
-  readonly warnings: PlanningOverviewWarnings;
+  /**
+   * Real problems only (#142): a missing rate with every amount left out, a loan without a schedule… — each once, with the
+   * values it affects and its actions. Empty when nothing needs the user: regular limits of the model are card notes.
+   */
+  readonly issues: readonly PlanIssue[];
   readonly links: {
     readonly matrix: PlanningOverviewLink;
     readonly calendar: PlanningOverviewLink;
@@ -168,7 +167,9 @@ export type PlanningOverviewIntent =
   | { readonly type: 'period'; readonly period: PlanningOverviewPeriod }
   | { readonly type: 'currency'; readonly currencyId: string | null }
   | { readonly type: 'scope'; readonly scope: FinancialPlanScopeKind; readonly walletIds: readonly string[] }
-  | { readonly type: 'retry' };
+  | { readonly type: 'retry' }
+  /** A command of an issue (`PLAN_ISSUE_ACTIONS`): «Обновить курсы», «Указать вручную». */
+  | { readonly type: 'issue'; readonly issueKey: string; readonly actionId: string };
 
 // ------------------------------------------------------------------------------------------------ labels
 
@@ -290,17 +291,6 @@ export function formatSignedMoney(money: Money, codeOf: CurrencyCodeOf): string 
   return isZeroAmount(money.amount) || isNegativeText(money.amount) ? text : `+${text}`;
 }
 
-function worst(statuses: readonly FinancialPlanCoverageStatus[]): FinancialPlanCoverageStatus {
-  if (statuses.includes('Unavailable')) {
-    return 'Unavailable';
-  }
-  return statuses.includes('Partial') ? 'Partial' : 'Complete';
-}
-
-function coverageText(status: FinancialPlanCoverageStatus): string | null {
-  return status === 'Complete' ? null : status === 'Partial' ? PLANNING_TERMS.incomplete : UNAVAILABLE;
-}
-
 /**
  * Negative server days grouped into periods: a run of `isCashNegative` days lasts until the day before the next
  * non-negative server day (the balance holds until then), the last run — until `to`. Dates only, no amounts.
@@ -342,6 +332,10 @@ export interface PlanningOverviewSource {
   readonly wallets: readonly { id: string; name: string }[];
   /** Shared query params of the «Планирование» tabs (only non-default ones) — carried by drill-down links. */
   readonly sharedQuery: Readonly<Record<string, string | readonly string[]>>;
+  /** Names of planned transactions for the issues (the read model has none); absent — «Плановая операция». */
+  readonly plannedTransactions?: readonly { id: string; name: string }[];
+  /** State of the issue commands (running, the outcome of the last attempt). */
+  readonly issueState?: PlanIssueState;
 }
 
 /** Builds the view model of slot `planning.overview` from the read model; formatting only. */
@@ -370,10 +364,10 @@ export function buildPlanningOverviewViewModel(source: PlanningOverviewSource): 
     error: source.error,
     stale: ready && source.loading,
     empty: ready ? isEmptyPlan(plan) : false,
-    cards: ready ? buildCards(plan, codeOf, links) : [],
+    cards: ready ? buildCards(plan, codeOf, links, issueNames(plan, source, codeOf)) : [],
     chart: ready ? buildChart(plan, codeOf) : null,
     days: ready ? buildDayRows(plan, codeOf) : [],
-    warnings: ready ? buildWarnings(plan, codeOf, source.wallets) : { coverage: [], exclusions: [], undatedLoans: [] },
+    issues: ready ? buildIssues(plan, source, codeOf) : [],
     links,
   };
 }
@@ -435,15 +429,36 @@ function line(key: string, label: string, text: string, negative = false, link: 
   return { key, label, text, negative, link };
 }
 
-function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix: PlanningOverviewLink; calendar: PlanningOverviewLink }): PlanningOverviewCard[] {
+function buildCards(
+  plan: FinancialPlan,
+  codeOf: CurrencyCodeOf,
+  links: { matrix: PlanningOverviewLink; calendar: PlanningOverviewLink },
+  names: PlanIssueNames,
+): PlanningOverviewCard[] {
   const { schedule, actual, forecast, balances } = plan.totals;
   const money = (value: Money) => formatPlanMoney(value, codeOf);
   const amount = (key: string, label: string, value: Money) => line(key, label, money(value), isNegativeText(value.amount));
   const nullable = (key: string, label: string, value: Money | null) =>
     value ? amount(key, label, value) : line(key, label, UNAVAILABLE);
   const ifNonZero = (key: string, label: string, value: Money) => (isZeroAmount(value.amount) ? [] : [amount(key, label, value)]);
-  const coverageOf = (...metrics: FinancialPlanMetric[]) =>
-    worst(plan.totals.coverage.filter((entry) => metrics.includes(entry.metric)).map((entry) => entry.status));
+  const targets = planTargets(plan);
+  // One note per reason: the values of the card that share it are named together («Деньги, Свободно: …»).
+  const notesOf = (metrics: FinancialPlanMetric[]): PlanningOverviewNote[] => {
+    const byText = new Map<string, { labels: string[]; tone: 'info' | 'warning' }>();
+    for (const metric of metrics) {
+      const note = valueNote(targets.find((target) => target.metric === metric), plan.exclusions, names, plan.currencyId);
+      if (note) {
+        const entry = byText.get(note.text) ?? { labels: [], tone: note.tone };
+        entry.labels.push(PLANNING_METRIC_LABELS[metric]);
+        byText.set(note.text, entry);
+      }
+    }
+    return [...byText].map(([text, entry], index) => ({
+      key: `note-${index}`,
+      text: metrics.length > 1 ? `${entry.labels.join(', ')}: ${text}` : text,
+      tone: entry.tone,
+    }));
+  };
   const card = (
     id: PlanningOverviewCardId,
     title: string,
@@ -452,8 +467,7 @@ function buildCards(plan: FinancialPlan, codeOf: CurrencyCodeOf, links: { matrix
     details: PlanningOverviewLine[],
     link: PlanningOverviewCard['link'] = null,
   ): PlanningOverviewCard => {
-    const coverage = coverageOf(...metrics);
-    return { id, title, coverage, coverageText: coverageText(coverage), values, details, link };
+    return { id, title, notes: notesOf(metrics), values, details, link };
   };
   const asOf = formatDateText(plan.asOf);
   const to = formatDateText(plan.to);
@@ -648,40 +662,76 @@ function buildDayRows(plan: FinancialPlan, codeOf: CurrencyCodeOf): PlanningOver
   }));
 }
 
-function exclusionLink(exclusion: FinancialPlanExclusion): PlanningOverviewLink | null {
-  if (exclusion.plannedTransactionId) {
-    return { path: '/planning/plans', query: { planId: exclusion.plannedTransactionId } };
-  }
-  if (exclusion.loanId) {
-    return { path: '/obligations/loans', query: { loanId: exclusion.loanId } };
-  }
-  if (exclusion.fundId) {
-    return { path: '/funds', query: { fundId: exclusion.fundId } };
-  }
-  return null;
+/** The period metrics as values of the issues: the end-of-period value by its date, the start apart (#142). */
+function planTargets(plan: FinancialPlan): PlanIssueTarget[] {
+  const to = formatDateText(plan.to);
+  const labels: Readonly<Record<FinancialPlanMetric, string>> = {
+    ...PLANNING_METRIC_LABELS,
+    CashBalance: `${PLANNING_TERMS.cash} на ${to}`,
+    ReservedBalance: `${PLANNING_TERMS.reserved} на ${to}`,
+    FreeBalance: `${PLANNING_TERMS.free} на ${to}`,
+  };
+  const startLabels: Partial<Record<FinancialPlanMetric, string>> = {
+    CashBalance: PLANNING_TERMS.cashStart,
+    ReservedBalance: PLANNING_TERMS.reservedStart,
+    FreeBalance: PLANNING_TERMS.freeStart,
+  };
+  return plan.totals.coverage.map((entry) => ({
+    metric: entry.metric,
+    label: labels[entry.metric],
+    startLabel: startLabels[entry.metric] ?? null,
+    status: entry.status,
+    details: entry.details ?? [],
+  }));
 }
 
-function buildWarnings(plan: FinancialPlan, codeOf: CurrencyCodeOf, wallets: readonly { id: string; name: string }[]): PlanningOverviewWarnings {
-  const walletNames = new Map(wallets.map((wallet) => [wallet.id, wallet.name]));
+/** Names of the objects behind the exclusions: wallets from the lookup, loans, funds and categories from the read model. */
+function issueNames(plan: FinancialPlan, source: PlanningOverviewSource, codeOf: CurrencyCodeOf): PlanIssueNames {
+  const wallets = new Map(source.wallets.map((wallet) => [wallet.id, wallet.name]));
+  const plans = new Map((source.plannedTransactions ?? []).map((item) => [item.id, item.name]));
+  const loans = new Map<string, string>();
+  for (const obligation of plan.scheduled.undatedLoanObligations) {
+    loans.set(obligation.loanId, obligation.loanName);
+  }
+  for (const item of plan.scheduled.items) {
+    if (item.loanId && item.loanName) {
+      loans.set(item.loanId, item.loanName);
+    }
+  }
+  const funds = new Map<string, string>();
+  plan.reserves.funds.forEach((fund) => funds.set(fund.fundId, fund.name));
+  plan.reserves.plannedReserves.forEach((reserve) => funds.set(reserve.fundId, reserve.fundName));
+  const categories = new Map<string, string>();
+  for (const month of plan.budgets.months) {
+    for (const budget of month.budgets) {
+      budget.categories.forEach((category) => categories.set(category.expenseCategoryId, category.name));
+    }
+  }
   return {
-    coverage: plan.totals.coverage
-      .filter((entry) => entry.status !== 'Complete')
-      .map((entry) => ({ metric: entry.metric, text: `${PLANNING_METRIC_LABELS[entry.metric]}: ${coverageText(entry.status)}` })),
-    exclusions: plan.exclusions.map((exclusion, index) => {
-      const date = exclusion.occurrenceDate ?? exclusion.valuationDate;
-      const wallet = exclusion.walletId ? walletNames.get(exclusion.walletId) : undefined;
-      const label = [PLANNING_EXCLUSION_LABELS[exclusion.sourceType], wallet, date ? formatDateText(date) : null].filter(Boolean).join(' · ');
-      // Every exclusion of the read model is a value without a rate; the server sentence (`reason`) is not shown (UX-02).
-      return line(`exclusion-${index}`, label, `${formatPlanMoney(exclusion.amount, codeOf)} · нет курса`, false, exclusionLink(exclusion));
-    }),
-    undatedLoans: plan.scheduled.undatedLoanObligations.map((obligation) =>
-      line(
-        `undated-${obligation.loanId}`,
-        `${obligation.loanName} · без даты`,
-        `осталось ${formatPlanMoney(obligation.unscheduledRemaining.amount, codeOf)}`,
-        false,
-        { path: '/obligations/loans', query: { loanId: obligation.loanId } },
-      ),
-    ),
+    currencyCode: codeOf,
+    wallet: (id) => wallets.get(id) ?? null,
+    plannedTransaction: (id) => plans.get(id) ?? null,
+    loan: (id) => loans.get(id) ?? null,
+    fund: (id) => funds.get(id) ?? null,
+    category: (id) => categories.get(id) ?? null,
   };
+}
+
+function buildIssues(plan: FinancialPlan, source: PlanningOverviewSource, codeOf: CurrencyCodeOf): PlanIssue[] {
+  const targets = planTargets(plan);
+  const undated: IssueListItem[] = plan.scheduled.undatedLoanObligations.map((obligation) => ({
+    key: `undated-${obligation.loanId}`,
+    label: `${obligation.loanName} · без даты`,
+    text: `осталось ${formatPlanMoney(obligation.unscheduledRemaining.amount, codeOf)}`,
+    link: { path: '/obligations/loans', query: { loanId: obligation.loanId } },
+  }));
+  return buildPlanIssues({
+    targets,
+    exclusions: plan.exclusions,
+    currencyId: plan.currencyId,
+    names: issueNames(plan, source, codeOf),
+    metricLabel: (metric) => targets.find((target) => target.metric === metric)?.label ?? PLANNING_METRIC_LABELS[metric],
+    itemsByCode: { LoanUnscheduled: undated },
+    state: source.issueState ?? NO_PLAN_ISSUE_STATE,
+  });
 }

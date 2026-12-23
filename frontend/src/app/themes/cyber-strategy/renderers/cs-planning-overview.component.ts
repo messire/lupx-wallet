@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -64,7 +65,7 @@ function routes(chart: PlanningOverviewChart) {
 @Component({
   selector: 'cs-planning-overview',
   standalone: true,
-  imports: [RouterLink, ErrorStateComponent, LoadingStateComponent, MonthPickerComponent, CsIconComponent],
+  imports: [RouterLink, IssueListComponent, ErrorStateComponent, LoadingStateComponent, MonthPickerComponent, CsIconComponent],
   templateUrl: './cs-planning-overview.component.html',
   styleUrl: './cs-planning-overview.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -85,10 +86,6 @@ export class CsPlanningOverviewComponent {
     return chart ? routes(chart) : null;
   });
 
-  readonly hasWarnings = computed(() => {
-    const warnings = this.vm().warnings;
-    return warnings.coverage.length > 0 || warnings.exclusions.length > 0 || warnings.undatedLoans.length > 0;
-  });
 
   code(index: number): string {
     return `OPS-${String(index + 1).padStart(2, '0')}`;

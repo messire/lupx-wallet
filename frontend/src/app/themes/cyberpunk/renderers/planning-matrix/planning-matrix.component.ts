@@ -57,7 +57,7 @@ import { PlanningMatrixIntent, PlanningMatrixViewModel } from '../../../../featu
                   @for (column of m.columns; track column.month) {
                     <th scope="col" class="month" [class.is-current]="column.isCurrent">
                       <a class="cp-lnk" [routerLink]="column.calendarLink.path" [queryParams]="column.calendarLink.query">{{ column.label }}</a>
-                      <span class="cp-code">{{ column.timeframeLabel }}@if (column.incomplete) {<span title="Неполные данные"> ≈</span>}</span>
+                      <span class="cp-code">{{ column.timeframeLabel }}</span>
                     </th>
                   }
                 </tr>

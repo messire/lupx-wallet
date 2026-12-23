@@ -10,6 +10,7 @@ import {
   PlanningMatrixUndatedViewModel,
   PlanningMatrixViewModel,
 } from '../../view-models/planning-matrix.view-model';
+import { buildPlanIssues } from '../../view-models/plan-issues.view-model';
 import { PLANNING_TERMS } from '../../view-models/planning-overview.view-model';
 
 /** Names of the ids the read model returns (reference data loaded by the page; a missing one falls back to a generic label). */
@@ -231,7 +232,38 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
     link: loanLink(obligation.loanId),
   }));
 
-  const incomplete = plan.exclusions.length > 0 || columns.some((c) => c.incomplete) || hasIncompleteCoverage(plan.totals);
+  // #142 (ADR-0031): the note names the real reasons (a pair without a rate with the number of amounts left out, a loan
+  // without a schedule…) and the months they touch — never a bare «Неполно» or a mark explained only on hover; regular
+  // limits of the model are not reasons. The actions are on the Обзор.
+  const noName = (): string | null => null;
+  const issuesOf = (coverage: FinancialPlanTotals['coverage'], exclusions: FinancialPlan['exclusions']) =>
+    buildPlanIssues({
+      targets: coverage.map((entry) => ({ label: entry.metric, status: entry.status, details: entry.details ?? [] })),
+      exclusions,
+      currencyId: plan.currencyId,
+      names: {
+        currencyCode: (id) => input.names.currencyCodes.get(id) ?? '',
+        wallet: noName,
+        plannedTransaction: noName,
+        loan: noName,
+        fund: noName,
+        category: noName,
+      },
+    });
+  const issues = issuesOf(plan.totals.coverage, plan.exclusions).map((issue) => ({ issue, months: [] as string[] }));
+  if (columns.length > 1) {
+    plan.months.forEach((month, index) => {
+      const referenced = new Set(month.totals.coverage.flatMap((entry) => (entry.details ?? []).flatMap((reason) => reason.exclusionIds)));
+      const own = issuesOf(month.totals.coverage, plan.exclusions.filter((exclusion) => exclusion.id !== undefined && referenced.has(exclusion.id)));
+      for (const entry of issues) {
+        if (own.some((issue) => issue.key === entry.issue.key)) {
+          entry.months.push(columns[index].label);
+        }
+      }
+    });
+  }
+  const noteOf = ({ issue, months }: (typeof issues)[number]): string =>
+    [issue.items.length > 0 ? `${issue.text} — не учтено: ${issue.items.length}` : issue.text, months.length > 0 ? ` (${months.join(', ')})` : ''].join('');
   return {
     ...common,
     status: 'ready',
@@ -239,16 +271,8 @@ export function buildPlanningMatrixViewModel(input: PlanningMatrixInput): Planni
     sections,
     noMovements: months.every((month) => month.rows.length === 0) && undated.length === 0,
     undated,
-    incompleteNote: incomplete ? (plan.exclusions.length > 0 ? `Неполно · не учтено: ${plan.exclusions.length}` : 'Неполно') : null,
+    incompleteNote: issues.length > 0 ? issues.map(noteOf).join(' · ') : null,
   };
-}
-
-/**
- * Only `Partial` means missing data. `Unavailable` is expected and not a gap: the server does not reconcile future
- * months and has no reserve history for some past ones; those cells are shown empty.
- */
-function hasIncompleteCoverage(totals: FinancialPlanTotals): boolean {
-  return totals.coverage.some((coverage) => coverage.status === 'Partial');
 }
 
 function column(month: FinancialPlanMonth, asOf: string): PlanningMatrixColumnViewModel {
@@ -258,7 +282,6 @@ function column(month: FinancialPlanMonth, asOf: string): PlanningMatrixColumnVi
     label: `${SHORT_MONTHS[monthNumber - 1]} ${year}`,
     timeframeLabel: TIMEFRAME_LABELS[month.timeframe],
     isCurrent: asOf.slice(0, 7) === month.month,
-    incomplete: hasIncompleteCoverage(month.totals),
     calendarLink: { path: '/planning/calendar', query: { month: month.month } },
   };
 }

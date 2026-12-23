@@ -2,6 +2,13 @@
 // horizontally inside its own frame (never the page), numbers are right-aligned in tabular figures. Theme tokens only (ADR-0015).
 
 @mixin plan-grid {
+  // #142: the issues of the projection sit inside the panel, above the grid.
+  .grid-issues {
+    display: block;
+    padding: 0 var(--lw-space-4);
+    --lw-issue-gap: var(--lw-space-3);
+  }
+
   .grid-panel {
     min-width: 0;
     border: 1px solid var(--lw-surface-border);

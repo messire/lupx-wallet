@@ -1,3 +1,5 @@
+import { FinancialPlanCoverageReason, FinancialPlanExclusion } from '../reporting/financial-plan.models';
+
 // Mirrors docs/api/openapi.yaml (Planning: SavedFinancialPlan* schemas; Reporting: SavedFinancialPlanExpansion, ADR-0020 §5,
 // R4). Amounts are decimal strings (ADR-0005) in the plan currency; the client computes nothing from them.
 
@@ -338,6 +340,8 @@ export interface DebtForecast {
 export interface SavedPlanMatrixCoverage {
   status: 'Complete' | 'Partial' | 'Unavailable';
   reasons: string[];
+  /** #142 (ADR-0031): structured reasons; optional only for fixtures older than the field. */
+  details?: FinancialPlanCoverageReason[];
 }
 
 export interface SavedPlanMatrixGroup {
@@ -385,6 +389,8 @@ export interface SavedPlanMatrixMonth {
   deficit: string | null;
   reserveShortfall: string;
   coverage: SavedPlanMatrixCoverage;
+  /** #142: completeness of `closing.free` itself (FreeBalance of the month) — the month `coverage` is not carried onto it. */
+  closingFreeCoverage?: SavedPlanMatrixCoverage;
   items: SavedPlanMatrixItem[];
 }
 
@@ -491,6 +497,8 @@ export interface SavedPlanMatrix {
   rateSource: string;
   isEmpty: boolean;
   coverage: SavedPlanMatrixCoverage;
+  /** #142: amounts left out of the projection for the lack of a rate, referenced by `details[].exclusionIds`. */
+  exclusions?: FinancialPlanExclusion[];
   months: SavedPlanMatrixMonth[];
   totals: SavedPlanMatrixTotals;
   rows: SavedPlanMatrixRow[];

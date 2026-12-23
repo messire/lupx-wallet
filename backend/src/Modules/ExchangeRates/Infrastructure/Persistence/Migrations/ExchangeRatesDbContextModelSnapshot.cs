@@ -37,6 +37,12 @@ namespace LupexWallet.ExchangeRates.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fetched_at");
 
+                    b.Property<bool>("IsManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_manual");
+
                     b.Property<decimal>("_rate")
                         .HasColumnType("numeric")
                         .HasColumnName("rate");
@@ -69,6 +75,12 @@ namespace LupexWallet.ExchangeRates.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("FetchedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fetched_at");
+
+                    b.Property<bool>("IsManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_manual");
 
                     b.Property<decimal>("_rate")
                         .HasColumnType("numeric")

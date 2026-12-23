@@ -32,8 +32,6 @@ export interface PlanningMatrixColumnViewModel {
   /** «Факт» / «Сейчас» / «Прогноз» (timeframe of the month). */
   readonly timeframeLabel: string;
   readonly isCurrent: boolean;
-  /** Some metric of the month is `Partial`/`Unavailable` (coverage). */
-  readonly incomplete: boolean;
   /** The month in the calendar. */
   readonly calendarLink: PlanningMatrixLink;
 }
@@ -102,7 +100,10 @@ export interface PlanningMatrixViewModel {
   /** No income/expense rows in the period (only totals and balances). */
   readonly noMovements: boolean;
   readonly undated: readonly PlanningMatrixUndatedViewModel[];
-  /** Short incompleteness note (no rate, partial data), null when complete. */
+  /**
+   * The real reasons of missing amounts with the months they touch (#142: «Нет курса EUR → USD — не учтено: 1 (Дек 2026)»),
+   * null when complete. It is the only mark of incompleteness: the month columns carry none.
+   */
   readonly incompleteNote: string | null;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FinancialPlan } from '../../../../data-access/reporting/financial-plan.models';
 import {
+  FIXTURE_EUR,
   FIXTURE_LOAN,
   FIXTURE_PLAN_RENT_EUR,
   FIXTURE_PLAN_USDT,
@@ -13,7 +14,10 @@ import { PlanningMatrixMode, PlanningMatrixRowViewModel, PlanningMatrixViewModel
 import { PlanningMatrixNames, buildPlanningMatrixViewModel } from './planning-matrix.builder';
 
 const names: PlanningMatrixNames = {
-  currencyCodes: new Map([[FIXTURE_USD, 'USD']]),
+  currencyCodes: new Map([
+    [FIXTURE_USD, 'USD'],
+    [FIXTURE_EUR, 'EUR'],
+  ]),
   operationTypes: new Map([
     [FIXTURE_TYPE_SALARY, 'Зарплата'],
     [FIXTURE_TYPE_RENT, 'Аренда'],
@@ -74,7 +78,6 @@ describe('buildPlanningMatrixViewModel', () => {
         label: 'Дек 2026',
         timeframeLabel: 'Текущий',
         isCurrent: true,
-        incomplete: false,
         calendarLink: { path: '/planning/calendar', query: { month: '2026-12' } },
       },
     ]);
@@ -216,14 +219,33 @@ describe('buildPlanningMatrixViewModel', () => {
     plan.scheduled.undatedLoanObligations = [
       { loanId: FIXTURE_LOAN, loanName: 'Авто', unscheduled: usd('300'), unscheduledPaid: usd('0'), unscheduledRemaining: usd('300'), overpaid: usd('0') },
     ];
-    plan.months[0].totals.coverage[0].status = 'Partial';
-    plan.exclusions = [{ sourceType: 'Account', amount: { amount: '5', currencyId: 'x' }, valuationDate: null, reason: 'NoRate', metrics: ['CashBalance'] }];
+    plan.exclusions = [
+      {
+        id: 1,
+        reasonCode: 'RateMissing',
+        rate: { fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, basis: 'Latest', date: null },
+        sourceType: 'Account',
+        amount: { amount: '5', currencyId: FIXTURE_EUR },
+        valuationDate: null,
+        reason: 'NoRate',
+        metrics: ['CashBalance'],
+      },
+    ];
+    plan.totals.coverage = plan.totals.coverage.map((coverage) =>
+      coverage.metric === 'Forecast'
+        ? {
+            ...coverage,
+            status: 'Partial' as const,
+            details: [{ code: 'LoanUnscheduled', kind: 'Problem' as const, scope: 'Metric' as const, text: 'Часть кредита без графика — не в прогнозе', exclusionIds: [], rateCurrencyId: null, planId: null, entryId: null }],
+          }
+        : coverage,
+    );
     const vm = build(plan);
     expect(vm.undated).toEqual([
       { key: `undated:${FIXTURE_LOAN}`, label: 'Авто', amountText: '300', link: { path: '/obligations/loans', query: { loanId: FIXTURE_LOAN } } },
     ]);
-    expect(vm.columns[0].incomplete).toBe(true);
-    expect(vm.incompleteNote).toBe('Неполно · не учтено: 1');
+    // #142: the note names the reasons — never a bare «Неполно».
+    expect(vm.incompleteNote).toBe('Нет курса EUR → USD — не учтено: 1 · Часть кредита без графика — не в прогнозе');
     expect(build().incompleteNote).toBeNull();
   });
 
@@ -234,9 +256,58 @@ describe('buildPlanningMatrixViewModel', () => {
         coverage.metric === 'Reconciliation' || coverage.metric === 'ReservedBalance' ? { ...coverage, status: 'Unavailable' as const } : coverage,
       );
     }
+    expect(build(plan).incompleteNote).toBeNull();
+  });
+
+  it('#142: over several months the note names the months a reason touches — a month column carries no mark of its own', () => {
+    const plan = decemberFinancialPlan();
+    const detail = { code: 'RateMissing', kind: 'RateMissing' as const, scope: 'Metric' as const, text: 'Счета без курса не учтены', exclusionIds: [1], rateCurrencyId: null, planId: null, entryId: null };
+    const loan = { code: 'LoanUnscheduled', kind: 'Problem' as const, scope: 'Metric' as const, text: 'Часть кредита без графика — не в прогнозе', exclusionIds: [], rateCurrencyId: null, planId: null, entryId: null };
+    const withReasons = (totals: typeof plan.totals, cash: (typeof detail)[], forecast: (typeof loan)[]): typeof plan.totals => ({
+      ...totals,
+      coverage: totals.coverage.map((coverage) =>
+        coverage.metric === 'CashBalance' && cash.length > 0
+          ? { ...coverage, status: 'Partial' as const, details: cash }
+          : coverage.metric === 'Forecast' && forecast.length > 0
+            ? { ...coverage, status: 'Partial' as const, details: forecast }
+            : coverage,
+      ),
+    });
+    const december = plan.months[0];
+    plan.months = [
+      { ...december, totals: withReasons(december.totals, [detail], [loan]) },
+      { ...december, month: '2027-01', from: '2027-01-01', to: '2027-01-31', timeframe: 'Future', totals: withReasons(december.totals, [], [loan]) },
+    ];
+    plan.totals = withReasons(plan.totals, [detail], [loan]);
+    plan.exclusions = [
+      {
+        id: 1,
+        reasonCode: 'RateMissing',
+        rate: { fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, basis: 'Latest', date: null },
+        sourceType: 'Account',
+        amount: { amount: '5', currencyId: FIXTURE_EUR },
+        valuationDate: null,
+        reason: 'NoRate',
+        metrics: ['CashBalance'],
+      },
+    ];
     const vm = build(plan);
-    expect(vm.columns[0].incomplete).toBe(false);
-    expect(vm.incompleteNote).toBeNull();
+    expect(vm.incompleteNote).toBe('Нет курса EUR → USD — не учтено: 1 (Дек 2026) · Часть кредита без графика — не в прогнозе (Дек 2026, Янв 2027)');
+    expect(vm.columns.every((column) => !('incomplete' in column))).toBe(true);
+  });
+
+  it('#142: a regular limit of the model (no reserve history) is not a reason of the note', () => {
+    const plan = decemberFinancialPlan();
+    plan.totals.coverage = plan.totals.coverage.map((coverage) =>
+      coverage.metric === 'FreeBalance'
+        ? {
+            ...coverage,
+            status: 'Unavailable' as const,
+            details: [{ code: 'ReserveHistoryNotStored', kind: 'Limitation' as const, scope: 'Metric' as const, text: 'История резервов не хранится', exclusionIds: [], rateCurrencyId: null, planId: null, entryId: null }],
+          }
+        : coverage,
+    );
+    expect(build(plan).incompleteNote).toBeNull();
   });
 
   it('expanded rows list only in-scope plans: an unassigned plan of the same type is left out, as in the group total', () => {

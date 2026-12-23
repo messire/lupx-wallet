@@ -19,6 +19,8 @@
     }
   </div>
 
+  <app-issue-list class="grid-issues" [issues]="issueView().issues" (action)="issueAction.emit($event)" />
+
   <div class="grid-scroll" role="region" aria-labelledby="editor-title" tabindex="0">
     <table class="plan-grid">
       <thead>
@@ -185,8 +187,8 @@
               @if (month.deficit !== null && sign(month.deficit) === 1) {
                 <span class="cell-note cell-note--danger" data-deficit>дефицит {{ money(month.deficit) }}</span>
               }
-              @if (month.coverage.status !== 'Complete') {
-                <span class="cell-note cell-note--warning" [attr.title]="month.coverage.reasons.join('; ')" data-partial>неполно</span>
+              @if (issueView().freeNotes.get(month.month); as note) {
+                <span class="cell-note" [class.cell-note--warning]="note.tone === 'warning'" data-free-note [attr.data-tone]="note.tone">{{ note.text }}</span>
               }
             </td>
           }

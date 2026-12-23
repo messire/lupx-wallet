@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -55,7 +56,7 @@ function projection(chart: PlanningOverviewChart) {
 @Component({
   selector: 'lw-cp-planning-overview',
   standalone: true,
-  imports: [RouterLink, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent],
+  imports: [RouterLink, IssueListComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent],
   template: `
     @let view = vm();
     <header class="screen-header">
@@ -149,58 +150,17 @@ function projection(chart: PlanningOverviewChart) {
           </p>
         }
 
-        @if (hasWarnings()) {
-          <div class="cp-note cp-note--warn alerts" role="note">
-            <span class="cp-code">WARN</span>
-            <div class="alerts__b">
-              <b>Неполно</b>
-              <ul>
-                @for (entry of view.warnings.coverage; track entry.metric) {
-                  <li>
-                    {{ entry.text }}
-                  </li>
-                }
-              </ul>
-              @if (view.warnings.exclusions.length > 0) {
-                <details>
-                  <summary>Не учтено: {{ view.warnings.exclusions.length }}</summary>
-                  <ul>
-                    @for (item of view.warnings.exclusions; track item.key) {
-                      <li>
-                        @if (item.link; as link) {
-                          <a class="cp-lnk" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
-                        } @else {
-                          {{ item.label }}
-                        }
-                        <span class="cp-m">{{ item.text }}</span>
-                      </li>
-                    }
-                  </ul>
-                </details>
-              }
-              @if (view.warnings.undatedLoans.length > 0) {
-                <ul>
-                  @for (item of view.warnings.undatedLoans; track item.key) {
-                    <li>
-                      <a class="cp-lnk" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
-                      <span class="cp-m">{{ item.text }}</span>
-                    </li>
-                  }
-                </ul>
-              }
-            </div>
-          </div>
-        }
+        <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
         <section class="regs" aria-label="Итоги периода">
           @for (card of view.cards; track card.id; let i = $index) {
             <article class="cp-pn reg" [class.cp-pn--neg]="hasNegative(card.values)" [attr.data-card]="card.id" [attr.aria-labelledby]="'cp-ov-' + card.id">
               <header class="cp-pn-h">
                 <h2 class="cp-pn-t" [id]="'cp-ov-' + card.id"><span class="cp-code" aria-hidden="true">REG-{{ i + 1 }}</span>{{ card.title }}</h2>
-                @if (card.coverageText) {
-                  <span class="cp-kind" [class.cp-kind--adj]="card.coverage === 'Partial'" [class.cp-kind--mute]="card.coverage === 'Unavailable'">{{ card.coverageText }}</span>
-                }
               </header>
+              @for (note of card.notes; track note.key) {
+                <p class="lw-value-note" [class.lw-value-note--warning]="note.tone === 'warning'" data-card-note>{{ note.text }}</p>
+              }
               <div class="cp-pn-b">
                 <dl class="reg__vals">
                   @for (value of card.values; track value.key) {
@@ -397,10 +357,6 @@ export class CyberpunkPlanningOverviewComponent {
     return chart ? projection(chart) : null;
   });
 
-  readonly hasWarnings = computed(() => {
-    const warnings = this.vm().warnings;
-    return warnings.coverage.length > 0 || warnings.exclusions.length > 0 || warnings.undatedLoans.length > 0;
-  });
 
   hasNegative(lines: readonly { negative: boolean }[]): boolean {
     return lines.some((line) => line.negative);

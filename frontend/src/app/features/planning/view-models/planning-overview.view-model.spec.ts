@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FinancialPlan } from '../../../data-access/reporting/financial-plan.models';
+import {
+  FinancialPlan,
+  FinancialPlanAmount,
+  FinancialPlanCoverageReason,
+  FinancialPlanCoverageStatus,
+  FinancialPlanExclusion,
+  FinancialPlanMetric,
+  FinancialPlanMetricCoverage,
+} from '../../../data-access/reporting/financial-plan.models';
 import { FIXTURE_EUR, FIXTURE_USD, FIXTURE_USDT, FIXTURE_WALLET, decemberFinancialPlan } from '../../../data-access/reporting/financial-plan.testing';
 import {
   PlanningOverviewCard,
@@ -32,6 +40,42 @@ function source(overrides: Partial<PlanningOverviewSource> = {}): PlanningOvervi
     ...overrides,
   };
 }
+
+function reason(overrides: Partial<FinancialPlanCoverageReason>): FinancialPlanCoverageReason {
+  return { code: 'Other', kind: 'Problem', scope: 'Metric', text: '', exclusionIds: [], rateCurrencyId: null, planId: null, entryId: null, ...overrides };
+}
+
+function withCoverage(
+  plan: FinancialPlan,
+  changes: Partial<Record<FinancialPlanMetric, [FinancialPlanCoverageStatus, FinancialPlanCoverageReason[]]>>,
+): FinancialPlanMetricCoverage[] {
+  return plan.totals.coverage.map((entry) => {
+    const change = changes[entry.metric];
+    return change ? { ...entry, status: change[0], reasons: change[1].map((detail) => detail.text), details: change[1] } : entry;
+  });
+}
+
+function accountExclusion(id: number, amount: string): FinancialPlanExclusion {
+  return {
+    id,
+    reasonCode: 'RateMissing',
+    rate: { fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, basis: 'Latest', date: null },
+    sourceType: 'Account',
+    walletId: FIXTURE_WALLET,
+    accountId: `a-${id}`,
+    amount: { amount, currencyId: FIXTURE_EUR },
+    valuationDate: '2026-12-06',
+    reason: 'Нет курса EUR → USD',
+    metrics: ['CashBalance', 'FreeBalance'],
+  };
+}
+
+const amountOf = (amount: string): FinancialPlanAmount => ({
+  amount: { amount, currencyId: FIXTURE_USD },
+  convertedAmount: { amount, currencyId: FIXTURE_USD },
+  valuationDate: '2026-12-06',
+  rateBasis: 'Identity',
+});
 
 const card = (cards: readonly PlanningOverviewCard[], id: string) => cards.find((entry) => entry.id === id)!;
 const value = (entry: PlanningOverviewCard, key: string) => [...entry.values, ...entry.details].find((line) => line.key === key);
@@ -70,34 +114,145 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
     expect(value(expected, 'expected-expense-forecast')?.text).toBe('1 815 USD');
   });
 
-  it('a null balance is «недоступно», never 0; Partial coverage is a short mark: no server reasons, no assumptions (UX-02)', () => {
+  it('#142: the current month without exclusions has no issues and no notes — an unknown reserve at the start is not a warning', () => {
     const plan = decemberFinancialPlan();
+    plan.totals.balances.reservedStart = null;
+    plan.totals.balances.freeStart = null;
+    plan.totals.balances.reservedStartReason = reason({ code: 'ReserveHistoryNotStored', kind: 'Limitation', scope: 'Start', text: 'История резервов не хранится' });
+    const vm = buildPlanningOverviewViewModel(source({ plan }));
+    expect(vm.issues).toEqual([]);
+    expect(vm.cards.flatMap((entry) => entry.notes)).toEqual([]);
+    expect('warnings' in vm).toBe(false);
+  });
+
+  it('#142: no history — a null balance is «недоступно», never 0, with the limit said at the card and no issue', () => {
+    const plan = decemberFinancialPlan();
+    plan.timeframe = 'Past';
     plan.totals.balances.freeEnd = null;
-    plan.totals.coverage = plan.totals.coverage.map((entry) =>
-      entry.metric === 'Schedule' ? { ...entry, status: 'Partial', reasons: ['Нет курса XXX'] } : entry,
-    );
-    plan.exclusions = [
-      {
-        sourceType: 'PlannedOccurrence',
-        plannedTransactionId: 'p-x',
-        occurrenceDate: '2026-12-02',
-        amount: { amount: '800', currencyId: 'c-xxx', currencyCode: 'XXX' },
-        valuationDate: null,
-        reason: 'Нет курса',
-        metrics: ['Schedule', 'Forecast'],
-      },
-    ];
+    plan.totals.balances.reservedEnd = null;
+    const noHistory = reason({ code: 'ReserveHistoryNotStored', kind: 'Limitation', text: 'История резервов не хранится' });
+    plan.totals.coverage = withCoverage(plan, { ReservedBalance: ['Unavailable', [noHistory]], FreeBalance: ['Unavailable', [noHistory]] });
     const vm = buildPlanningOverviewViewModel(source({ plan }));
     expect(value(card(vm.cards, 'end'), 'free-end')?.text).toBe('недоступно');
-    expect(card(vm.cards, 'planned')).toMatchObject({ coverage: 'Partial', coverageText: 'неполно' });
-    expect(card(vm.cards, 'actual').coverageText).toBeNull();
-    expect(vm.warnings.coverage).toEqual([{ metric: 'Schedule', text: 'Расписание: неполно' }]);
-    expect('assumptions' in vm.warnings).toBe(false);
-    expect(vm.warnings.exclusions[0]).toMatchObject({
-      label: 'Плановая операция · 02.12.2026',
-      text: '800 XXX · нет курса',
-      link: { path: '/planning/plans', query: { planId: 'p-x' } },
+    expect(card(vm.cards, 'end').notes).toEqual([{ key: 'note-0', text: 'Свободно: история резервов не хранится', tone: 'info' }]);
+    expect(card(vm.cards, 'reserves').notes).toEqual([{ key: 'note-0', text: 'история резервов не хранится', tone: 'info' }]);
+    expect(card(vm.cards, 'planned').notes).toEqual([]);
+    expect(vm.issues).toEqual([]);
+  });
+
+  it('#142: one missing rate is one issue with the account, its amount and both metrics it leaves incomplete', () => {
+    const plan = decemberFinancialPlan();
+    plan.exclusions = [accountExclusion(1, '350')];
+    const rate = reason({ code: 'RateMissing', kind: 'RateMissing', text: 'Счета без курса не учтены', exclusionIds: [1] });
+    plan.totals.coverage = withCoverage(plan, { CashBalance: ['Partial', [rate]], FreeBalance: ['Partial', [rate]] });
+    const vm = buildPlanningOverviewViewModel(source({ plan, wallets: [{ id: FIXTURE_WALLET, name: 'Deel' }] }));
+    expect(vm.issues).toHaveLength(1);
+    expect(vm.issues[0]).toMatchObject({
+      key: `rate:${FIXTURE_EUR}:${FIXTURE_USD}:latest`,
+      text: 'Нет курса EUR → USD',
+      effects: ['Деньги на 31.12.2026', 'Свободно на 31.12.2026'],
+      items: [{ label: 'Счёт «Deel · EUR»', text: '350 EUR', link: { path: '/wallets', query: { walletId: FIXTURE_WALLET } } }],
+      rate: { fromCode: 'EUR', toCode: 'USD', date: null },
+      status: null,
+      busy: false,
     });
+    // The last known rate: a refresh may bring it; no date is invented for the manual entry.
+    expect(vm.issues[0].actions.map((action) => action.id)).toEqual(['refresh-rates', 'enter-rate']);
+    expect(card(vm.cards, 'end').notes).toEqual([{ key: 'note-0', text: 'Деньги, Свободно: не учтено 350 EUR — нет курса EUR → USD', tone: 'warning' }]);
+    expect(card(vm.cards, 'planned').notes).toEqual([]);
+  });
+
+  it('#142: two accounts without rates — every object and amount is listed; a historical rate has its date and no refresh', () => {
+    const plan = decemberFinancialPlan();
+    plan.exclusions = [
+      accountExclusion(1, '350'),
+      { ...accountExclusion(2, '90'), walletId: 'w-2', amount: { amount: '90', currencyId: FIXTURE_EUR } },
+      {
+        ...accountExclusion(3, '10'),
+        amount: { amount: '10', currencyId: FIXTURE_USDT },
+        valuationDate: '2026-11-30',
+        rate: { fromCurrencyId: FIXTURE_USDT, toCurrencyId: FIXTURE_USD, basis: 'Historical', date: '2026-11-30' },
+        metrics: ['CashBalance'],
+      },
+    ];
+    plan.totals.coverage = withCoverage(plan, {
+      CashBalance: [
+        'Partial',
+        [
+          reason({ code: 'RateMissing', kind: 'RateMissing', text: 'Счета без курса не учтены', exclusionIds: [1, 2] }),
+          reason({ code: 'RateMissing', kind: 'RateMissing', scope: 'Start', text: 'Остаток на начало без курса', exclusionIds: [3] }),
+        ],
+      ],
+      FreeBalance: ['Partial', [reason({ code: 'RateMissing', kind: 'RateMissing', text: 'Счета без курса не учтены', exclusionIds: [1, 2] })]],
+    });
+    const vm = buildPlanningOverviewViewModel(source({ plan, wallets: [{ id: FIXTURE_WALLET, name: 'Deel' }, { id: 'w-2', name: 'Wise' }] }));
+    expect(vm.issues.map((issue) => issue.text)).toEqual(['Нет курса EUR → USD', 'Нет курса USDT → USD на 30.11.2026']);
+    expect(vm.issues[0].items.map((item) => `${item.label} — ${item.text}`)).toEqual(['Счёт «Deel · EUR» — 350 EUR', 'Счёт «Wise · EUR» — 90 EUR']);
+    expect(vm.issues[1].effects).toEqual(['Деньги на начало']);
+    expect(vm.issues[1].rate).toMatchObject({ date: '2026-11-30' });
+    expect(vm.issues[1].actions.map((action) => action.id)).toEqual(['enter-rate']);
+    // The start balance without a rate does not mark the reliable end-of-period values.
+    expect(card(vm.cards, 'end').notes.map((note) => note.text)).toEqual(['Деньги, Свободно: не учтено сумм: 2 — нет курса EUR → USD']);
+  });
+
+  it('#142: a combination of reasons — a missing rate and a loan without a schedule are two issues, the derived reason is not a third', () => {
+    const plan = decemberFinancialPlan();
+    plan.exclusions = [
+      {
+        id: 1,
+        reasonCode: 'RateMissing',
+        rate: { fromCurrencyId: FIXTURE_EUR, toCurrencyId: FIXTURE_USD, basis: 'Latest', date: null },
+        sourceType: 'PlannedOccurrence',
+        plannedTransactionId: 'p-x',
+        occurrenceDate: '2026-12-19',
+        amount: { amount: '800', currencyId: FIXTURE_EUR },
+        valuationDate: null,
+        reason: 'Нет курса',
+        metrics: ['Schedule', 'Forecast', 'CashBalance', 'FreeBalance'],
+      },
+    ];
+    const rate = reason({ code: 'RateMissing', kind: 'RateMissing', text: 'Движения без курса: 1', exclusionIds: [1] });
+    const loan = reason({ code: 'LoanUnscheduled', kind: 'Problem', text: 'Часть кредита без графика — не в прогнозе' });
+    const derived = reason({ code: 'ForecastIncomplete', kind: 'Derived', text: 'Прогноз остатка неполный', exclusionIds: [1] });
+    plan.totals.coverage = withCoverage(plan, {
+      Schedule: ['Partial', [rate]],
+      Forecast: ['Partial', [rate, loan]],
+      CashBalance: ['Partial', [rate, loan, derived]],
+      FreeBalance: ['Partial', [rate, loan, derived]],
+    });
+    plan.scheduled.undatedLoanObligations = [
+      {
+        loanId: 'l-2',
+        loanName: 'Долг другу',
+        unscheduled: amountOf('500'),
+        unscheduledPaid: amountOf('0'),
+        unscheduledRemaining: amountOf('500'),
+        overpaid: amountOf('0'),
+      },
+    ];
+    const vm = buildPlanningOverviewViewModel(source({ plan, plannedTransactions: [{ id: 'p-x', name: 'Аренда' }] }));
+    expect(vm.issues.map((issue) => issue.text)).toEqual(['Нет курса EUR → USD', 'Часть кредита без графика — не в прогнозе']);
+    expect(vm.issues[0].effects).toEqual(['Расписание', 'Прогноз', 'Деньги на 31.12.2026', 'Свободно на 31.12.2026']);
+    expect(vm.issues[0].items[0]).toMatchObject({ label: 'Плановая операция «Аренда» · 19.12.2026', text: '800 EUR', link: { path: '/planning/plans', query: { planId: 'p-x' } } });
+    expect(vm.issues[1]).toMatchObject({
+      effects: ['Прогноз', 'Деньги на 31.12.2026', 'Свободно на 31.12.2026'],
+      items: [{ label: 'Долг другу · без даты', text: 'осталось 500 USD' }],
+      actions: [{ id: 'open:/obligations/loans', label: 'Кредиты', link: { path: '/obligations/loans', query: {} } }],
+      rate: null,
+    });
+  });
+
+  it('#142: the outcome of an attempt stays at the issue that is still there; a running command marks it busy', () => {
+    const plan = decemberFinancialPlan();
+    plan.exclusions = [accountExclusion(1, '350')];
+    const key = `rate:${FIXTURE_EUR}:${FIXTURE_USD}:latest`;
+    const failed = buildPlanningOverviewViewModel(source({ plan, issueState: { busyKey: null, feedback: { [key]: 'Курсы обновлены, курса EUR → USD в источнике нет', other: 'x' } } }));
+    expect(failed.issues[0]).toMatchObject({ status: 'Курсы обновлены, курса EUR → USD в источнике нет', busy: false });
+    // The exclusion names its metrics itself when no coverage reason refers to it.
+    expect(failed.issues[0].effects).toEqual(['Деньги на 31.12.2026', 'Свободно на 31.12.2026']);
+    expect(buildPlanningOverviewViewModel(source({ plan, issueState: { busyKey: key, feedback: {} } })).issues[0].busy).toBe(true);
+    // Fixed: the reason is gone with the next answer, and so is its outcome.
+    expect(buildPlanningOverviewViewModel(source({ issueState: { busyKey: null, feedback: { [key]: 'x' } } })).issues).toEqual([]);
   });
 
   it('#139: planned reserves are the plan item estimates in their own currency, the shortfall total stays negative', () => {

@@ -26,6 +26,12 @@ public sealed class ExchangeRateQuote
     public ExchangeRateValue Rate => new(_rate);
     public DateTimeOffset FetchedAt { get; private set; }
 
+    /// <summary>
+    /// #142 (ADR-0031): the rate was entered by the user, not loaded from the rate service. The next successful response of
+    /// the service for the pair replaces it (<see cref="UpdateRate"/>).
+    /// </summary>
+    public bool IsManual { get; private set; }
+
     private ExchangeRateQuote()
     {
         // Только для EF Core.
@@ -52,6 +58,22 @@ public sealed class ExchangeRateQuote
     {
         _rate = rate.Rate;
         FetchedAt = fetchedAt;
+        IsManual = false;
+    }
+
+    /// <summary>#142: a rate entered by the user (a new pair or instead of the stored one).</summary>
+    public static ExchangeRateQuote CreateManual(CurrencyId from, CurrencyId to, ExchangeRateValue rate, DateTimeOffset enteredAt)
+    {
+        var quote = Create(from, to, rate, enteredAt);
+        quote.IsManual = true;
+        return quote;
+    }
+
+    public void SetManualRate(ExchangeRateValue rate, DateTimeOffset enteredAt)
+    {
+        _rate = rate.Rate;
+        FetchedAt = enteredAt;
+        IsManual = true;
     }
 
     private static void EnsureDifferentCurrencies(CurrencyId from, CurrencyId to)

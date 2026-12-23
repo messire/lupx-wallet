@@ -1,4 +1,6 @@
 import { FundBudgetBreakdownComponent } from '../fund-budget-breakdown/fund-budget-breakdown.component';
+import { IssueListActionEvent, IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
+import { EMPTY_SAVED_PLAN_ISSUE_VIEW, SavedPlanIssueView } from '../../saved/saved-plan-issues';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import {
@@ -46,7 +48,7 @@ const SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн'
 @Component({
   selector: 'app-saved-plan-editor',
   standalone: true,
-  imports: [ButtonComponent, IconComponent, FundBudgetBreakdownComponent],
+  imports: [ButtonComponent, IconComponent, IssueListComponent, FundBudgetBreakdownComponent],
   templateUrl: './saved-plan-editor.component.html',
   styleUrl: './saved-plan-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -70,7 +72,12 @@ export class SavedPlanEditorComponent {
   /** Keys (`kind:sourceId`) of the template entries; null — unknown (every row is treated as a template row). */
   readonly templateKeys = input<ReadonlySet<string> | null>(null);
 
+  /** #142: the real gaps of the projection and the notes of the free balance forecast (its own coverage, not the month's). */
+  readonly issueView = input<SavedPlanIssueView>(EMPTY_SAVED_PLAN_ISSUE_VIEW);
+
   readonly monthSelected = output<string>();
+  /** A command of an issue («Обновить курсы», «Указать вручную») — run by the page. */
+  readonly issueAction = output<IssueListActionEvent>();
   /** «+ Доход» … «+ Добавить статью» (null — no group chosen). */
   readonly add = output<SavedPlanMatrixGroupName | null>();
   readonly rowEdit = output<SavedPlanMatrixRow>();

@@ -95,58 +95,17 @@
       </p>
     }
 
-    @if (hasWarnings()) {
-      <div class="notice notice--warning" role="note">
-        <app-icon class="notice__icon" name="alert" [size]="18" />
-        <div class="notice__text">
-          <p class="warnings__title">Неполно</p>
-          <ul class="warnings__list">
-            @for (entry of vm().warnings.coverage; track entry.metric) {
-              <li>
-                {{ entry.text }}
-              </li>
-            }
-          </ul>
-          @if (vm().warnings.exclusions.length > 0) {
-            <details class="warnings__details">
-              <summary>Не учтено: {{ vm().warnings.exclusions.length }}</summary>
-              <ul class="warnings__list">
-                @for (item of vm().warnings.exclusions; track item.key) {
-                  <li>
-                    @if (item.link; as link) {
-                      <a class="inline-link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
-                    } @else {
-                      {{ item.label }}
-                    }
-                    <span class="cell-note money">{{ item.text }}</span>
-                  </li>
-                }
-              </ul>
-            </details>
-          }
-          @if (vm().warnings.undatedLoans.length > 0) {
-            <ul class="warnings__list">
-              @for (item of vm().warnings.undatedLoans; track item.key) {
-                <li>
-                  <a class="inline-link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
-                  <span class="cell-note money">{{ item.text }}</span>
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      </div>
-    }
+    <app-issue-list [issues]="vm().issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
     <section class="overview-cards" aria-label="Итоги периода">
       @for (card of vm().cards; track card.id) {
         <article class="metric overview-card" [attr.data-card]="card.id" [attr.aria-labelledby]="'overview-card-' + card.id">
           <header class="overview-card__head">
             <h2 class="metric__label overview-card__title" [id]="'overview-card-' + card.id">{{ card.title }}</h2>
-            @if (card.coverageText) {
-              <span class="overview-card__badge" [class.overview-card__badge--off]="card.coverage === 'Unavailable'">{{ card.coverageText }}</span>
-            }
           </header>
+          @for (note of card.notes; track note.key) {
+            <p class="lw-value-note" [class.lw-value-note--warning]="note.tone === 'warning'" data-card-note>{{ note.text }}</p>
+          }
           <dl class="overview-card__values">
             @for (value of card.values; track value.key) {
               <div class="overview-card__value" [attr.data-line]="value.key">

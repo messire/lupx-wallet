@@ -95,6 +95,11 @@ public sealed class SetManualExchangeRateCommandHandler(
             {
                 stored.SetManualRate(value, now);
             }
+
+            // The valuations of a day read the history first and take the latest quote only when it is newer: a row of today
+            // already stored would keep hiding the rate just entered, so it follows the latest quote.
+            var storedToday = (await historicalRepository.GetRangeAsync(leg.FromCurrencyId, primary, today, today, cancellationToken)).SingleOrDefault();
+            storedToday?.SetManualRate(value, now);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

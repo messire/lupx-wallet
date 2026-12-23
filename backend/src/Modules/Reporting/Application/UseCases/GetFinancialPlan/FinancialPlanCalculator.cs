@@ -1796,12 +1796,12 @@ public static class FinancialPlanCalculator
 
             if (states.Any(e => e.PlannedRateMissing))
             {
-                reasons.Add(RateReason("Плановые расходы категории без курса", BudgetPlannedExclusionIds()));
+                reasons.Add(RateReason("Плановые расходы категории без курса", BudgetPlannedExclusionIds(states.Where(e => e.PlannedRateMissing).ToList())));
             }
 
             if (states.Any(e => e.EstimateRateMissing))
             {
-                reasons.Add(RateReason("Оценка бюджета без курса", ExclusionIds(e => e.Item.SourceType == PlanExclusionSource.BudgetEstimate)));
+                reasons.Add(RateReason("Оценка бюджета без курса", BudgetEstimateExclusionIds(states.Where(e => e.EstimateRateMissing).ToList())));
             }
 
             // R1b (ADR-0020 §2): overlapping chosen budgets are not summed; a loan payment without an expense type is not counted.
@@ -1821,19 +1821,39 @@ public static class FinancialPlanCalculator
         }
 
         /// <summary>The planned expenses of budget categories left out for a rate (planned occurrences and loan payments).</summary>
-        private List<int> BudgetPlannedExclusionIds() =>
-            ExclusionIds(e => e.Metrics.Contains(PlanMetric.Budgets)
-                              && e.Item.SourceType is PlanExclusionSource.BudgetPlannedExpense or PlanExclusionSource.LoanScheduleItem);
+        /// <summary>
+        /// The planned expenses left out for a rate in the given budget months: a planned occurrence by its budget, category and
+        /// month (an overdue one is carried into the current month); a loan payment carries no budget key and stays whenever one of the months misses a planned expense.
+        /// </summary>
+        private List<int> BudgetPlannedExclusionIds(IReadOnlyCollection<BudgetEstimateState> states) =>
+            ExclusionIds(e => e.Metrics.Contains(PlanMetric.Budgets) && e.Item.SourceType switch
+            {
+                PlanExclusionSource.BudgetPlannedExpense => states.Any(s =>
+                    s.Budget.BudgetId == e.Item.BudgetId && s.Category.ExpenseCategoryId == e.Item.ExpenseCategoryId
+                    && e.Item.OccurrenceDate is { } date && date <= s.MonthEnd && (date >= s.MonthStart || s.MonthStart <= _asOf)),
+                PlanExclusionSource.LoanScheduleItem => states.Count > 0,
+                _ => false,
+            });
+
+        /// <summary>The estimates left out for a rate, of the given budget categories only.</summary>
+        private List<int> BudgetEstimateExclusionIds(IReadOnlyCollection<BudgetEstimateState> states) =>
+            ExclusionIds(e => e.Item.SourceType == PlanExclusionSource.BudgetEstimate && states.Any(s =>
+                s.Budget.BudgetId == e.Item.BudgetId && s.Category.ExpenseCategoryId == e.Item.ExpenseCategoryId));
 
         private IEnumerable<PlanCoverageReason> BudgetForecastReasons(DateOnly from, DateOnly to)
         {
             var start = Max(from, _asOf);
             // #95: only the budgets that may enter the forecast (chosen, not in conflict) can leave it incomplete.
-            if (_budgetEstimates.Any(e => (e.PlannedRateMissing || e.EstimateRateMissing) && e.IsSelected && !e.IsConflict && !e.SupersededByPlan && e.Overlaps(start, to)))
+            var missing = _budgetEstimates
+                .Where(e => (e.PlannedRateMissing || e.EstimateRateMissing) && e.IsSelected && !e.IsConflict && !e.SupersededByPlan && e.Overlaps(start, to))
+                .ToList();
+            if (missing.Count > 0)
             {
+                // Only the items of the budgets that leave this forecast incomplete: another period's or an unchosen budget's are not its cause.
                 yield return RateReason(
                     "Оценка бюджетов без курса",
-                    BudgetPlannedExclusionIds().Concat(ExclusionIds(e => e.Item.SourceType == PlanExclusionSource.BudgetEstimate)).Distinct().ToList());
+                    BudgetPlannedExclusionIds(missing.Where(e => e.PlannedRateMissing).ToList())
+                        .Concat(BudgetEstimateExclusionIds(missing.Where(e => e.EstimateRateMissing).ToList())).Distinct().ToList());
             }
 
             if (_budgetEstimates.Any(e => e.IsConflict && e.IsSelected && e.Overlaps(start, to)))

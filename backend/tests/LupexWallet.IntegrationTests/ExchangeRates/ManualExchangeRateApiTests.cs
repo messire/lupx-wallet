@@ -130,6 +130,30 @@ public sealed class ManualExchangeRateApiTests(ApiTestFixture fixture) : Integra
     }
 
     [Fact]
+    public async Task A_rate_without_a_date_also_replaces_the_row_of_today_already_in_the_history()
+    {
+        var w = await ArrangeAsync();
+        var today = new DateOnly(2026, 12, 12);
+        await SavedAsync(w.Usd, w.Eur, "0.90", today);
+
+        await SavedAsync(w.Usd, w.Eur, "0.95");
+
+        (await PairAsync(w.Usd, w.Eur)).Should().Be(0.95m);
+        (await HistoryAsync(w.Usd, w.Eur)).Should().Equal(
+            [(today, 0.95m, true)], "the valuations of today read the history first: the row of today must not keep the old rate");
+    }
+
+    [Fact]
+    public async Task A_rate_without_a_date_adds_no_row_to_the_history()
+    {
+        var w = await ArrangeAsync();
+
+        await SavedAsync(w.Usd, w.Eur, "0.95");
+
+        (await HistoryAsync(w.Usd, w.Eur)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Wrong_requests_are_400_and_an_unstorable_pair_is_409()
     {
         var w = await ArrangeAsync();

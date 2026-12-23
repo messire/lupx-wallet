@@ -5,7 +5,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Observable, Subject, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { Observable, forkJoin } from 'rxjs';
 import { extractErrorMessage } from '../../../../core/http/problem-details';
 import { Loan } from '../../../../data-access/debts/debts-api.models';
 import { DebtsApiService } from '../../../../data-access/debts/debts-api.service';
@@ -15,19 +15,11 @@ import {
   FundAllocation,
   FundAllocationRequest,
   FundKind,
-  FundReservePlan,
-  FundReservePlanRequest,
   FundSpending,
   FundSpendingRequest,
   FundWriteRequest,
   WalletReservation,
 } from '../../../../data-access/funds/funds-api.models';
-import { ReportingApiService } from '../../../../data-access/reporting/reporting-api.service';
-import {
-  FundPlanBudgetMonth,
-  planBudgetMonthLabel,
-  planBudgetMonthOf,
-} from '../../../../data-access/reporting/fund-contributions.models';
 import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
 import { Currency, OperationType } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ReferenceDataApiService } from '../../../../data-access/reference-data/reference-data-api.service';
@@ -39,10 +31,8 @@ import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
 import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
-import { FUND_KIND_LABELS, FUND_STRATEGY_LABELS, FundContributionAccountOption, FundFormComponent } from '../../components/fund-form/fund-form.component';
-import { FundContributionsComponent } from '../../components/fund-contributions/fund-contributions.component';
+import { FUND_KIND_LABELS, FundFormComponent } from '../../components/fund-form/fund-form.component';
 import { SPENDING_FORM_DRAFT_KEY, SPENDING_FORM_DRAFT_PARAM, SpendingFormComponent } from '../../components/spending-form/spending-form.component';
-import { ReservePlanAccountOption, ReservePlanFormComponent } from '../../components/reserve-plan-form/reserve-plan-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { CheckboxComponent } from '@shared/ui/checkbox/checkbox.component';
@@ -63,7 +53,6 @@ import { FundDetailComponent } from '../../components/fund-detail/fund-detail.co
 import {
   FundDetailIntent,
   FundDetailPlanningViewModel,
-  FundDetailReservePlansViewModel,
   FundDetailViewModel,
 } from '../../view-models/funds-detail.view-model';
 import { FORM_DRAFT_QUERY_PARAM, OperationTypesEditorReturn } from '@shared/operation-types/operation-types-editor-return';
@@ -72,8 +61,9 @@ import { RecentOperationTypes } from '../../../../data-access/reference-data/rec
 /** spent + reserved of the same fund currency (for a response without `covered`). */
 const addMoney = (left: Money, right: Money): Money => ({ amount: addAmounts(left.amount, right.amount), currencyId: left.currencyId });
 
-type FundsTab = 'funds' | 'contributions' | 'wallets';
-const FUNDS_TABS: readonly FundsTab[] = ['funds', 'contributions', 'wallets'];
+/** #139: the «Взносы» tab is gone — an old `?tab=contributions` link opens «Фонды». */
+type FundsTab = 'funds' | 'wallets';
+const FUNDS_TABS: readonly FundsTab[] = ['funds', 'wallets'];
 type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' | 'delete';
 
 /**
@@ -96,9 +86,7 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
     RouterLink,
     AllocationFormComponent,
     FundFormComponent,
-    FundContributionsComponent,
     SpendingFormComponent,
-    ReservePlanFormComponent,
     ButtonComponent,
     CheckboxComponent,
     SelectComponent,
@@ -119,7 +107,6 @@ type RowAction = 'reserve' | 'release' | 'spend' | 'details' | 'edit' | 'close' 
 })
 export class FundsComponent implements OnInit {
   private readonly fundsService = inject(FundsApiService);
-  private readonly reportingService = inject(ReportingApiService);
   private readonly debtsService = inject(DebtsApiService);
   private readonly walletsService = inject(WalletsApiService);
   private readonly referenceDataService = inject(ReferenceDataApiService);
@@ -134,12 +121,9 @@ export class FundsComponent implements OnInit {
 
   readonly tabs: TabDefinition[] = [
     { id: 'funds', label: 'Фонды' },
-    { id: 'contributions', label: 'Взносы' },
     { id: 'wallets', label: 'Резервы по кошелькам и счетам' },
   ];
   readonly activeTab = signal<FundsTab>('funds');
-  /** Bumped after fund writes outside the «Взносы» tab — the tab reloads its projection (R3). */
-  readonly contributionsRefresh = signal(0);
 
   readonly currencies = signal<Currency[]>([]);
   readonly wallets = signal<Wallet[]>([]);
@@ -175,8 +159,6 @@ export class FundsComponent implements OnInit {
   /** The spending form reopened from the reference editor restores its draft (issue #65 §6). */
   readonly restoreSpendingDraft = signal(false);
   readonly detailsFund = signal<Fund | null>(null);
-  /** Critic M7: the months of the open fund governed by a plan item (its own next occurrence there is superseded). */
-  readonly detailsBudgetMonths = signal<FundPlanBudgetMonth[]>([]);
   /** View model of slot `funds.detail` (the open fund detail), null when it is closed. */
   readonly fundDetailVm = computed<FundDetailViewModel | null>(() => {
     const fund = this.detailsFund();
@@ -184,52 +166,11 @@ export class FundsComponent implements OnInit {
   });
   readonly confirmState = signal<{ action: 'close' | 'delete'; fund: Fund } | null>(null);
 
-  /** Reserve plans of the open fund detail (ADR-0017 §14), loaded when the detail opens. */
-  readonly reservePlans = signal<FundReservePlan[]>([]);
-  readonly reservePlansStatus = signal<'loading' | 'error' | 'ready'>('loading');
-  readonly reservePlansError = signal<string | null>(null);
-  /** The plan form over the detail: `plan` null — a new plan. */
-  readonly reservePlanForm = signal<{ fund: Fund; plan: FundReservePlan | null } | null>(null);
-  /** The plan whose deletion is being confirmed. */
-  readonly reservePlanToDelete = signal<{ fund: Fund; plan: FundReservePlan } | null>(null);
-
-  /**
-   * Accounts a plan can use: not archived accounts of not archived wallets (any currency, ADR-0012 М3), plus the edited
-   * plan's own account if it is archived now (the server answers 409 — its text is shown).
-   */
-  readonly reservePlanAccounts = computed<ReservePlanAccountOption[]>(() => {
-    const current = this.reservePlanForm()?.plan?.accountId ?? null;
-    return this.wallets().flatMap((wallet) =>
-      wallet.accounts
-        .filter((account) => (!wallet.isArchived && !account.isArchived) || account.id === current)
-        .map((account) => ({
-          id: account.id,
-          label: this.accountLabel(wallet.id, account.currencyId),
-          currencyCode: this.currencyCode(account.currencyId),
-        })),
-    );
-  });
   readonly isSubmitting = signal(false);
   readonly submitError = signal<string | null>(null);
 
   readonly rowActionsFund = signal<Fund | null>(null);
   private nextRowAction: { action: RowAction; fund: Fund } | null = null;
-
-  /**
-   * R3: accounts for automatic contributions — wallet + currency pairs of not archived accounts of not archived wallets,
-   * plus the edited fund's own pair (the server answers 409 for an archived one — its text is shown).
-   */
-  readonly contributionAccounts = computed<FundContributionAccountOption[]>(() => {
-    const own = this.formState()?.fund?.contribution ?? null;
-    return this.wallets().flatMap((wallet) =>
-      wallet.accounts
-        .filter(
-          (account) =>
-            (!wallet.isArchived && !account.isArchived) || (own !== null && own.walletId === wallet.id && own.currencyId === account.currencyId),
-        )
-        .map((account) => ({ walletId: wallet.id, currencyId: account.currencyId, label: this.accountLabel(wallet.id, account.currencyId) })),
-    );
-  });
 
   /** Non-archived wallets of any currency (ADR-0012 М8), with their accounts and the fund's reserve on each in the fund currency. */
   readonly spendingWallets = computed<SpendingWalletOption[]>(() => {
@@ -314,7 +255,6 @@ export class FundsComponent implements OnInit {
 
   constructor() {
     this.filterForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.loadFunds());
-    this.subscribeReservePlanLoads();
   }
 
   private readonly route = inject(ActivatedRoute);
@@ -395,126 +335,9 @@ export class FundsComponent implements OnInit {
     });
   }
 
-  /** Opens the fund detail and loads the fund's reserve plans. */
+  /** Opens the fund detail. */
   openDetails(fund: Fund): void {
     this.detailsFund.set(fund);
-    this.detailsBudgetMonths.set([]);
-    this.loadReservePlans(fund.id);
-    // Critic M7: a plan item («Погашение долгов» / «Накопление на цель») may govern the month of the next occurrence of a debt or a goal.
-    if (fund.nextContribution && (fund.kind === 'Debt' || fund.kind === 'Goal')) {
-      this.reportingService.getFundContributions({ fundId: fund.id }).subscribe({
-        next: (model) => {
-          if (this.detailsFund()?.id === fund.id) {
-            this.detailsBudgetMonths.set(model.planBudgetMonths ?? []);
-          }
-        },
-        error: () => undefined,
-      });
-    }
-  }
-
-  /**
-   * Loads of the reserve plans of the open fund: a newer load cancels the one in flight (switchMap), so a late answer
-   * for an earlier fund or an earlier state (A → B → A, a reload after a save) never overwrites the newer one (R5).
-   */
-  private readonly reservePlansLoad$ = new Subject<string>();
-
-  loadReservePlans(fundId: string): void {
-    this.reservePlans.set([]);
-    this.reservePlansStatus.set('loading');
-    this.reservePlansError.set(null);
-    this.reservePlansLoad$.next(fundId);
-  }
-
-  private subscribeReservePlanLoads(): void {
-    this.reservePlansLoad$
-      .pipe(
-        switchMap((fundId) =>
-          this.fundsService.listReservePlans(fundId).pipe(
-            map((plans) => ({ fundId, plans, error: null as unknown })),
-            catchError((error: unknown) => of({ fundId, plans: null, error })),
-          ),
-        ),
-        takeUntilDestroyed(),
-      )
-      .subscribe(({ fundId, plans, error }) => {
-        if (this.detailsFund()?.id !== fundId) {
-          return;
-        }
-        if (plans) {
-          this.reservePlans.set(plans);
-          this.reservePlansStatus.set('ready');
-        } else {
-          this.reservePlansError.set(extractErrorMessage(error, 'Не удалось загрузить планы пополнения.'));
-          this.reservePlansStatus.set('error');
-        }
-      });
-  }
-
-  closeReservePlanForm(): void {
-    if (!this.isSubmitting()) {
-      this.reservePlanForm.set(null);
-      this.submitError.set(null);
-    }
-  }
-
-  closeReservePlanDelete(): void {
-    if (!this.isSubmitting()) {
-      this.reservePlanToDelete.set(null);
-      this.submitError.set(null);
-    }
-  }
-
-  saveReservePlan(request: FundReservePlanRequest): void {
-    const state = this.reservePlanForm();
-    if (!state) {
-      return;
-    }
-    const request$ = state.plan
-      ? this.fundsService.updateReservePlan(state.fund.id, state.plan.id, request)
-      : this.fundsService.createReservePlan(state.fund.id, request);
-    this.submitReservePlan(request$, state.fund.id, 'Не удалось сохранить план пополнения.', () => {
-      this.reservePlanForm.set(null);
-      this.successMessage.set(state.plan ? 'План пополнения сохранён' : 'План пополнения добавлен');
-    });
-  }
-
-  deleteReservePlan(): void {
-    const state = this.reservePlanToDelete();
-    if (!state) {
-      return;
-    }
-    this.submitReservePlan(this.fundsService.deleteReservePlan(state.fund.id, state.plan.id), state.fund.id, 'Не удалось удалить план пополнения.', () => {
-      this.reservePlanToDelete.set(null);
-      this.successMessage.set('План пополнения удалён');
-    });
-  }
-
-  /**
-   * A plan write: the plans are reloaded after success, and after 404 (the plan or the fund is gone) or 409 (the fund
-   * was closed or changed meanwhile); the server's text is shown in the open form.
-   */
-  private submitReservePlan(request$: Observable<unknown>, fundId: string, fallback: string, onSuccess: () => void): void {
-    if (this.isSubmitting()) {
-      return;
-    }
-    this.isSubmitting.set(true);
-    this.submitError.set(null);
-    request$.subscribe({
-      next: () => {
-        this.isSubmitting.set(false);
-        onSuccess();
-        this.loadReservePlans(fundId);
-        this.contributionsRefresh.update((value) => value + 1);
-      },
-      error: (error: unknown) => {
-        this.isSubmitting.set(false);
-        this.submitError.set(extractErrorMessage(error, fallback));
-        if (error instanceof HttpErrorResponse && (error.status === 404 || error.status === 409)) {
-          this.loadReservePlans(fundId);
-        }
-      },
-    });
   }
 
   closeDetails(): void {
@@ -545,14 +368,6 @@ export class FundsComponent implements OnInit {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
-  }
-
-  /** A contribution was executed, changed or cancelled on the «Взносы» tab: reserves and free money changed. */
-  onContributionChanged(fundId: string): void {
-    this.motionEvents.publishDataChange({ kind: 'reserve', entityId: fundId });
-    this.successMessage.set('Взнос сохранён');
-    this.loadFunds();
-    this.loadReservations();
   }
 
   loadLookups(): void {
@@ -803,29 +618,6 @@ export class FundsComponent implements OnInit {
       case 'more':
         this.openMoreFromDetail(fund);
         return;
-      case 'plan-retry':
-        this.loadReservePlans(fund.id);
-        return;
-      case 'plan-create':
-        if (fund.status === 'Active') {
-          this.submitError.set(null);
-          this.reservePlanForm.set({ fund, plan: null });
-        }
-        return;
-      case 'plan-edit':
-      case 'plan-delete': {
-        const plan = this.reservePlans().find((item) => item.id === intent.planId);
-        if (!plan) {
-          return;
-        }
-        this.submitError.set(null);
-        if (intent.type === 'plan-delete') {
-          this.reservePlanToDelete.set({ fund, plan });
-        } else if (fund.status === 'Active') {
-          this.reservePlanForm.set({ fund, plan });
-        }
-        return;
-      }
       default:
         this.chooseDetailAction(intent.type, fund);
     }
@@ -912,7 +704,6 @@ export class FundsComponent implements OnInit {
         hint: spending.isCounted ? null : this.spendingNotCountedHint,
       })),
       fullyCovered: active && !this.canReserve(fund),
-      reservePlans: this.reservePlansVm(active),
       planning: this.planningVm(fund),
       actions: {
         canEdit: active,
@@ -925,65 +716,13 @@ export class FundsComponent implements OnInit {
     };
   }
 
-  /** R3: deadline, strategy and the nearest contribution as the server computed them. */
+  /** Deadline and priority of the fund (#139: no contribution schedule). */
   private planningVm(fund: Fund): FundDetailPlanningViewModel {
-    const contribution = fund.contribution;
-    const next = fund.nextContribution;
-    const nextStatus = next?.status === 'PartiallyExecuted' ? ' · исполнен частично' : next?.status === 'NeedsReconciliation' ? ' · требует сверки' : '';
     return {
       coveredText: this.money(fund.covered ?? addMoney(fund.spent, fund.reserved)),
       targetDateText: fund.targetDate ? this.formatDate(fund.targetDate) : null,
-      strategyText: FUND_STRATEGY_LABELS[fund.strategy ?? 'Manual'],
-      scheduleText: contribution
-        ? [
-            `${this.accountLabel(contribution.walletId, contribution.currencyId)}${contribution.accountId ? '' : ' · счёт недоступен'}`,
-            `${contribution.day}-го числа`,
-            contribution.amount ? `по ${this.money(contribution.amount)}` : null,
-            `с ${this.formatDate(contribution.effectiveFrom)}`,
-          ]
-            .filter((part) => part !== null)
-            .join(', ')
-        : null,
       priorityText: String(fund.priority ?? 0),
-      nextContributionText: next
-        ? `${this.formatDate(next.date)}${next.amount ? ` · ${this.money(next.amount)}` : ''}${nextStatus}${this.supersededText(fund.id, next.originalDate)}`
-        : null,
-      scheduleDeficitText: fund.scheduleDeficit && !isZeroAmount(fund.scheduleDeficit.amount) ? this.money(fund.scheduleDeficit) : null,
     };
-  }
-
-  /** Critic M7: « · по статье «Погашение долгов» плана «X»» when a plan item governs the month of the occurrence. */
-  private supersededText(fundId: string, originalDate: string): string {
-    const month = planBudgetMonthOf(this.detailsBudgetMonths(), fundId, originalDate);
-    return month ? ` · ${planBudgetMonthLabel(month)}` : '';
-  }
-
-  private reservePlansVm(active: boolean): FundDetailReservePlansViewModel {
-    return {
-      status: this.reservePlansStatus(),
-      errorText: this.reservePlansError(),
-      canCreate: active,
-      items: this.reservePlans().map((plan) => ({
-        id: plan.id,
-        amountText: this.money(plan.amount),
-        accountLabel: this.reservePlanAccountLabel(plan),
-        startDateText: this.formatDate(plan.startDate),
-        frequencyText: plan.frequency === 'Monthly' ? 'ежемесячно' : 'один раз',
-        endText: plan.frequency === 'Monthly' ? (plan.endDate ? `до ${this.formatDate(plan.endDate)}` : 'бессрочно') : null,
-        canEdit: active,
-      })),
-    };
-  }
-
-  /** «Наличные · USD», « · в архиве» for an archived wallet or account; «Счёт удалён» when the account is gone. */
-  reservePlanAccountLabel(plan: FundReservePlan): string {
-    if (!plan.walletId) {
-      return 'Счёт удалён';
-    }
-    const wallet = this.wallets().find((item) => item.id === plan.walletId);
-    const account = wallet?.accounts.find((item) => item.id === plan.accountId);
-    const label = this.accountLabel(plan.walletId, plan.amount.currencyId);
-    return wallet?.isArchived || account?.isArchived ? `${label} · в архиве` : label;
   }
 
   // ---- display helpers ----
@@ -1133,7 +872,6 @@ export class FundsComponent implements OnInit {
         onSuccess(result);
         this.loadFunds();
         this.loadReservations();
-        this.contributionsRefresh.update((value) => value + 1);
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);

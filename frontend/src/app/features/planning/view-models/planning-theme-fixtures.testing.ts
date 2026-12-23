@@ -55,8 +55,7 @@ export const OVERVIEW_FIXTURE: PlanningOverviewViewModel = {
     {
       id: 'planned',
       title: 'Запланировано',
-      coverage: 'Complete',
-      coverageText: null,
+      notes: [],
       values: [
         { key: 'active-income', label: 'Доходы', text: '4 000 USD', negative: false, link: null },
         { key: 'active-expense', label: 'Расходы', text: '1 815 USD', negative: false, link: null },
@@ -67,8 +66,7 @@ export const OVERVIEW_FIXTURE: PlanningOverviewViewModel = {
     {
       id: 'end',
       title: 'На конец периода · 31.12.2026',
-      coverage: 'Partial',
-      coverageText: 'неполно',
+      notes: [{ key: 'note-0', text: 'Свободно: не учтено 200 EUR — нет курса EUR → USD', tone: 'warning' }],
       values: [{ key: 'net-flow', label: 'Чистый плановый поток', text: '+2 185 USD', negative: false, link: null }],
       details: [],
       link: null,
@@ -76,8 +74,7 @@ export const OVERVIEW_FIXTURE: PlanningOverviewViewModel = {
     {
       id: 'gap',
       title: 'Минимум и кассовый разрыв',
-      coverage: 'Unavailable',
-      coverageText: 'недоступно',
+      notes: [{ key: 'note-0', text: 'Свободно: история резервов не хранится', tone: 'info' }],
       values: [
         { key: 'min-cash', label: 'Минимум денег · 27.12.2026', text: '-615 USD', negative: true, link: null },
         { key: 'first-negative-cash', label: 'Кассовый разрыв', text: 'с 27.12.2026', negative: true, link: calendarLink },
@@ -109,11 +106,31 @@ export const OVERVIEW_FIXTURE: PlanningOverviewViewModel = {
     { date: '2026-12-06', dateText: '06.12.2026', inflowText: '0 USD', outflowText: '0 USD', budgetText: '0 USD', reserveText: '0 USD', cashText: '1 200 USD', freeText: '800 USD', negative: false },
     { date: '2026-12-27', dateText: '27.12.2026', inflowText: '0 USD', outflowText: '1 500 USD', budgetText: '0 USD', reserveText: '0 USD', cashText: '-615 USD', freeText: '-1 015 USD', negative: true },
   ],
-  warnings: {
-    coverage: [{ metric: 'Forecast', text: 'Прогноз: неполно' }],
-    exclusions: [{ key: 'ex-1', label: 'Платёж по кредиту', text: '200 EUR', negative: false, link: { path: '/obligations/loans', query: { loanId: 'l-1' } } }],
-    undatedLoans: [{ key: 'ul-1', label: 'Кредит у друга', text: '500 USD', negative: false, link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
-  },
+  issues: [
+    {
+      key: 'rate:c-eur:c-usd:latest',
+      text: 'Нет курса EUR → USD',
+      effects: ['Прогноз', 'Свободно на 31.12.2026'],
+      items: [{ key: 'ex-1', label: 'Платёж по кредиту «Авто»', text: '200 EUR', link: { path: '/obligations/loans', query: { loanId: 'l-1' } } }],
+      actions: [
+        { id: 'refresh-rates', label: 'Обновить курсы', link: null },
+        { id: 'enter-rate', label: 'Указать вручную', link: null },
+      ],
+      status: null,
+      busy: false,
+      rate: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', fromCode: 'EUR', toCode: 'USD', date: null },
+    },
+    {
+      key: 'reason:LoanUnscheduled',
+      text: 'Часть кредита без графика — не в прогнозе',
+      effects: ['Прогноз'],
+      items: [{ key: 'ul-1', label: 'Кредит у друга', text: '500 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
+      actions: [{ id: 'open:/obligations/loans', label: 'Кредиты', link: { path: '/obligations/loans', query: {} } }],
+      status: null,
+      busy: false,
+      rate: null,
+    },
+  ],
   links: {
     matrix: matrixLink,
     calendar: calendarLink,
@@ -135,8 +152,8 @@ export const MATRIX_FIXTURE: PlanningMatrixViewModel = {
     { id: 'forecast', label: 'Прогноз' },
   ],
   columns: [
-    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, incomplete: true, calendarLink },
-    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, incomplete: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
+    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, calendarLink },
+    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
   ],
   sections: [
     {
@@ -188,14 +205,14 @@ export const MATRIX_FIXTURE: PlanningMatrixViewModel = {
   ],
   noMovements: false,
   undated: [{ key: 'u-1', label: 'Кредит у друга', amountText: '500 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
-  incompleteNote: 'Неполно · не учтено: 1',
+  incompleteNote: 'Нет курса EUR → USD — не учтено: 1 (Дек 2026)',
 };
 
 export const PLANNING_SLOT_FIXTURES: Readonly<Record<string, readonly PlanningSlotFixture[]>> = {
   'planning.overview': [
     { state: 'ready', vm: OVERVIEW_FIXTURE, intents: ['shift-month', 'current-month', 'period', 'scope'] },
     { state: 'stale', vm: { ...OVERVIEW_FIXTURE, stale: true }, intents: ['period'] },
-    { state: 'empty, no chart', vm: { ...OVERVIEW_FIXTURE, empty: true, chart: null, days: [], warnings: { coverage: [], exclusions: [], undatedLoans: [] } }, intents: ['period'] },
+    { state: 'empty, no chart', vm: { ...OVERVIEW_FIXTURE, empty: true, chart: null, days: [], issues: [] }, intents: ['period'] },
     { state: 'loading', vm: { ...OVERVIEW_FIXTURE, status: 'loading', cards: [], chart: null, days: [] }, intents: ['period'] },
     { state: 'error', vm: { ...OVERVIEW_FIXTURE, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [] }, intents: ['retry'] },
   ],

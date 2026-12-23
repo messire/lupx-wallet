@@ -22,7 +22,6 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             // R3 (ADR-0020 §4): strategy, priority and the automatic schedule.
             table.HasCheckConstraint("ck_funds_strategy", "strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')");
             table.HasCheckConstraint("ck_funds_priority", "priority BETWEEN 0 AND 100");
-            table.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
             table.HasCheckConstraint(
                 "ck_funds_contribution_schedule",
                 "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL "
@@ -65,19 +64,16 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
 
         builder.Property(f => f.TargetDate).HasColumnName("target_date");
         builder.Property(f => f.Priority).HasColumnName("priority").HasDefaultValue(0).IsRequired();
-        builder.Property(f => f.Strategy).HasColumnName("strategy").HasConversion<string>().HasMaxLength(16)
-            .HasDefaultValue(FundStrategy.Manual).HasSentinel(FundStrategy.Manual).IsRequired();
-        builder.Property(f => f.ContributionWalletId)
-            .HasConversion(id => id == null ? (Guid?)null : id.Value.Value, value => value == null ? null : new WalletId(value.Value))
-            .HasColumnName("contribution_wallet_id");
-        builder.Property(f => f.ContributionCurrencyId)
-            .HasConversion(id => id == null ? (Guid?)null : id.Value.Value, value => value == null ? null : new CurrencyId(value.Value))
-            .HasColumnName("contribution_currency_id");
-        builder.Property(f => f.ContributionDay).HasColumnName("contribution_day");
-        builder.Property(f => f.ContributionAmount).HasColumnName("contribution_amount").HasColumnType("numeric");
-        builder.Property(f => f.ContributionStartDate).HasColumnName("contribution_start_date");
-        builder.Property(f => f.ScheduleRevision).HasColumnName("schedule_revision").HasDefaultValue(1).HasSentinel(0).IsRequired();
-        builder.Property(f => f.ScheduleEffectiveFrom).HasColumnName("schedule_effective_from");
+        // #139: the settings of the removed contribution strategies (R3) stay in their columns as history — shadow properties, never
+        // read or written by the domain (a new fund gets the column defaults: Manual, revision 1, the rest null).
+        builder.Property<string>("Strategy").HasColumnName("strategy").HasMaxLength(16).HasDefaultValue("Manual").IsRequired();
+        builder.Property<Guid?>("ContributionWalletId").HasColumnName("contribution_wallet_id");
+        builder.Property<Guid?>("ContributionCurrencyId").HasColumnName("contribution_currency_id");
+        builder.Property<int?>("ContributionDay").HasColumnName("contribution_day");
+        builder.Property<decimal?>("ContributionAmount").HasColumnName("contribution_amount").HasColumnType("numeric");
+        builder.Property<DateOnly?>("ContributionStartDate").HasColumnName("contribution_start_date");
+        builder.Property<int>("ScheduleRevision").HasColumnName("schedule_revision").HasDefaultValue(1).HasSentinel(0).IsRequired();
+        builder.Property<DateOnly?>("ScheduleEffectiveFrom").HasColumnName("schedule_effective_from");
 
         builder.Ignore(f => f.Target);
         builder.Ignore(f => f.HasAllocationHistory);
@@ -110,23 +106,15 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             .HasField("_spendings")
             .UsePropertyAccessMode(PropertyAccessMode.Field);
 
-        // ADR-0017 §14: reserve plans are deleted with the fund.
-        builder.HasMany(f => f.ReservePlans)
+        // #139: the legacy reserve plans and execution records (R3) — read-only history outside the aggregate, deleted with the fund.
+        builder.HasMany<FundReservePlan>()
             .WithOne()
             .HasForeignKey(p => p.FundId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(f => f.ReservePlans)
-            .HasField("_reservePlans")
-            .UsePropertyAccessMode(PropertyAccessMode.Field);
-
-        // R3: execution records of the schedule occurrences, deleted with the fund.
-        builder.HasMany(f => f.ContributionExecutions)
+        builder.HasMany<FundContributionExecution>()
             .WithOne()
             .HasForeignKey(e => e.FundId)
             .OnDelete(DeleteBehavior.Cascade);
-        builder.Navigation(f => f.ContributionExecutions)
-            .HasField("_contributionExecutions")
-            .UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(f => f.CreatedAt).HasDatabaseName("ix_funds_created_at");
         builder.HasIndex(f => f.LinkedLoanId).HasDatabaseName("ix_funds_linked_loan").HasFilter("linked_loan_id IS NOT NULL");

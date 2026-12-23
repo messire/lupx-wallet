@@ -353,11 +353,6 @@ body {
   font-size: var(--lw-type-small);
 }
 
-.page-toast {
-  display: block;
-  margin: 0 0 var(--lw-section-gap);
-}
-
 /* Общий стиль таблицы (ui-kit §5 «Таблица / строка списка») — единственное
    определение вместо повторения в каждом feature-компоненте (Operations,
    Transfers, BalanceHistory, ExchangeRates, ReferenceData, Audit). Экраны
@@ -968,4 +963,21 @@ input[type='number'].app-field__input {
     -webkit-user-select: none;
     user-select: none;
   }
+}
+
+/* #142 (ADR-0031): what is known about a value, said at the value — a named reason of an amount left out (warning)
+   or a regular limit of the model. Theme-neutral: only --lw-* tokens of the active theme. */
+.lw-value-note {
+  margin: 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-small);
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.lw-value-note--warning {
+  padding-inline-start: var(--lw-space-2);
+  border-inline-start: 2px solid var(--lw-warning);
+  color: var(--lw-text);
 }

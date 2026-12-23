@@ -1,3 +1,4 @@
+import { shownToast, shownToasts } from '@shared/ui/toast/toast.testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -8,6 +9,9 @@ import { chooseSelectValue, dateTextInput, selectTrigger, typeDate } from '@shar
 import { MotionEvent, MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { OperationsComponent } from './operations-page.component';
 import { LastOperationDate } from '../../last-operation-date';
+import { By } from '@angular/platform-browser';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { OperationFormComponent } from '../../components/operation-form/operation-form.component';
 
 const wallet: Wallet = {
   id: 'wallet-1',
@@ -315,7 +319,7 @@ describe('OperationsComponent', () => {
 
     expect(component.successMessage()).toBe('Операция восстановлена');
     expect(component.restoreError()).toBeNull();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Операция восстановлена');
+    expect(shownToasts()).toContain('Операция восстановлена');
     expect((fixture.nativeElement as HTMLElement).querySelector('tbody tr')?.classList.contains('is-deleted')).toBe(false);
   });
 
@@ -340,9 +344,8 @@ describe('OperationsComponent', () => {
 
     expect(component.restoreError()).toBe('Операция не удалена.');
     expect(component.successMessage()).toBeNull();
-    const toast = (fixture.nativeElement as HTMLElement).querySelector('app-toast .app-toast') as HTMLElement;
-    expect(toast.textContent).toContain('Операция не удалена.');
-    expect(toast.getAttribute('role')).toBe('alert');
+    // #135: an error toast of the app-wide layer (announced as an alert by its capsule).
+    expect(shownToast('Операция не удалена.')?.tone).toBe('error');
     expect((fixture.nativeElement as HTMLElement).querySelector('app-error-state')).toBeNull();
     expect((fixture.nativeElement as HTMLElement).querySelector('tbody tr')?.classList.contains('is-deleted')).toBe(false);
   });
@@ -999,7 +1002,6 @@ describe('OperationsComponent', () => {
   it('shows the success toast as a status message for 201 and for 200', () => {
     const fixture = createComponent([operation1]);
     const component = fixture.componentInstance;
-    const toast = () => (fixture.nativeElement as HTMLElement).querySelector('app-toast .app-toast') as HTMLElement;
 
     component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-1', date: '2026-09-10', amount: '350' });
     httpMock
@@ -1007,8 +1009,8 @@ describe('OperationsComponent', () => {
       .flush(positiveCorrection, { status: 201, statusText: 'Created' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
     fixture.detectChanges();
-    expect(toast().textContent).toContain('Баланс на 2026-09-10 указан');
-    expect(toast().getAttribute('role')).toBe('status');
+    expect(shownToasts()).toEqual(['Баланс на 2026-09-10 указан']);
+    expect(shownToast('Баланс на 2026-09-10 указан')?.tone).toBe('success');
 
     component.saveStatedBalance({ walletId: 'wallet-1', accountId: 'acc-1', date: '2026-09-10', amount: '350' });
     httpMock
@@ -1016,7 +1018,8 @@ describe('OperationsComponent', () => {
       .flush(positiveCorrection, { status: 200, statusText: 'OK' });
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [], ...emptyPage });
     fixture.detectChanges();
-    expect(toast().textContent).toContain('Баланс на 2026-09-10 заменён');
+    // One source — one toast: the new message replaces the previous one instead of stacking.
+    expect(shownToasts()).toEqual(['Баланс на 2026-09-10 заменён: прежнее значение обновлено']);
   });
 
   it('shows the 409 detail of the server inside the dialog, reloads the list and keeps what the user typed', () => {
@@ -1316,13 +1319,87 @@ describe('OperationsComponent', () => {
       component.saveOperation(request);
       httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST').flush({ ...operation1, operationDate: '2026-09-10' });
       httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
-      expect(remember).toHaveBeenCalledExactlyOnceWith('2026-09-10');
+      expect(remember).toHaveBeenCalledExactlyOnceWith('2026-09-10', { walletId: 'wallet-1', operationTypeId: 'ot-exp', currencyId: 'c-usd' });
 
       component.openEditForm(operation1);
       component.saveOperation(request);
       httpMock.expectOne(`${environment.apiBaseUrl}/operations/op-1`).flush(operation1);
       httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
       expect(remember).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe('the choice of the last created expense (issue #136)', () => {
+    const rsd = { id: 'c-rsd', code: 'RSD', name: 'Serbian Dinar' };
+    const types = [
+      { id: 'ot-food', name: 'Еда', behaviorKind: 'Expense', isActive: true, parentId: null },
+      { id: 'ot-cafe', name: 'Кафе', behaviorKind: 'Expense', isActive: true, parentId: 'ot-food' },
+      { id: 'ot-salary', name: 'Зарплата', behaviorKind: 'Income', isActive: true, parentId: null },
+    ];
+    const yesterday = (() => {
+      const [year, month, day] = todayIsoDate().split('-').map(Number);
+      return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+    })();
+    const expenseRequest = { walletId: 'wallet-1', operationTypeId: 'ot-cafe', currencyId: 'c-rsd', amount: '1200', operationDate: yesterday };
+    const savedExpense: Operation = { ...operation1, id: 'op-rsd', operationTypeId: 'ot-cafe', amount: { amount: '1200', currencyId: 'c-rsd' }, operationDate: yesterday };
+
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    function createPage(): ComponentFixture<OperationsComponent> {
+      const fixture = TestBed.createComponent(OperationsComponent);
+      fixture.detectChanges();
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [wallet], ...emptyPage });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/currencies`).flush({ data: [...currencies, rsd], ...emptyPage });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operation-types/tree`).flush({ data: types, ...emptyPage });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations`).flush({ data: [operation1], ...emptyPage });
+      fixture.detectChanges();
+      return fixture;
+    }
+
+    function create(fixture: ComponentFixture<OperationsComponent>, request: object, response: Operation | { status: number }): void {
+      fixture.componentInstance.saveOperation(request as never);
+      const post = httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'POST');
+      if ('status' in response) {
+        post.flush({ title: 'Validation failed', status: response.status }, { status: response.status, statusText: 'Unprocessable Entity' });
+        return;
+      }
+      post.flush(response);
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+    }
+
+    function openedForm(fixture: ComponentFixture<OperationsComponent>): OperationFormComponent {
+      fixture.componentInstance.openCreateForm();
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.directive(OperationFormComponent)).componentInstance as OperationFormComponent;
+    }
+
+    it('acceptance: yesterday’s expense from the USD wallet in RSD — the reopened full form has all four fields and an empty amount', () => {
+      const fixture = createPage();
+      create(fixture, expenseRequest, savedExpense);
+
+      const form = openedForm(fixture);
+      expect(form.form.getRawValue()).toMatchObject({ operationDate: yesterday, walletId: 'wallet-1', operationTypeId: 'ot-cafe', currencyId: 'c-rsd', amount: '', description: '' });
+    });
+
+    it('a failed create, an edit and an income keep the remembered expense choice', () => {
+      const fixture = createPage();
+      create(fixture, expenseRequest, savedExpense);
+
+      create(fixture, { ...expenseRequest, operationTypeId: 'ot-food', currencyId: 'c-usd' }, { status: 422 });
+      fixture.componentInstance.cancelForm();
+
+      fixture.componentInstance.openEditForm(operation1);
+      fixture.componentInstance.saveOperation({ ...expenseRequest, operationTypeId: 'ot-food' } as never);
+      httpMock.expectOne(`${environment.apiBaseUrl}/operations/op-1`).flush({ ...operation1, operationTypeId: 'ot-food' });
+      httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/operations` && r.method === 'GET').flush({ data: [operation1], ...emptyPage });
+
+      const income = { walletId: 'wallet-1', operationTypeId: 'ot-salary', currencyId: 'c-usd', amount: '5', operationDate: todayIsoDate() };
+      create(fixture, income, { ...operation1, id: 'op-inc', kind: 'Income', operationTypeId: 'ot-salary', operationDate: todayIsoDate() });
+
+      expect(TestBed.inject(LastOperationDate).recentExpense()).toEqual({ walletId: 'wallet-1', operationTypeId: 'ot-cafe', currencyId: 'c-rsd' });
+      const form = openedForm(fixture);
+      // The income's date (the date rule is shared), the expense's wallet, type and currency.
+      expect(form.form.getRawValue()).toMatchObject({ operationDate: todayIsoDate(), walletId: 'wallet-1', operationTypeId: 'ot-cafe', currencyId: 'c-rsd' });
     });
   });
   describe('motion events (ADR-0015 §5)', () => {

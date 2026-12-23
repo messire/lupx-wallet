@@ -3,7 +3,6 @@ import { DashboardForecastViewModel } from '../features/dashboard/view-models/da
 import { DashboardFundsViewModel } from '../features/dashboard/view-models/dashboard-funds.view-model';
 import { DashboardPaymentsViewModel } from '../features/dashboard/view-models/dashboard-payments.view-model';
 import { DashboardPositionViewModel } from '../features/dashboard/view-models/dashboard-position.view-model';
-import { DashboardRecentViewModel } from '../features/dashboard/view-models/dashboard-recent.view-model';
 import { DashboardWalletsViewModel } from '../features/dashboard/view-models/dashboard-wallets.view-model';
 import { FundCardViewModel, FundsListViewModel } from '../features/funds/view-models/funds-list.view-model';
 import { OperationJournalRowViewModel, OperationsJournalViewModel } from '../features/operations/view-models/operations-journal.view-model';
@@ -95,7 +94,29 @@ const position: DashboardPositionViewModel = {
     ratesAsOf: '30 ноября',
     rateSource: 'Frankfurter',
   },
+  currency: {
+    options: [
+      { value: 'USD', label: 'USD', selected: true, unavailableReason: null },
+      { value: 'EUR', label: 'EUR', selected: false, unavailableReason: null },
+      { value: 'RSD', label: 'RSD', selected: false, unavailableReason: null },
+    ],
+    unavailable: null,
+  },
   links: { wallets: '/wallets', details: '/dashboard/liquidity' },
+};
+
+/** #138: the selected EUR has no rate — no numbers, the reason instead. */
+export const positionCurrencyUnavailable: DashboardPositionViewModel = {
+  ...position,
+  amounts: null,
+  currency: {
+    options: [
+      { value: 'USD', label: 'USD', selected: false, unavailableReason: null },
+      { value: 'EUR', label: 'EUR', selected: true, unavailableReason: 'Нет курса USD → EUR' },
+      { value: 'RSD', label: 'RSD', selected: false, unavailableReason: null },
+    ],
+    unavailable: { code: 'EUR', reason: 'Нет курса USD → EUR' },
+  },
 };
 
 const dashboardWallets: DashboardWalletsViewModel = {
@@ -153,16 +174,6 @@ const dashboardPayments: DashboardPaymentsViewModel = {
     { key: 'p-1', kind: 'planned', title: 'Аренда', date: '2026-12-10', dateText: '10 дек.', isOverdue: false, amountText: '1 500.00 USD' },
   ],
   links: { calendar: '/planning/calendar' },
-};
-
-const dashboardRecent: DashboardRecentViewModel = {
-  ...block,
-  rows: [
-    { id: 'o-1', title: 'Продукты', meta: 'Карта · 29 ноя.', amountText: '−64.20 USD', tone: 'negative' },
-    { id: 't-1', title: 'Перевод', meta: 'Карта → Наличные', amountText: '300.00 USD', tone: 'neutral' },
-  ],
-  windowDays: 7,
-  links: { operations: '/operations', transfers: '/operations/transfers' },
 };
 
 const wallet: WalletCardViewModel = {
@@ -438,8 +449,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     {
       id: 'planned',
       title: 'Запланировано',
-      coverage: 'Partial',
-      coverageText: 'неполно',
+      notes: [{ key: 'note-0', text: 'не учтено 0.01 BTC — нет курса BTC → USD', tone: 'warning' }],
       values: [overviewLine('active-income', 'Доходы', '2 500.00 USD'), overviewLine('active-expense', 'Расходы', '1 815.00 USD')],
       details: [overviewLine('cancelled-expense', 'Отменено расходов', '100.00 USD')],
       link: { label: 'Финансовый план', target: { path: '/planning/plan', query: sharedQuery } },
@@ -447,8 +457,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     {
       id: 'end',
       title: 'На конец периода · 31.12.2026',
-      coverage: 'Unavailable',
-      coverageText: 'недоступно',
+      notes: [{ key: 'note-0', text: 'Деньги: история резервов не хранится', tone: 'info' }],
       values: [overviewLine('cash-end', 'Деньги', 'недоступно'), overviewLine('free-end', 'Свободно', '−300.00 USD', true)],
       details: [overviewLine('release-l-1-1', 'Возможно высвобождение · 20.12.2026', 'до 150.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-1' } })],
       link: null,
@@ -456,8 +465,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     {
       id: 'gap',
       title: 'Минимум и кассовый разрыв',
-      coverage: 'Complete',
-      coverageText: null,
+      notes: [],
       values: [overviewLine('min-cash', 'Минимум денег · 09.12.2026', '−300.00 USD', true), overviewLine('first-negative-cash', 'Кассовый разрыв', 'с 05.12.2026', true, { path: '/planning/calendar', query: sharedQuery })],
       details: [],
       link: null,
@@ -485,19 +493,37 @@ export const overviewFixture: PlanningOverviewViewModel = {
     { date: '2026-12-09', dateText: '09.12.2026', inflowText: '0.00 USD', outflowText: '1 500.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '−300.00 USD', freeText: '−600.00 USD', negative: true },
     { date: '2026-12-20', dateText: '20.12.2026', inflowText: '2 000.00 USD', outflowText: '0.00 USD', budgetText: '0.00 USD', reserveText: '0.00 USD', cashText: '1 700.00 USD', freeText: '1 400.00 USD', negative: false },
   ],
-  warnings: {
-    coverage: [{ metric: 'Schedule', text: 'Расписание: неполно' }],
-    exclusions: [overviewLine('exclusion-0', 'Плановая операция · 12.12.2026', '0.01 BTC · нет курса', false, { path: '/planning/plans', query: { planId: 'p-9' } })],
-    undatedLoans: [overviewLine('undated-l-2', 'Долг другу · без даты', 'осталось 500.00 USD', false, { path: '/obligations/loans', query: { loanId: 'l-2' } })],
-  },
+  issues: [
+    {
+      key: 'rate:c-btc:c-usd:latest',
+      text: 'Нет курса BTC → USD',
+      effects: ['Расписание'],
+      items: [{ key: 'exclusion-0', label: 'Плановая операция · 12.12.2026', text: '0.01 BTC', link: { path: '/planning/plans', query: { planId: 'p-9' } } }],
+      actions: [
+        { id: 'refresh-rates', label: 'Обновить курсы', link: null },
+        { id: 'enter-rate', label: 'Указать вручную', link: null },
+      ],
+      status: null,
+      busy: false,
+      rate: { fromCurrencyId: 'c-btc', toCurrencyId: 'c-usd', fromCode: 'BTC', toCode: 'USD', date: null },
+    },
+    {
+      key: 'reason:LoanUnscheduled',
+      text: 'Часть кредита без графика — не в прогнозе',
+      effects: ['Прогноз'],
+      items: [{ key: 'undated-l-2', label: 'Долг другу · без даты', text: 'осталось 500.00 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
+      actions: [{ id: 'open:/obligations/loans', label: 'Кредиты', link: { path: '/obligations/loans', query: {} } }],
+      status: null,
+      busy: false,
+      rate: null,
+    },
+  ],
   links: {
     matrix: { path: '/planning/plan', query: sharedQuery },
     calendar: { path: '/planning/calendar', query: sharedQuery },
     wallets: { path: '/wallets', query: {} },
   },
 };
-
-const noWarnings = { coverage: [], exclusions: [], undatedLoans: [] };
 
 const cell = (text: string, tone: PlanningMatrixCellViewModel['tone'] = 'default', note: string | null = null): PlanningMatrixCellViewModel => ({ text, tone, note });
 
@@ -515,8 +541,8 @@ export const matrixFixture: PlanningMatrixViewModel = {
     { id: 'forecast', label: 'Прогноз' },
   ],
   columns: [
-    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, incomplete: true, calendarLink: { path: '/planning/calendar', query: { month: '2026-12' } } },
-    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, incomplete: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
+    { month: '2026-12', label: 'Дек 2026', timeframeLabel: 'Сейчас', isCurrent: true, calendarLink: { path: '/planning/calendar', query: { month: '2026-12' } } },
+    { month: '2027-01', label: 'Янв 2027', timeframeLabel: 'Прогноз', isCurrent: false, calendarLink: { path: '/planning/calendar', query: { month: '2027-01' } } },
   ],
   sections: [
     {
@@ -544,7 +570,7 @@ export const matrixFixture: PlanningMatrixViewModel = {
   ],
   noMovements: false,
   undated: [{ key: 'undated-l-2', label: 'Долг другу', amountText: '500.00 USD', link: { path: '/obligations/loans', query: { loanId: 'l-2' } } }],
-  incompleteNote: 'Неполно · не учтено: 1',
+  incompleteNote: 'Нет курса EUR → USD — не учтено: 1 (Дек 2026)',
 };
 
 /**
@@ -569,14 +595,16 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'theme menu open', vm: { ...shellLayoutVm, openMenu: 'theme' }, intents: ['select-theme'] },
   ],
   'dashboard.position': [
-    { state: 'deficit, excluded', vm: position, intents: [] },
-    { state: 'stale', vm: { ...position, stale: true, amounts: { ...position.amounts!, freeNegative: false, composition: { kind: 'bar', freeShare: 60, reservedShare: 40 } } }, intents: [] },
-    { state: 'zero', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'zero', freeShare: 0, reservedShare: 0 } } }, intents: [] },
-    { state: 'negative', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'negative', freeShare: 0, reservedShare: 0 } } }, intents: [] },
-    { state: 'loading', vm: { ...position, status: 'loading', amounts: null }, intents: [] },
-    { state: 'empty', vm: { ...position, status: 'empty', noWallets: true, amounts: null }, intents: [] },
-    { state: 'no-primary', vm: { ...position, status: 'no-primary', amounts: null }, intents: [] },
-    { state: 'error', vm: { ...position, status: 'error', error: 'Нет связи с сервером', amounts: null }, intents: ['retry'] },
+    { state: 'deficit, excluded', vm: position, intents: ['select-currency'] },
+    { state: 'stale', vm: { ...position, stale: true, amounts: { ...position.amounts!, freeNegative: false, composition: { kind: 'bar', freeShare: 60, reservedShare: 40 } } }, intents: ['select-currency'] },
+    { state: 'zero', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'zero', freeShare: 0, reservedShare: 0 } } }, intents: ['select-currency'] },
+    { state: 'negative', vm: { ...position, amounts: { ...position.amounts!, composition: { kind: 'negative', freeShare: 0, reservedShare: 0 } } }, intents: ['select-currency'] },
+    { state: 'currency unavailable', vm: positionCurrencyUnavailable, intents: ['select-currency'] },
+    { state: 'converting', vm: { ...position, status: 'loading', amounts: null }, intents: ['select-currency'] },
+    { state: 'loading', vm: { ...position, status: 'loading', amounts: null, currency: null }, intents: [] },
+    { state: 'empty', vm: { ...position, status: 'empty', noWallets: true, amounts: null, currency: null }, intents: [] },
+    { state: 'no-primary', vm: { ...position, status: 'no-primary', amounts: null, currency: null }, intents: [] },
+    { state: 'error', vm: { ...position, status: 'error', error: 'Нет связи с сервером', amounts: null }, intents: ['retry', 'select-currency'] },
   ],
   'dashboard.wallets': [
     { state: 'success', vm: dashboardWallets, intents: [] },
@@ -604,12 +632,6 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'loading', vm: { ...dashboardPayments, ...loading, summary: null, rows: [] }, intents: [] },
     { state: 'empty', vm: { ...dashboardPayments, status: 'empty', hasData: false, summary: null, rows: [] }, intents: [] },
     { state: 'error', vm: { ...dashboardPayments, ...failed, summary: null, rows: [] }, intents: ['retry'] },
-  ],
-  'dashboard.recent': [
-    { state: 'success', vm: dashboardRecent, intents: [] },
-    { state: 'loading', vm: { ...dashboardRecent, ...loading, rows: [] }, intents: [] },
-    { state: 'empty', vm: { ...dashboardRecent, status: 'empty', hasData: false, rows: [] }, intents: [] },
-    { state: 'error', vm: { ...dashboardRecent, ...failed, rows: [] }, intents: ['retry'] },
   ],
   'wallets.list': [
     { state: 'list', vm: walletsList, intents: ['menu'] },
@@ -639,11 +661,11 @@ export const SLOT_FIXTURES: Readonly<Record<string, readonly SlotFixture[]>> = {
     { state: 'list', vm: calendarList, intents: ['occurrence-actions'] },
   ],
   'planning.overview': [
-    { state: 'ready', vm: overviewFixture, intents: ['shift-month', 'period', 'scope'] },
+    { state: 'ready', vm: overviewFixture, intents: ['shift-month', 'period', 'scope', 'issue'] },
     { state: 'stale', vm: { ...overviewFixture, stale: true }, intents: ['shift-month', 'period'] },
-    { state: 'empty', vm: { ...overviewFixture, empty: true, cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['shift-month'] },
-    { state: 'loading', vm: { ...overviewFixture, status: 'loading', cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['shift-month'] },
-    { state: 'error', vm: { ...overviewFixture, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [], warnings: noWarnings }, intents: ['retry'] },
+    { state: 'empty', vm: { ...overviewFixture, empty: true, cards: [], chart: null, days: [], issues: [] }, intents: ['shift-month'] },
+    { state: 'loading', vm: { ...overviewFixture, status: 'loading', cards: [], chart: null, days: [], issues: [] }, intents: ['shift-month'] },
+    { state: 'error', vm: { ...overviewFixture, status: 'error', error: 'Нет связи с сервером', cards: [], chart: null, days: [], issues: [] }, intents: ['retry'] },
   ],
   'planning.matrix': [
     { state: 'ready', vm: matrixFixture, intents: ['set-mode', 'toggle-row'] },

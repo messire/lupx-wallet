@@ -44,8 +44,14 @@ internal static class FinancialPlanResponseMapper
                 N(t.Balances.FreeStart), N(t.Balances.FreeEnd), N(t.Balances.OtherCashChanges),
                 new FinancialPlanDatedAmountResponse(N(t.Balances.MinCash.Amount), t.Balances.MinCash.Date),
                 new FinancialPlanDatedAmountResponse(N(t.Balances.MinFree.Amount), t.Balances.MinFree.Date),
-                t.Balances.FirstNegativeCashDate, t.Balances.FirstNegativeFreeDate),
-            t.Coverage.Select(c => new FinancialPlanMetricCoverageResponse(c.Metric.ToString(), c.Status.ToString(), c.Reasons)).ToList());
+                t.Balances.FirstNegativeCashDate, t.Balances.FirstNegativeFreeDate)
+            {
+                ReservedStartReason = t.Balances.ReservedStartReason is { } r ? FinancialPlanCoverageReasonResponse.Of(r) : null,
+            },
+            t.Coverage.Select(c => new FinancialPlanMetricCoverageResponse(c.Metric.ToString(), c.Status.ToString(), c.Reasons)
+            {
+                Details = FinancialPlanCoverageReasonResponse.Of(c.Details),
+            }).ToList());
 
         FinancialPlanScheduleItemResponse Item(PlanScheduleItemResult i)
         {
@@ -119,11 +125,9 @@ internal static class FinancialPlanResponseMapper
                     p.ReservePlanId, p.FundId.Value, p.FundName, p.AccountId?.Value, p.WalletId?.Value, p.Date,
                     A(p.Amount, p.CurrencyId.Value), N(p.Reserved), N(p.Shortfall), p.Status.ToString())
                 {
-                    Revision = p.Revision,
                     OriginalDate = p.OriginalDate,
                     Strategy = p.Strategy,
                     Priority = p.Priority,
-                    OccurrenceStatus = p.OccurrenceStatus,
                 }).ToList(),
                 plan.Reserves.UncertainReleases.Select(u => new FinancialPlanUncertainReleaseResponse(
                     u.LoanId.Value, u.Position, u.ProjectionDate, u.FundIds.Select(f => f.Value).ToList(), M(u.PotentialRelease))).ToList(),
@@ -157,11 +161,7 @@ internal static class FinancialPlanResponseMapper
                     r.Lines.Select(l => new FinancialPlanReconciliationLineResponse(
                         l.Kind.ToString(), M(l.Amount), l.OperationIds.Select(o => o.Value).ToList(), l.AccountIds.Select(a => a.Value).ToList())).ToList())
                 : null,
-            plan.Exclusions.Select(e => new FinancialPlanExclusionResponse(
-                e.Item.SourceType.ToString(), e.Item.BudgetId?.Value, e.Item.ExpenseCategoryId?.Value, e.Item.ReservePlanId, e.Item.WalletId?.Value, e.Item.AccountId?.Value, e.Item.PlannedTransactionId?.Value,
-                e.Item.OccurrenceDate, e.Item.LoanId?.Value, e.Item.Position, e.Item.OperationId?.Value, e.Item.FundId?.Value,
-                new MoneyResponse(e.Amount.ToString(CultureInfo.InvariantCulture), e.CurrencyId.Value), e.ValuationDate, e.Reason,
-                e.Metrics.Select(x => x.ToString()).ToList())).ToList(),
+            plan.Exclusions.Select(e => FinancialPlanExclusionResponse.Of(e, plan.CurrencyId)).ToList(),
             plan.LatestRatesAsOfDate,
             plan.RateSource,
             plan.Rates.Select(x => new FinancialPlanAppliedRateResponse(

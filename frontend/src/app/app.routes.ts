@@ -95,13 +95,12 @@ const budgetsSectionMatcher: UrlMatcher = (segments) =>
     : null;
 
 /**
- * «Цели и обязательства» (ADR-0020 §6, group «Управление»): funds (goals and debts) and loans with creditors — one
+ * «Цели и обязательства» (ADR-0020 §6, group «Управление»): funds (goals and debts) and loans — one
  * section in the navigation, separate modules in the domain. Absolute tabs, shared by `/funds` and `/obligations`.
  */
 const GOALS_TABS: SectionTab[] = [
   { path: '/funds', label: 'Фонды' },
   { path: '/obligations/loans', label: 'Кредиты' },
-  { path: '/obligations/creditors', label: 'Кредиторы' },
 ];
 
 /**
@@ -279,8 +278,9 @@ export const routes: Routes = [
         ],
       },
 
-      // --- Цели и обязательства (ADR-0020 §6): loans and the creditor dictionary (#8, ADR-0010 §3) with «Фонды» as a
-      // tab. Debts are funds since ADR-0010 В13. ---
+      // --- Цели и обязательства (ADR-0020 §6): loans (#8, ADR-0010 §3) with «Фонды» as a tab. Debts are funds since
+      // ADR-0010 В13. The creditor dictionary is gone (#140): a loan stores the creditor name; the old «Кредиторы» page
+      // redirects to «Кредиты». ---
       {
         path: 'obligations',
         title: 'Кредиты · LupexWallet',
@@ -294,12 +294,7 @@ export const routes: Routes = [
             title: 'Кредиты · LupexWallet',
             loadComponent: () => import('./features/debts/pages/loans-page/loans-page.component').then((m) => m.LoansComponent),
           },
-          {
-            path: 'creditors',
-            title: 'Кредиторы · LupexWallet',
-            loadComponent: () =>
-              import('./features/debts/pages/creditors-page/creditors-page.component').then((m) => m.CreditorsComponent),
-          },
+          { path: 'creditors', redirectTo: 'loans' },
         ],
       },
 

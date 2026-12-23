@@ -47,7 +47,11 @@ public sealed record DailyFinanceResponse(
     DailyLimitResponse DailyLimit,
     DateOnly RatesAsOfDate,
     string RateSource,
-    DailyAssignedBudgetResponse AssignedBudget);
+    DailyAssignedBudgetResponse AssignedBudget,
+    DailyFinanceConversionResponse Conversion);
+
+/// <summary>#138: the report currency and whether the requested calculation currency could be valued.</summary>
+public sealed record DailyFinanceConversionResponse(Guid ReportCurrencyId, string Status, IReadOnlyList<string> Reasons);
 
 /// <summary>R4: B of the active plan — status, plan, amount (null — not applied or unknown) and reasons.</summary>
 public sealed record DailyAssignedBudgetResponse(string Status, Guid? PlanId, string? PlanName, MoneyResponse? Amount, IReadOnlyList<string> Reasons);
@@ -93,6 +97,9 @@ internal static class DailyFinanceResponseMapper
                 result.AssignedBudget.PlanId,
                 result.AssignedBudget.PlanName,
                 result.AssignedBudget.Amount is { } b ? M(b) : null,
-                result.AssignedBudget.Reasons));
+                result.AssignedBudget.Reasons),
+            result.Conversion is { } conversion
+                ? new DailyFinanceConversionResponse(conversion.ReportCurrencyId.Value, conversion.Status.ToString(), conversion.Reasons)
+                : new DailyFinanceConversionResponse(currency, nameof(DailyFinanceConversionStatus.Native), []));
     }
 }

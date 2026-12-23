@@ -23,6 +23,8 @@ namespace LupexWallet.Funds.Infrastructure;
 /// other shape is never executed, so PL/pgSQL does not resolve its columns.</item>
 /// <item>The legacy column funds.linked_debt_id and the tables debts.debts/debts.debt_repayments are left
 /// as they are (dropping them needs the owner's approval).</item>
+/// <item>Issue #140: after the Debts migration LoanCreditorName the creditor name of a debt is read from
+/// debts.debts.creditor_name (the dictionary debts.creditors is dropped), before it — from the dictionary.</item>
 /// </list>
 /// </summary>
 public static class DebtsToFundsTransfer
@@ -33,6 +35,7 @@ public static class DebtsToFundsTransfer
             debt RECORD;
             target_fund uuid;
             has_account_columns boolean;
+            creditor_name_sql text;
         BEGIN
             IF to_regclass('debts.debts') IS NULL OR to_regclass('debts.debt_repayments') IS NULL THEN
                 RETURN;
@@ -42,12 +45,18 @@ public static class DebtsToFundsTransfer
                 SELECT 1 FROM information_schema.columns
                 WHERE table_schema = 'funds' AND table_name = 'fund_spendings' AND column_name = 'account_id');
 
-            FOR debt IN
-                SELECT d.id, d.name, d.currency_id, d.original_amount, d.start_date, d.cancelled_at,
-                       d.created_at, d.updated_at, left(c.name, 200) AS creditor_name
-                FROM debts.debts d
-                LEFT JOIN debts.creditors c ON c.id = d.creditor_id
-                ORDER BY d.created_at, d.id
+            -- Issue #140: the Debts migration LoanCreditorName copied the creditor name into debts.debts.creditor_name and
+            -- dropped debts.creditors; before it the name is read from the dictionary.
+            creditor_name_sql := CASE
+                WHEN to_regclass('debts.creditors') IS NOT NULL
+                    THEN '(SELECT left(c.name, 200) FROM debts.creditors c WHERE c.id = d.creditor_id)'
+                ELSE 'left(d.creditor_name, 200)'
+            END;
+
+            FOR debt IN EXECUTE
+                'SELECT d.id, d.name, d.currency_id, d.original_amount, d.start_date, d.cancelled_at, '
+                || 'd.created_at, d.updated_at, ' || creditor_name_sql || ' AS creditor_name '
+                || 'FROM debts.debts d ORDER BY d.created_at, d.id'
             LOOP
                 target_fund := NULL;
 

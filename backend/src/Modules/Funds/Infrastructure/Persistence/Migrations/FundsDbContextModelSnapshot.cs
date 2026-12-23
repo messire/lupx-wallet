@@ -156,8 +156,6 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_funds_contribution_schedule", "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL AND schedule_effective_from IS NULL) OR (strategy <> 'Manual' AND contribution_wallet_id IS NOT NULL AND contribution_currency_id IS NOT NULL AND contribution_day BETWEEN 1 AND 31 AND schedule_effective_from IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
-
                             t.HasCheckConstraint("ck_funds_kind", "kind IN ('Unclassified', 'Goal', 'Debt')");
 
                             t.HasCheckConstraint("ck_funds_kind_debt_no_loan", "kind <> 'Debt' OR linked_loan_id IS NULL");
@@ -384,6 +382,14 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("fund_id");
 
+                    b.Property<string>("FundKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Unclassified")
+                        .HasColumnName("fund_kind");
+
                     b.Property<Guid?>("OperationId")
                         .HasColumnType("uuid")
                         .HasColumnName("operation_id");
@@ -393,14 +399,6 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasMaxLength(48)
                         .HasColumnType("character varying(48)")
                         .HasColumnName("reason");
-
-                    b.Property<string>("FundKind")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasDefaultValue("Unclassified")
-                        .HasColumnName("fund_kind");
 
                     b.Property<DateTimeOffset>("RecordedAt")
                         .HasColumnType("timestamp with time zone")
@@ -545,9 +543,9 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                     b.ToTable("fund_spendings", "funds", t =>
                         {
-                            t.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
-
                             t.HasCheckConstraint("ck_fund_spendings_fund_kind", "fund_kind IN ('Unclassified', 'Goal', 'Debt')");
+
+                            t.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
                         });
                 });
 
@@ -564,7 +562,7 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundContributionExecution", b =>
                 {
                     b.HasOne("LupexWallet.Funds.Domain.Fund", null)
-                        .WithMany("ContributionExecutions")
+                        .WithMany()
                         .HasForeignKey("FundId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -584,7 +582,7 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundReservePlan", b =>
                 {
                     b.HasOne("LupexWallet.Funds.Domain.Fund", null)
-                        .WithMany("ReservePlans")
+                        .WithMany()
                         .HasForeignKey("FundId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -605,11 +603,7 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                 {
                     b.Navigation("Allocations");
 
-                    b.Navigation("ContributionExecutions");
-
                     b.Navigation("LinkedReleases");
-
-                    b.Navigation("ReservePlans");
 
                     b.Navigation("Spendings");
                 });

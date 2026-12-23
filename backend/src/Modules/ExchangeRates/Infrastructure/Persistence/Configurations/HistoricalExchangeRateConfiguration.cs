@@ -33,5 +33,7 @@ public sealed class HistoricalExchangeRateConfiguration : IEntityTypeConfigurati
         builder.Property<decimal>("_rate").HasColumnName("rate").HasColumnType("numeric").IsRequired();
 
         builder.Property(x => x.FetchedAt).HasColumnName("fetched_at").IsRequired();
+
+        builder.Property(x => x.IsManual).HasColumnName("is_manual").HasDefaultValue(false).IsRequired();
     }
 }

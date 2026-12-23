@@ -255,7 +255,6 @@ $root: ":root[data-theme='rpg']";
     'app-planning': 'Карта дней',
     'app-budgets': 'Запасы',
     'app-loans': 'Обеты',
-    'app-creditors': 'Обеты · кредиторы',
     'app-funds': 'Доска квестов',
     'app-forecast': 'Оракул',
     'app-reporting': 'Оракул · сумма на дату',
@@ -768,8 +767,7 @@ $root: ":root[data-theme='rpg']";
   #{$root} .dash-grid {
     grid-template-areas:
       'hero hero hero hero hero daily daily daily daily daily daily daily'
-      'quick quick quick quick quick rec rec rec rec rec rec rec'
-      'links links links links links links links links links links links links';
+      'quick quick quick quick quick links links links links links links links';
   }
 
   #{$root} .dash-grid--no-primary {

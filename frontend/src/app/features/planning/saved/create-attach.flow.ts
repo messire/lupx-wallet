@@ -13,6 +13,8 @@ export interface CreatedSource {
   kind: Exclude<SavedPlanEntryKind, 'Everyday' | 'DebtRepayment' | 'GoalSaving'>;
   id: string;
   name: string;
+  /** #143: the plan's own amount of a category limit (plan currency); none — linked without an amount. */
+  amount?: string | null;
 }
 
 /**
@@ -44,7 +46,7 @@ export interface CreateAttachDeps {
   /** Reads the plan again (a retry links against its current version). */
   getPlan(id: string): Observable<SavedPlan>;
   /** Links the source to the plan with the plan's version (a source already linked — the plan itself, no command). */
-  attach(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, where: EntryWhere): Observable<SavedPlan>;
+  attach(plan: SavedPlan, kind: SavedPlanEntryKind, sourceId: string, where: EntryWhere, amount?: string | null): Observable<SavedPlan>;
   /** The plan shown now (the route's), null — none loaded. */
   currentPlan(): SavedPlan | null;
   /** The confirmed plan after the link (the page shows it and reloads the matrix). */
@@ -177,7 +179,7 @@ export class CreateAttachFlow {
     const planId = plan.id;
     this.set({ planId, phase: 'attaching', kind: source.kind, created: source, where, error: null });
     this.subscription.add(
-      this.deps.attach(plan, source.kind, source.id, where).subscribe({
+      this.deps.attach(plan, source.kind, source.id, where, source.amount ?? null).subscribe({
         next: (updated) => {
           if (updated.id !== planId || this.deps.currentPlan()?.id !== planId) {
             return;

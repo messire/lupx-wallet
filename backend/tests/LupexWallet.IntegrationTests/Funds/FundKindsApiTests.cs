@@ -109,9 +109,9 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
     {
         await AuthenticateAsync();
         var currency = (await Client.CreateCurrencyAsync("USD")).Id;
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, currency, 500m);
-        var other = await Client.CreateLoanAsync(creditor.Id, currency, 300m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, currency, 500m);
+        var other = await Client.CreateLoanAsync(creditor, currency, 300m);
 
         (await PostFundAsync(new { Name = "x", TargetAmount = "10", CurrencyId = currency, LinkedLoanId = loan.Id }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -278,8 +278,8 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m);
         var plain = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Отпуск");
         var withCreditor = await Client.CreateFundAsync(wallet.CurrencyId, 300m, name: "Долг Ивану", creditorName: "Иван");
         var linked = await Fixture.CreateLegacyLoanFundAsync(Client, wallet.CurrencyId, 1000m, loan.Id);
@@ -385,8 +385,9 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
     }
 
     /// <summary>
-    /// Critic M8: PATCH keeps what is absent — a debt with priority 50, a Fixed schedule, a return date and a creditor, patched with only
-    /// name/target/currency, keeps all four; an explicit null clears the field (priority null — 0, strategy null — Manual).
+    /// Critic M8: PATCH keeps what is absent — a debt with priority 50, a return date and a creditor, patched with only
+    /// name/target/currency, keeps all three; an explicit null clears the field (priority null — 0). #139: the strategy and the
+    /// contribution of an old client are ignored and never returned.
     /// </summary>
     [Fact]
     public async Task Patch_keeps_absent_fields_and_clears_explicit_nulls()
@@ -413,9 +414,8 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         var kept = await PatchOkAsync(new { Name = "Ивану Петровичу", TargetAmount = "900", CurrencyId = currency });
         kept.GetProperty("name").GetString().Should().Be("Ивану Петровичу");
         kept.GetProperty("priority").GetInt32().Should().Be(50, "an absent priority is kept — the debt stays in its queue place");
-        kept.GetProperty("strategy").GetString().Should().Be("Fixed", "an absent strategy keeps the schedule");
-        kept.GetProperty("contribution").GetProperty("day").GetInt32().Should().Be(10);
-        kept.GetProperty("contribution").GetProperty("amount").GetProperty("amount").GetString().Should().Be("50");
+        kept.TryGetProperty("strategy", out _).Should().BeFalse("#139: a fund has no contribution strategy");
+        kept.TryGetProperty("contribution", out _).Should().BeFalse();
         kept.GetProperty("targetDate").GetString().Should().Be("2027-06-30", "an absent return date is kept");
         kept.GetProperty("creditorName").GetString().Should().Be("Иван", "an absent creditor is kept");
 
@@ -427,7 +427,6 @@ public sealed class FundKindsApiTests(ApiTestFixture fixture) : IntegrationTestB
         cleared.GetProperty("priority").GetInt32().Should().Be(0);
         cleared.GetProperty("targetDate").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
         cleared.GetProperty("creditorName").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
-        cleared.GetProperty("strategy").GetString().Should().Be("Manual");
         (await PatchAsync(id, new { Name = "Ивану", TargetAmount = "900", CurrencyId = currency, Priority = "много" }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest, "a wrong type is still a 400");
     }

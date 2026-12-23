@@ -65,8 +65,8 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     public async Task Loan_1000_and_its_confirmed_duplicate_1000_are_one_payment_in_every_forecast_and_pending_is_partial()
     {
         var wallet = await ArrangeAsync(5000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m);
         (await Client.PutScheduleAsync(loan.Id, new { Items = new[] { new { DueDate = Today.AddDays(5), Amount = 1000m } } }))
             .EnsureSuccessStatusCode();
         var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
@@ -119,8 +119,8 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     public async Task Changed_loan_amounts_are_the_same_once_in_card_list_upcoming_and_every_forecast()
     {
         var wallet = await ArrangeAsync(10_000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m, Today.AddDays(5), numberOfPayments: 3);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m, Today.AddDays(5), numberOfPayments: 3);
         var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 1000m);
         await LinkLoanAsync(planId, loan.Id, "Confirmed");
         var earlyRepayment = await Client.CreateOperationTypeIdAsync("Expense", "Досрочное погашение");
@@ -157,8 +157,8 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     public async Task Executed_past_items_of_a_new_loan_are_excluded_from_upcoming_and_every_forecast()
     {
         var wallet = await ArrangeAsync(10_000m);
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, Today.AddMonths(-3), numberOfPayments: 12);
 
         loan.Schedule.Take(3).Should().OnlyContain(x => x.IsExecuted && x.Status == "Paid");
         (loan.AmountToRepay.Value(), loan.PaidAmount.Value(), loan.ExecutedAmount!.Value(), loan.RemainingAmount.Value())
@@ -185,9 +185,10 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
     }
 
     [Fact]
-    public async Task Future_reserve_400_is_released_by_the_later_linked_payment_in_the_plan_and_on_the_main_page()
+    public async Task Contribution_fields_of_an_old_client_are_ignored_and_nothing_is_reserved_in_the_forecast()
     {
-        // Cash 1000, Fixed 400 on the 16th (target 400), payment of the goal 400 on the 20th → cash 600, reserved 0, free 600.
+        // #139: cash 1000; an old client still sends Fixed 400 on the 16th — ignored: no planned reserve on the 16th, the payment
+        // of the goal 400 on the 20th is an ordinary expense → cash 600, reserved 0, free 600 (plan and main page alike).
         var wallet = await ArrangeAsync(1000m);
         var fundResponse = await Client.PostAsJsonAsync("/api/v1/funds", new
         {
@@ -199,7 +200,10 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
             Contribution = new { WalletId = wallet.Id, CurrencyId = wallet.CurrencyId, Day = 16, Amount = "400" },
         });
         fundResponse.StatusCode.Should().Be(HttpStatusCode.Created, await fundResponse.Content.ReadAsStringAsync());
-        var fundId = (await fundResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var fund = await fundResponse.Content.ReadFromJsonAsync<JsonElement>();
+        fund.TryGetProperty("strategy", out _).Should().BeFalse();
+        fund.TryGetProperty("nextContribution", out _).Should().BeFalse();
+        var fundId = fund.GetProperty("id").GetGuid();
         var planId = await CreatePlanAsync(wallet.CurrencyId, wallet.Id, Today.AddDays(5), 400m);
         (await Client.PutAsJsonAsync($"/api/v1/planned-transactions/{planId}/fund-link", new { FundId = fundId })).EnsureSuccessStatusCode();
 
@@ -209,9 +213,9 @@ public sealed class ForecastConsistencyApiTests(ApiTestFixture fixture) : Integr
         var balances = plan.GetProperty("totals").GetProperty("balances");
         (Amount(balances.GetProperty("cashEnd")), Amount(balances.GetProperty("reservedEnd")), Amount(balances.GetProperty("freeEnd")))
             .Should().Be((600m, 0m, 600m));
-        var reserveDay = plan.GetProperty("forecast").GetProperty("days").EnumerateArray().Single(d => d.GetProperty("date").GetString() == "2027-01-16");
-        Amount(reserveDay.GetProperty("cashClose")).Should().Be(1000m, "a reserve is not an expense");
-        Amount(reserveDay.GetProperty("reservedClose")).Should().Be(400m);
+        plan.GetProperty("forecast").GetProperty("days").EnumerateArray().Select(d => Amount(d.GetProperty("reservedClose")))
+            .Should().OnlyContain(r => r == 0m, "a fund has no contribution schedule");
+        plan.GetProperty("reserves").GetProperty("plannedReserves").GetArrayLength().Should().Be(0);
         Amount(daily.GetProperty("freeEnd")).Should().Be(600m);
         Amount(daily.GetProperty("balances").GetProperty("reserved")).Should().Be(0m, "the real allocations are not changed");
         Amount((await GetAsync($"/api/v1/funds/{fundId}")).GetProperty("reserved")).Should().Be(0m);

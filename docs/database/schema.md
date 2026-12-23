@@ -440,6 +440,7 @@ CREATE TABLE exchange_rates.latest_exchange_rates (
     to_currency_id    uuid        NOT NULL,
     rate               numeric     NOT NULL CHECK (rate > 0),
     fetched_at         timestamptz NOT NULL,  -- «дата и время последнего успешного обновления» (раздел 2)
+    is_manual          boolean     NOT NULL DEFAULT false,  -- курс введён пользователем (#142, ADR-0031 §5)
 
     PRIMARY KEY (from_currency_id, to_currency_id),
     CONSTRAINT ck_latest_rates_distinct_currencies CHECK (from_currency_id <> to_currency_id)
@@ -451,6 +452,7 @@ CREATE TABLE exchange_rates.historical_exchange_rates (
     rate_date          date        NOT NULL,
     rate                numeric     NOT NULL CHECK (rate > 0),
     fetched_at           timestamptz NOT NULL,
+    is_manual            boolean     NOT NULL DEFAULT false,  -- курс на дату введён пользователем (#142, ADR-0031 §5)
 
     PRIMARY KEY (from_currency_id, to_currency_id, rate_date),
     CONSTRAINT ck_historical_rates_distinct_currencies CHECK (from_currency_id <> to_currency_id)
@@ -469,6 +471,8 @@ CREATE TABLE exchange_rates.historical_rate_coverage (
     CONSTRAINT ck_historical_coverage_range CHECK (covered_from <= covered_to)
 );
 ```
+
+**Миграция #142 (`ManualExchangeRates`, ADR-0031 §5).** Добавляет `is_manual boolean NOT NULL DEFAULT false` в `latest_exchange_rates` и `historical_exchange_rates`; существующие строки — курсы источника (`false`). Ручной курс (`PUT /exchange-rates/manual`) пишется upsert'ом в те же таблицы с `is_manual = true`; обновление из источника той же пары (и даты) ставит `false`. `Down` удаляет колонки (значения курсов остаются).
 
 Две отдельные таблицы курсов, а не одна с nullable-датой: разный жизненный цикл. `latest_exchange_rates` — upsert одной строки на пару при каждом обновлении. `historical_exchange_rates` — **загружаемая история**, а не накопление по требованию: ее заполняет фоновая дозагрузка (ADR-0004, §9) для активных валют к основной за период от самой ранней даты начала учета (по всем кошелькам, включая архивные, с запасом в несколько дней слева) до сегодняшнего дня; строки записываются upsert'ом по `(from_currency_id, to_currency_id, rate_date)` — повторная загрузка того же дня обновляет курс (таблица не append-only). Чтение курсов (`GET /reporting/total-amount`) идет только из этой таблицы: курс на дату или ближайший более ранний; к сервису при чтении обращений нет (§8). Строки для дат без публикации курса (выходные) не создаются.
 
@@ -628,8 +632,8 @@ CREATE TABLE planning.financial_plans (
     created_at       timestamptz   NOT NULL,
     updated_at       timestamptz   NOT NULL,
     deleted_at       timestamptz   NULL,                 -- мягкое удаление
-    template         jsonb         NOT NULL,             -- версии записей шаблона: [{effectiveFrom, kind, sourceId, name?, amount?, operationTypeIds?}]
-    overrides        jsonb         NOT NULL,             -- переопределения: [{month, kind, sourceId, …, excluded}]
+    template         jsonb         NOT NULL,             -- версии записей шаблона: [{effectiveFrom, kind, sourceId, name?, amount?, operationTypeIds?}]; amount — у Everyday, DebtRepayment/GoalSaving и BudgetCategory (#143: лимит категории, нет ключа — сумма не задана)
+    overrides        jsonb         NOT NULL,             -- переопределения: [{month, kind, sourceId, …, excluded}]; BudgetCategory (#143): amount месяца, currencyId — только у суммы, перенесённой без курса
     CONSTRAINT ck_financial_plans_period  CHECK (period_from <= period_to AND extract(day from period_from) = 1 AND period_to - period_from < 366),
     CONSTRAINT ck_financial_plans_scope   CHECK (scope IN ('SpendableIncluded', 'IncludedInTotal')),
     CONSTRAINT ck_financial_plans_status  CHECK (status IN ('Open', 'Archived')),
@@ -695,6 +699,8 @@ CREATE TABLE planning.financial_plan_pending_explicit_funds (  -- замечан
 
 Ссылки записей (плановые операции, кредиты, фонды, категории, типы операций) — id без FK, в `jsonb`: удалённый источник остаётся в плане и показывается недоступным. Записи истории только вставляются (каждая успешная команда — в своей транзакции; no-op и отказ не пишут). Команды берут строку плана `FOR UPDATE`; создание и смена периода/scope — сначала `pg_advisory_xact_lock` периодов, затем проверка конфликтов (`409 financial-plan-period-overlap`); устаревшая версия — `409`.
 
+**Миграция #143 (`PlanCategoryLimitAmounts`, ADR-0030).** Только данные, схема не меняется. `Up`: для каждой строки `financial_plan_intents` с `kind = 'BudgetCategory'`, `state = 'Known'` (не маркер `'*'`), у которой статья действует в этом месяце плана и не исключена, в `financial_plans.overrides` пишется запись месяца `{kind, sourceId, amount, month}`: сумма в валюте плана как есть, в другой валюте — по `exchange_rates.latest_exchange_rates`, округление до 2 знаков; курса нет — сумма в валюте бюджета и `currencyId`. Месяцы без известной суммы и шаблон не трогаются (нет суммы — не 0); запись месяца, уже имеющая сумму, не перезаписывается (повторный запуск безопасен); `version`, история и аудит не меняются. С #143 строки `BudgetCategory` в `financial_plan_intents` больше не пишутся и не читаются (остаются как история). `Down` — пустой: суммы остаются в плане, данные не удаляются.
+
 **Миграция #114 (`OpenFinancialPlans`).** `Up`: `legacy_status ← status`, `Draft`/`Active` → `Open` (`Archived` и мягко удалённые — как есть), новый CHECK, удаление `ux_financial_plans_single_active`, индекс, функция и триггер; колонки истории в ревизиях (существующие → `kind = 'Approved'`, `recorded_at = approved_at`), `approved_at`/`expansion` — nullable, CHECK по `kind`. Операторы данных идемпотентны (`WHERE legacy_status IS NULL`, `WHERE status IN ('Draft','Active')`, `WHERE kind IS NULL`). `Down` ничего не удаляет: записи `Change` переносятся в `planning.financial_plan_history_backup` (создаётся, только если они есть; при повторном `Up` не возвращаются), `latest_revision` ← номер последней оставшейся утверждённой ревизии (0 — нет), `status ← coalesce(legacy_status, 'Draft')` для открытых, прежние CHECK и индекс. Повторный `Up` при наличии backup-таблицы поднимает `latest_revision` до максимального номера в ней (номера истории не повторяются). Таблица фиксации намерения (`financial_plan_intents`, ADR-0024 §5) — отдельной миграцией этапа S3 (`FinancialPlanIntents`, выше). Dry-run до выкладки — `backend/scripts/issue114-financial-plans-dry-run.sql` (только чтение, до и после миграции; бизнес-дата обязательна: `-v as_of=YYYY-MM-DD`).
 
 **Удаление.** План без исполнений удаляется физически вместе с `occurrence_overrides` и `planned_amount_changes` (каскад); план с исполнениями только переводится в `Finished` (ADR-0010, §8). Удаление кошелька обнуляет `wallet_id` у его планов. Тип операции и валюта плана (любого статуса) считаются использованными (ADR-0002, §4).
@@ -718,7 +724,8 @@ CREATE TABLE budgeting.expense_categories (
 CREATE UNIQUE INDEX ux_expense_categories_active_name
     ON budgeting.expense_categories (lower(name)) WHERE is_active;
 
--- Типы операций (поведение Expense) в категории. Тип входит не более чем в одну категорию.
+-- Выбранные узлы дерева типов (поведение Expense) в категории; узел охватывает свою ветку (#141, ADR-0010 §5).
+-- Узел явно назначен не более чем одной категории. Избыточные потомки той же категории удалены миграцией NormalizeBranchMembership.
 CREATE TABLE budgeting.expense_category_operation_types (
     expense_category_id  uuid NOT NULL REFERENCES budgeting.expense_categories (id) ON DELETE CASCADE,
     operation_type_id    uuid NOT NULL,   -- reference_data.operation_types.id, без FK
@@ -804,7 +811,7 @@ CREATE TABLE funds.funds (
     CONSTRAINT ck_funds_closed_at       CHECK ((status = 'Closed') = (closed_at IS NOT NULL)),
     CONSTRAINT ck_funds_strategy        CHECK (strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')),
     CONSTRAINT ck_funds_priority        CHECK (priority BETWEEN 0 AND 100),
-    CONSTRAINT ck_funds_deadline_target_date CHECK (strategy <> 'Deadline' OR target_date IS NOT NULL),
+    -- ck_funds_deadline_target_date удалён миграцией DropFundDeadlineTargetDateCheck (v0.20.0): strategy — только история, срок необязателен
     CONSTRAINT ck_funds_contribution_schedule CHECK (
         (strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL
             AND schedule_effective_from IS NULL)
@@ -952,29 +959,24 @@ CREATE UNIQUE INDEX ux_fund_contribution_executions_key
 - **Стратегии и взносы (R3, ADR-0023).** Миграция `20261212234258_FundStrategiesAndContributions` — только добавление: колонки фонда и плана с умолчаниями (существующие фонды — `Manual`, приоритет 0), таблица `fund_contribution_executions`, CHECK и уникальный индекс ключа наступления. Существующим планам резервирования миграция ставит `tracking_start = effective_from` = бизнес-дата миграции (пояс из `reference_data.user_settings`, если таблица есть, иначе UTC) и `reconcile_on_tracking_start = true`: старые связи «резерв ↔ наступление» не угадываются, наступление в `tracking_start` ждёт сверки пользователем. Исполнение меняет аллокацию на разницу итоговой суммы в той же транзакции фонда (токен `updated_at` фонда); одновременная вставка того же ключа ловится индексом `ux_fund_contribution_executions_key` (`409`). Записи исполнений не удаляются при расходах, снятии резерва и смене расписания; удаляются только каскадом с фондом.
 - **Атрибуция сверки (release blocker #97, ADR-0023 §6).** Миграция `20261213133132_ReconciliationAttribution` — только добавление: `fund_allocations.initial_amount` (резерв на счёте на дату перехода; для фондов с legacy-планами — `amount` минус `executed_amount − reconciled_amount` исполнений этого счёта, иначе 0) и `fund_contribution_executions.reconciled_amount` (у существующих сверок = `executed_amount`), CHECK-ограничения. Сверка не может поднять свою часть выше `initial_amount` минус части других сверок фонда на этом счёте. Строки и ID не удаляются и не переименовываются. Миграция `20261213140350_ReconciliationObligation` — только добавление: `fund_contribution_executions.awaits_reconciliation` (существующие строки — `false`) и CHECK. Строка с `awaits_reconciliation = true` создаётся, когда план с несверенным взносом дня перехода получает новую ревизию, дату окончания раньше перехода или фонд переходит на автоматическую стратегию: взнос сохраняется под прежним ключом и ждёт сверки (ADR-0023 §6, решение владельца 2026-12-13); первая сверка снимает пометку.
 - **Тип фонда и журнал резервов (#125/#126, [ADR-0027](../architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) §1, §4, §8).** Миграция `20261216215106_FundKindAndReserveJournal` — только добавление: `funds.kind` (у всех существующих фондов `'Unclassified'`, тип не угадывается — в том числе по `linked_debt_id`; инвентаризация legacy-связей — `backend/scripts/issue125-legacy-fund-links-inventory.sql`, только чтение), `funds.reserve_journal_from` (у существующих — бизнес-дата миграции в поясе `reference_data.user_settings.time_zone_id`, без таблицы/пояса — UTC; критик N3), `fund_spendings.fund_kind` (существующие — `'Unclassified'`), таблица `fund_reserve_entries`, CHECK и индексы. Журнал пишется `FundsUnitOfWork` в той же транзакции из событий `FundReserved`/`FundReleased`; строка получает бизнес-дату сохранения и тип фонда в этот момент (`fund_kind`), расход фонда — тип при записи (`fund_spendings.fund_kind`): смена типа позже не переписывает факт и возвраты закрытых месяцев статьи плана (критик C2). Факт взносов статьи — причины `Reserve:Manual`, `Reserve:Contribution`, `Release:ContributionUndone`; ручное снятие (`Release:Manual`), закрытие фонда (`Release:FundClosed`) и снятие расходом или платежом (`Release:LinkedPayment`) взносами не считаются (критик C1). Месяц, начавшийся раньше `reserve_journal_from`, по факту — `Partial`. **`Down`** отказывает (`RAISE EXCEPTION`, ничего не меняя), если у фонда выбран тип, в журнале есть хотя бы одна строка или у расхода записан тип ≠ `Unclassified` (критик N7 — как `AddOperationDescription.Down`); иначе удаляет таблицу, колонки и CHECK.
+- **Графики взносов удалены (#139, [ADR-0028](../architecture/adr/0028-fund-contribution-schedules-removed.md)).** Схема не меняется, новой миграции нет: таблицы `fund_reserve_plans`, `fund_contribution_executions` и колонки `funds.strategy`, `contribution_*`, `schedule_revision`, `schedule_effective_from` (с их CHECK-ограничениями) остаются и кодом больше не пишутся — EF отображает колонки фонда теневыми свойствами, таблицы — конфигурациями только для чтения. `fund_contribution_executions` читается Reporting'ом как история: плановый номинал прошлых месяцев legacy-ссылки `Fund` и часть исполнения до `reserve_journal_from` (факт закрытых месяцев); `fund_reserve_plans` не читается. Факт взносов — `fund_reserve_entries`. Удаление этих таблиц и колонок — отдельное решение с миграцией, отказывающей в `Down` (данные теряются).
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`
 
-Модуль Debts (ADR-0010 §3): справочник кредиторов и кредиты с графиком (#8). Денег схема не хранит: платёж — обычная транзакция расхода в `operations.transactions`, здесь только связь по `operation_id`.
+Модуль Debts (ADR-0010 §3): кредиты с графиком (#8). Справочника кредиторов нет с #140 (ADR-0026 §11, миграция Debts `LoanCreditorName`): кредитор — название `debts.loans.creditor_name`. Денег схема не хранит: платёж — обычная транзакция расхода в `operations.transactions`, здесь только связь по `operation_id`.
 
-**Устаревшие таблицы `debts.debts` и `debts.debt_repayments` (В13, 2026-12-02).** Долги перенесены в фонды миграцией Funds `MergeDebtsIntoFunds` (см. [api-design.md](../api/api-design.md), «Перенос долгов в фонды»). Таблицы остаются в БД без изменений как резервная копия исходных данных: код их не читает и не пишет (миграция Debts `RemoveDebtMapping` только убирает их из модели EF, схему не меняет), кроме проверки «кредитор используется» перед удалением кредитора (FK `fk_debts_creditor`). Удаление таблиц и `funds.funds.linked_debt_id` — отдельное решение владельца.
+**Устаревшие таблицы `debts.debts` и `debts.debt_repayments` (В13, 2026-12-02).** Долги перенесены в фонды миграцией Funds `MergeDebtsIntoFunds` (см. [api-design.md](../api/api-design.md), «Перенос долгов в фонды»). Таблицы остаются в БД без изменений как резервная копия исходных данных: код их не читает и не пишет (миграция Debts `RemoveDebtMapping` только убирает их из модели EF, схему не меняет), Миграция `LoanCreditorName` (#140) скопировала в `debts.debts.creditor_name` название кредитора и сняла FK `fk_debts_creditor` вместе со справочником; `creditor_id` остаётся прежним значением без ссылки. Удаление таблиц и `funds.funds.linked_debt_id` — отдельное решение владельца.
 
 ```sql
 CREATE SCHEMA debts;
 
-CREATE TABLE debts.creditors (
-    id          uuid PRIMARY KEY,
-    name        varchar(200) NOT NULL,
-    is_active   boolean      NOT NULL,
-    created_at  timestamptz  NOT NULL,
-    updated_at  timestamptz  NOT NULL
-);
-CREATE INDEX ix_creditors_name ON debts.creditors (name, created_at);
+-- debts.creditors удалена миграцией LoanCreditorName (#140).
 
 CREATE TABLE debts.debts (
     id               uuid PRIMARY KEY,
-    creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
+    creditor_id      uuid         NOT NULL,  -- id удалённого справочника, без FK с #140
+    creditor_name    varchar(200) NULL,      -- #140: копия названия кредитора
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
     original_amount  numeric      NOT NULL CHECK (original_amount > 0),
@@ -1001,7 +1003,7 @@ CREATE INDEX ix_debt_repayments_debt ON debts.debt_repayments (debt_id);
 
 CREATE TABLE debts.loans (
     id               uuid PRIMARY KEY,
-    creditor_id      uuid         NOT NULL REFERENCES debts.creditors (id) ON DELETE RESTRICT,
+    creditor_name    varchar(200) NOT NULL,  -- #140: кредитор кредита, без справочника
     name             varchar(200) NOT NULL,
     currency_id      uuid         NOT NULL,  -- reference_data.currencies.id, без FK
     amount_to_repay  numeric      NOT NULL CHECK (amount_to_repay > 0),  -- #121: копия Σ графика, пишется только агрегатом; ≠ Σ — legacy (ADR-0026 §7)
@@ -1011,9 +1013,9 @@ CREATE TABLE debts.loans (
     updated_at       timestamptz  NOT NULL,
     default_wallet_id          uuid NULL,  -- R1b: wallets.wallets.id, без FK; кошелёк платежей (сбрасывается при удалении кошелька)
     expense_operation_type_id  uuid NULL,  -- R1b: reference_data.operation_types.id, без FK; тип расхода платежей (тип «используется»)
-    next_schedule_position     integer NOT NULL DEFAULT 0  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
+    next_schedule_position     integer NOT NULL DEFAULT 0,  -- #121 (ADR-0026 §4, ревью N4): следующая свободная позиция графика, позиции не переиспользуются
+    CONSTRAINT ck_loans_creditor_name CHECK (creditor_name = btrim(creditor_name) AND char_length(creditor_name) BETWEEN 1 AND 200)  -- #140
 );
-CREATE INDEX ix_loans_creditor    ON debts.loans (creditor_id);
 CREATE INDEX ix_loans_currency    ON debts.loans (currency_id);
 CREATE INDEX ix_loans_created_at  ON debts.loans (created_at);
 

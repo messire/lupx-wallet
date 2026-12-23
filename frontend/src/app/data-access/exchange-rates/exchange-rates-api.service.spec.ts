@@ -36,4 +36,18 @@ describe('ExchangeRatesApiService', () => {
 
     expect(result).toEqual(pair);
   });
+
+  it('setManual writes PUT /exchange-rates/manual with the pair, the rate and the date (#142, ADR-0031)', () => {
+    const request = { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.08', date: '2026-12-19' };
+    const answer = { ...request, stored: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.08', isManual: true } };
+    let result: unknown;
+    service.setManual(request).subscribe((value) => (result = value));
+
+    const req = httpMock.expectOne(`${environment.apiBaseUrl}/exchange-rates/manual`);
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual(request);
+    req.flush(answer);
+
+    expect(result).toEqual(answer);
+  });
 });

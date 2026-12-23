@@ -1,3 +1,5 @@
+import { FinancialPlanCoverageReason, FinancialPlanExclusion } from '../reporting/financial-plan.models';
+
 // Mirrors docs/api/openapi.yaml (Planning: SavedFinancialPlan* schemas; Reporting: SavedFinancialPlanExpansion, ADR-0020 §5,
 // R4). Amounts are decimal strings (ADR-0005) in the plan currency; the client computes nothing from them.
 
@@ -24,7 +26,10 @@ export interface SavedPlanEntry {
   amount: string | null;
   operationTypeIds: string[];
   excluded: boolean;
-  /** #126/#127: the currency of a DebtRepayment/GoalSaving amount; null for the other kinds. */
+  /**
+   * #126/#127: the currency of a DebtRepayment/GoalSaving amount. #143: of a category limit (BudgetCategory) — only an amount
+   * carried over from a monthly budget in another currency without a rate; null — the plan currency.
+   */
   currencyId?: string | null;
 }
 
@@ -36,7 +41,7 @@ export interface SavedPlanEntryWrite {
   amount?: string | null;
   operationTypeIds?: string[] | null;
   excluded?: boolean | null;
-  /** #126/#127: required for DebtRepayment/GoalSaving. */
+  /** #126/#127: required for DebtRepayment/GoalSaving. #143: BudgetCategory — only as stored (an amount carried over without a rate). */
   currencyId?: string | null;
 }
 
@@ -120,7 +125,8 @@ export interface SavedPlanItemRef {
   kind: 'Everyday' | 'BudgetCategory';
   sourceId: string;
 }
-export type SavedPlanItemStatus = 'Ok' | 'Unavailable' | 'RateMissing' | 'OutsideScope' | 'NoBudget' | 'Conflict' | 'NotForecast';
+/** #143: NoAmount — a category limit without an amount in the month; NoBudget — only in revisions stored before #143. */
+export type SavedPlanItemStatus = 'Ok' | 'Unavailable' | 'RateMissing' | 'OutsideScope' | 'NoAmount' | 'NoBudget' | 'Conflict' | 'NotForecast';
 
 export interface SavedPlanExpansionItem {
   kind: SavedPlanEntryKind;
@@ -198,7 +204,6 @@ export type SavedPlanMatrixReason =
   | 'IntentUnknown'
   | 'RateMissing'
   | 'SourceUnavailable'
-  | 'NoBudget'
   | 'Conflict'
   | 'Partial'
   | 'Period'
@@ -257,7 +262,7 @@ export interface SavedPlanMatrixDetail {
   label: string | null;
 }
 
-export type SavedPlanMatrixItemStatus = Exclude<SavedPlanItemStatus, 'NotForecast'> | 'Excluded';
+export type SavedPlanMatrixItemStatus = Exclude<SavedPlanItemStatus, 'NotForecast' | 'NoAmount' | 'NoBudget'> | 'Excluded';
 
 export type SavedPlanMatrixGroupName = 'Income' | 'Payments' | 'Everyday' | 'Goals' | 'Unknown';
 
@@ -335,6 +340,8 @@ export interface DebtForecast {
 export interface SavedPlanMatrixCoverage {
   status: 'Complete' | 'Partial' | 'Unavailable';
   reasons: string[];
+  /** #142 (ADR-0031): structured reasons; optional only for fixtures older than the field. */
+  details?: FinancialPlanCoverageReason[];
 }
 
 export interface SavedPlanMatrixGroup {
@@ -382,6 +389,8 @@ export interface SavedPlanMatrixMonth {
   deficit: string | null;
   reserveShortfall: string;
   coverage: SavedPlanMatrixCoverage;
+  /** #142: completeness of `closing.free` itself (FreeBalance of the month) — the month `coverage` is not carried onto it. */
+  closingFreeCoverage?: SavedPlanMatrixCoverage;
   items: SavedPlanMatrixItem[];
 }
 
@@ -419,8 +428,7 @@ export type SavedPlanMatrixEditActionName =
   | 'EditEverydayAmount'
   | 'EditOccurrenceAmount'
   | 'EditAmountFrom'
-  | 'EditBudgetLimit'
-  | 'CreateBudgetLimit'
+  | 'EditLimitAmount'
   | 'EditItemAmount'
   | 'OpenSource'
   | 'None';
@@ -429,7 +437,7 @@ export interface SavedPlanMatrixEditAction {
   action: SavedPlanMatrixEditActionName;
   reason: string | null;
   /**
-   * The currency of the source's own amount (planned transaction, budget of the month), when known: `Edit*` only in the plan
+   * The currency of the source's own amount (planned transaction), when known: `Edit*` only in the plan
    * currency; another one — `OpenSource` with the reason (review S5, C3). Null — Everyday, fund, loan or unknown.
    */
   sourceCurrencyId?: string | null;
@@ -445,7 +453,7 @@ export interface SavedPlanMatrixRow {
   necessary: boolean;
   secondaryLabel: string | null;
   unavailableReason: string | null;
-  template: { state: 'Amount' | 'BySchedule' | 'ByFreeBalance' | 'Unknown'; amount: string | null };
+  template: { state: 'Amount' | 'BySchedule' | 'NoAmount' | 'Unknown'; amount: string | null };
   editAction: { template: SavedPlanMatrixEditAction; month: SavedPlanMatrixEditAction };
 }
 
@@ -489,6 +497,8 @@ export interface SavedPlanMatrix {
   rateSource: string;
   isEmpty: boolean;
   coverage: SavedPlanMatrixCoverage;
+  /** #142: amounts left out of the projection for the lack of a rate, referenced by `details[].exclusionIds`. */
+  exclusions?: FinancialPlanExclusion[];
   months: SavedPlanMatrixMonth[];
   totals: SavedPlanMatrixTotals;
   rows: SavedPlanMatrixRow[];

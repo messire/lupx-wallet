@@ -18,7 +18,12 @@ public interface IBudgetAnalyticsSource
     Task<IReadOnlyList<BudgetMonthExecution>> ListMonthExecutionsAsync(
         DateOnly fromMonth, DateOnly toMonth, CancellationToken cancellationToken);
 
-    /// <summary>Все категории расходов (активные и неактивные) с их типами операций и признаком «необходимая».</summary>
+    /// <summary>
+    /// Все категории расходов (активные и неактивные) с их типами операций и признаком «необходимая». Типы — охват
+    /// категории по веткам актуального дерева (ADR-0010 §5, #141, <see cref="ExpenseCategoryMembershipResolver"/>): выбранные узлы
+    /// и все их потомки, кроме подветок, явно назначенных другим категориям; не зависит от лимитов бюджетов. Каждый тип —
+    /// не более чем в одной категории, поэтому наборы категорий не пересекаются.
+    /// </summary>
     Task<IReadOnlyList<ExpenseCategoryMembership>> ListCategoryMembershipAsync(CancellationToken cancellationToken);
 
     /// <summary>
@@ -48,9 +53,13 @@ public sealed record BudgetMonthSelectionView(
 public sealed record BudgetMonthExecution(BudgetId BudgetId, DateOnly Month, CurrencyId CurrencyId, BudgetExecutionDto Execution);
 
 /// <summary>Категория расходов и её типы операций (ExpenseCategory → OperationTypeId).</summary>
+/// <param name="OperationTypeIds">Охват категории по дереву (ADR-0010 §5, #141): все типы, которые ей принадлежат, в порядке ID.</param>
 public sealed record ExpenseCategoryMembership(
     ExpenseCategoryId ExpenseCategoryId, string Name, bool IsActive, IReadOnlyList<OperationTypeId> OperationTypeIds)
 {
+    /// <summary>ADR-0010 §5, #141: минимальный набор выбранных узлов дерева (то, что показывает редактор категории).</summary>
+    public IReadOnlyList<OperationTypeId> SelectedOperationTypeIds { get; init; } = [];
+
     /// <summary>R1b (ADR-0020 §2): необходимая категория — остаточная оценка её лимитов входит в обязательную траекторию.</summary>
     public bool IsNecessary { get; init; }
 }

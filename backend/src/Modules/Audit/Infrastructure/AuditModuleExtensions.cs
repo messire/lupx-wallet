@@ -101,12 +101,10 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRatesUpdated>>, ExchangeRatesUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateUpdateFailed>>, ExchangeRateUpdateFailedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateHistoryLoaded>>, ExchangeRateHistoryLoadedAuditHandler>();
+        services.AddScoped<INotificationHandler<DomainEventNotification<ExchangeRateSetManually>>, ExchangeRateSetManuallyAuditHandler>();
 
-        // Debts (ADR-0010 §3, §8): creditors, loans; payments/schedule enrich the owner's record.
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorCreated>>, CreditorCreatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorRenamed>>, CreditorRenamedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorDeactivated>>, CreditorDeactivatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<CreditorDeleted>>, CreditorDeletedAuditHandler>();
+        // Debts (ADR-0010 §3, §8): loans; payments/schedule enrich the owner's record. The creditor dictionary was removed
+        // (issue #140): records of the entity type Creditor stay in the history as they are.
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanCreated>>, LoanCreatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanUpdated>>, LoanUpdatedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<LoanCancelled>>, LoanCancelledAuditHandler>();
@@ -125,10 +123,5 @@ public static class AuditModuleExtensions
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReserved>>, FundReservedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundReleased>>, FundReleasedAuditHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<FundSpendingRecorded>>, FundSpendingRecordedAuditHandler>();
-        // ADR-0017 §14: reserve plans of a fund.
-        services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanCreated>>, FundReservePlanCreatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanUpdated>>, FundReservePlanUpdatedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<FundReservePlanDeleted>>, FundReservePlanDeletedAuditHandler>();
-        services.AddScoped<INotificationHandler<DomainEventNotification<FundContributionChanged>>, FundContributionChangedAuditHandler>();
     }
 }

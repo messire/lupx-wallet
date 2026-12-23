@@ -7,9 +7,8 @@ import {
   isForecastIncomplete,
   negativeCashPeriods,
   plural,
-  selectRecentOperations,
 } from './dashboard.models';
-import { financialPlanFixture, freeFundsFixture, operationFixture, upcomingFixture, usd } from './dashboard.testing';
+import { financialPlanFixture, freeFundsFixture, upcomingFixture, usd } from './dashboard.testing';
 
 describe('dashboard models', () => {
   describe('buildComposition (D01)', () => {
@@ -34,20 +33,6 @@ describe('dashboard models', () => {
     it('is neutral for a zero balance and draws nothing for a negative balance', () => {
       expect(buildComposition(freeFundsFixture({ actualAmount: usd('0.00'), reservedAmount: usd('0'), freeAmount: usd('0') })).kind).toBe('zero');
       expect(buildComposition(freeFundsFixture({ actualAmount: usd('-5'), reservedAmount: usd('0'), freeAmount: usd('0') })).kind).toBe('negative');
-    });
-  });
-
-  describe('selectRecentOperations (D09)', () => {
-    it('takes the newest active operations from a newest-first list, skipping deleted ones and transfers', () => {
-      const operations = [
-        operationFixture('o5', { operationDate: '2026-11-05' }),
-        operationFixture('o4', { operationDate: '2026-11-04' }),
-        operationFixture('o3', { operationDate: '2026-11-03', kind: 'Transfer', operationTypeId: null }),
-        operationFixture('o2', { operationDate: '2026-11-02', isDeleted: true }),
-        operationFixture('o1', { operationDate: '2026-11-01' }),
-      ];
-      expect(selectRecentOperations(operations, 2).map((operation) => operation.id)).toEqual(['o5', 'o4']);
-      expect(selectRecentOperations(operations, 5).map((operation) => operation.id)).toEqual(['o5', 'o4', 'o1']);
     });
   });
 
@@ -104,8 +89,8 @@ describe('dashboard models', () => {
     });
 
     it('the current month free balance limited only by the unavailable historical reserve is not an incomplete forecast', () => {
-      // Для текущего месяца сервер всегда отдаёт FreeBalance = Partial («Резерв на начало периода недоступен») — это не
-      // пропущенные суммы прогноза (ревью PR #63).
+      // An answer without the structured reasons (before #142): FreeBalance = Partial meant only «Резерв на начало периода
+      // недоступен» — not missing amounts of the forecast (ревью PR #63).
       const plan = financialPlanFixture({ firstNegativeCashDate: null });
       plan.totals.coverage = plan.totals.coverage.map((entry) =>
         entry.metric === 'FreeBalance' || entry.metric === 'ReservedBalance'
@@ -117,6 +102,28 @@ describe('dashboard models', () => {
 
       plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === 'Forecast' ? { ...entry, status: 'Partial' as const } : entry));
       expect(isForecastIncomplete(plan)).toBe(true);
+    });
+
+    it('#142: with structured reasons a regular limit or a start-only reason is not an incomplete forecast; a real reason of the free balance is', () => {
+      const reason = (kind: 'Problem' | 'Limitation' | 'RateMissing', scope: 'Metric' | 'Start' = 'Metric') => ({
+        code: 'X',
+        kind,
+        scope,
+        text: 'x',
+        exclusionIds: [],
+        rateCurrencyId: null,
+        planId: null,
+        entryId: null,
+      });
+      const withDetails = (metric: string, status: 'Partial' | 'Unavailable', details: ReturnType<typeof reason>[]) => {
+        const plan = financialPlanFixture({ firstNegativeCashDate: null });
+        plan.totals.coverage = plan.totals.coverage.map((entry) => (entry.metric === metric ? { ...entry, status, details } : { ...entry, details: [] }));
+        return plan;
+      };
+      expect(isForecastIncomplete(withDetails('FreeBalance', 'Unavailable', [reason('Limitation')]))).toBe(false);
+      expect(isForecastIncomplete(withDetails('CashBalance', 'Partial', [reason('RateMissing', 'Start')]))).toBe(false);
+      expect(isForecastIncomplete(withDetails('FreeBalance', 'Partial', [reason('Problem')]))).toBe(true);
+      expect(isForecastIncomplete(withDetails('Reconciliation', 'Partial', [reason('Problem')]))).toBe(false);
     });
 
     it('is empty when nothing is at risk', () => {

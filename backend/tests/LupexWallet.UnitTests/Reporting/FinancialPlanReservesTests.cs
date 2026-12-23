@@ -77,7 +77,12 @@ public sealed class FinancialPlanReservesTests
         (block.Target.Amount, block.RemainingToTarget.Amount, block.Reserved.Amount, block.Reserved.ConvertedAmount, block.ReservedInScope)
             .Should().Be((1000m, 1000m, 400m, (decimal?)400m, (decimal?)400m));
         result.Reserves.UncertainReleases.Should().BeEmpty();
-        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Partial, "текущий период: резерв на начало периода недоступен");
+        // #142: the unknown reserve at the start of the current period is told at the start values, not as a reason of the end ones.
+        result.Totals.StatusOf(PlanMetric.FreeBalance).Should().Be(PlanCoverageStatus.Complete);
+        result.Totals.StatusOf(PlanMetric.ReservedBalance).Should().Be(PlanCoverageStatus.Complete);
+        (result.Totals.Balances.ReservedStart, result.Totals.Balances.FreeStart).Should().Be(((decimal?)null, (decimal?)null));
+        result.Totals.Balances.ReservedStartReason.Should().Match<PlanCoverageReason>(r =>
+            r.Code == PlanReasonCodes.ReserveHistoryNotStored && r.Kind == PlanReasonKind.Limitation && r.Scope == PlanReasonScope.Start);
     }
 
     // ---- Оракул 13: обычный расход резерв не трогает ----

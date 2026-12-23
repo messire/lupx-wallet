@@ -6,7 +6,7 @@ using MediatR;
 namespace LupexWallet.Debts.Application;
 
 // ---- Create (B3: created on its own, no operation; ADR-0026 §2: with its schedule, atomically) ----
-public sealed record CreateLoanCommand(Guid CreditorId, string Name, Guid CurrencyId, LoanScheduleTerms Terms)
+public sealed record CreateLoanCommand(string CreditorName, string Name, Guid CurrencyId, LoanScheduleTerms Terms)
     : IRequest<LoanDto>, ICommand<LoanDto>
 {
     /// <summary>R1b (ADR-0020 §2): wallet of the future payments; null — unknown.</summary>
@@ -23,9 +23,7 @@ public sealed class CreateLoanCommandHandler(
 {
     public async Task<LoanDto> Handle(CreateLoanCommand request, CancellationToken cancellationToken)
     {
-        var creditorId = new CreditorId(request.CreditorId);
         var currencyId = new CurrencyId(request.CurrencyId);
-        await references.EnsureCreditorAsync(creditorId, currentCreditorId: null, cancellationToken);
         await references.EnsureCurrencyAsync(currencyId, cancellationToken);
         var walletId = request.DefaultWalletId is { } w ? new WalletId(w) : (WalletId?)null;
         var expenseTypeId = request.ExpenseOperationTypeId is { } t ? new OperationTypeId(t) : (OperationTypeId?)null;
@@ -34,7 +32,7 @@ public sealed class CreateLoanCommandHandler(
 
         // ADR-0026 §10: items due before the business date of creation are stored executed.
         var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
-        var loan = Loan.Create(LoanId.New(), creditorId, request.Name, currencyId, request.Terms, today, walletId, expenseTypeId);
+        var loan = Loan.Create(LoanId.New(), request.CreditorName, request.Name, currencyId, request.Terms, today, walletId, expenseTypeId);
         repository.Add(loan);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return DebtsDtoMapper.ToDto(loan, PaymentFacts.Empty, today);
@@ -66,7 +64,7 @@ public sealed class PreviewLoanScheduleTermsQueryHandler(IBusinessDateProvider b
 }
 
 // ---- Update details (ADR-0026 §2: never the schedule or the amount to repay) ----
-public sealed record UpdateLoanCommand(Guid Id, Guid CreditorId, string Name, DateOnly? StartDate)
+public sealed record UpdateLoanCommand(Guid Id, string CreditorName, string Name, DateOnly? StartDate)
     : IRequest<LoanDto>, ICommand<LoanDto>
 {
     /// <summary>R1b: all fields are passed in full — null clears the default wallet.</summary>
@@ -83,14 +81,12 @@ public sealed class UpdateLoanCommandHandler(
     public async Task<LoanDto> Handle(UpdateLoanCommand request, CancellationToken cancellationToken)
     {
         var loan = await LoanCommands.LoadAsync(repository, request.Id, cancellationToken);
-        var creditorId = new CreditorId(request.CreditorId);
-        await references.EnsureCreditorAsync(creditorId, loan.CreditorId, cancellationToken);
         var walletId = request.DefaultWalletId is { } w ? new WalletId(w) : (WalletId?)null;
         var expenseTypeId = request.ExpenseOperationTypeId is { } t ? new OperationTypeId(t) : (OperationTypeId?)null;
         await references.EnsureDefaultWalletAsync(walletId, loan.DefaultWalletId, cancellationToken);
         await references.EnsureExpenseTypeAsync(expenseTypeId, loan.ExpenseOperationTypeId, cancellationToken);
 
-        loan.UpdateDetails(creditorId, request.Name, request.StartDate, walletId, expenseTypeId);
+        loan.UpdateDetails(request.CreditorName, request.Name, request.StartDate, walletId, expenseTypeId);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await LoanCommands.ToDtoAsync(loan, factsReader, cancellationToken);
     }
@@ -179,7 +175,7 @@ public sealed class GetLoanQueryHandler(ILoanRepository repository, PaymentFacts
 }
 
 // ---- List ----
-public sealed record ListLoansQuery(Guid? CreditorId, string? Cursor, int Limit) : IRequest<LoanPageDto>, IQuery<LoanPageDto>;
+public sealed record ListLoansQuery(string? CreditorName, string? Cursor, int Limit) : IRequest<LoanPageDto>, IQuery<LoanPageDto>;
 
 public sealed class ListLoansQueryHandler(ILoanRepository repository, PaymentFactsReader factsReader)
     : IRequestHandler<ListLoansQuery, LoanPageDto>
@@ -187,7 +183,7 @@ public sealed class ListLoansQueryHandler(ILoanRepository repository, PaymentFac
     public async Task<LoanPageDto> Handle(ListLoansQuery request, CancellationToken cancellationToken)
     {
         var page = await repository.ListAsync(
-            request.CreditorId is { } c ? new CreditorId(c) : null,
+            string.IsNullOrWhiteSpace(request.CreditorName) ? null : request.CreditorName.Trim(),
             CreatedAtCursor.TryDecode(request.Cursor), CreatedAtCursor.ClampLimit(request.Limit), cancellationToken);
 
         var facts = await factsReader.ReadAsync(page.Items.SelectMany(l => l.Payments.Select(p => p.OperationId)), cancellationToken);
@@ -195,6 +191,16 @@ public sealed class ListLoansQueryHandler(ILoanRepository repository, PaymentFac
         var nextCursor = page.HasMore && page.Items.Count > 0 ? CreatedAtCursor.Encode(page.Items[^1].CreatedAt) : null;
         return new LoanPageDto(page.Items.Select(l => DebtsDtoMapper.ToDto(l, facts, today)).ToList(), nextCursor, page.HasMore);
     }
+}
+
+// ---- Creditor names for suggestions (issue #140: no dictionary, names of all saved loans, cancelled and repaid included) ----
+public sealed record ListLoanCreditorNamesQuery : IRequest<IReadOnlyList<string>>, IQuery<IReadOnlyList<string>>;
+
+public sealed class ListLoanCreditorNamesQueryHandler(ILoanRepository repository)
+    : IRequestHandler<ListLoanCreditorNamesQuery, IReadOnlyList<string>>
+{
+    public Task<IReadOnlyList<string>> Handle(ListLoanCreditorNamesQuery request, CancellationToken cancellationToken) =>
+        repository.ListCreditorNamesAsync(cancellationToken);
 }
 
 internal static class LoanCommands

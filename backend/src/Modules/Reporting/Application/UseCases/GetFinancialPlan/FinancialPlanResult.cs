@@ -38,7 +38,89 @@ public enum PlanReconciliationKind
 
 public sealed record PlanDatedAmount(decimal? Amount, DateOnly? Date);
 
-public sealed record PlanMetricCoverage(PlanMetric Metric, PlanCoverageStatus Status, IReadOnlyList<string> Reasons);
+/// <summary>What a coverage reason is (#142, ADR-0031): the interface warns only about <see cref="Problem"/> and <see cref="RateMissing"/>.</summary>
+public enum PlanReasonKind
+{
+    /// <summary>A real gap the user can remove (a loan without a schedule, overlapping budgets, a payment without an account…).</summary>
+    Problem,
+
+    /// <summary>Amounts left out for a missing rate: <see cref="PlanCoverageReason.ExclusionIds"/> name them (exclusions[]).</summary>
+    RateMissing,
+
+    /// <summary>A consequence of the reasons of another metric (the forecast of a balance is incomplete because the forecast is).</summary>
+    Derived,
+
+    /// <summary>
+    /// A regular limit of the model that needs no action (the reserve history is not stored, a future period is not reconciled):
+    /// it is told at the value, never as a warning.
+    /// </summary>
+    Limitation,
+}
+
+/// <summary>The value of a metric a reason is about (#142): the whole metric, or only its value at the start of the period.</summary>
+public enum PlanReasonScope
+{
+    Metric,
+    Start,
+}
+
+/// <summary>
+/// A structured coverage reason (#142, ADR-0031; FinancialPlanCoverageReason): a stable <paramref name="Code"/>, the sentence of the
+/// server and the kind. Clients never parse <paramref name="Text"/>.
+/// </summary>
+public sealed record PlanCoverageReason(string Code, string Text, PlanReasonKind Kind)
+{
+    public PlanReasonScope Scope { get; init; } = PlanReasonScope.Metric;
+
+    /// <summary>The exclusions (<see cref="PlanExclusion.Id"/>) behind a rate reason; empty otherwise.</summary>
+    public IReadOnlyList<int> ExclusionIds { get; init; } = [];
+
+    /// <summary>The currency without a rate to the calculation currency when the reason is not an exclusion (an assignment, a debt budget).</summary>
+    public CurrencyId? RateCurrencyId { get; init; }
+
+    /// <summary>The saved plan and its entry the reason is about (an assignment, a budget item).</summary>
+    public Guid? PlanId { get; init; }
+    public Guid? EntryId { get; init; }
+
+    /// <summary>A reason without a code of its own (tests, legacy callers): a problem with the given sentence.</summary>
+    public static implicit operator PlanCoverageReason(string text) => new(PlanReasonCodes.Other, text, PlanReasonKind.Problem);
+
+    /// <summary>The same reason with more exclusions (one sentence per metric).</summary>
+    public PlanCoverageReason WithExclusions(IEnumerable<int> ids) =>
+        this with { ExclusionIds = ExclusionIds.Concat(ids).Distinct().Order().ToList() };
+}
+
+/// <summary>Stable codes of <see cref="PlanCoverageReason"/> (docs/api/openapi.yaml, FinancialPlanCoverageReason.code).</summary>
+public static class PlanReasonCodes
+{
+    public const string Other = "Other";
+    public const string RateMissing = "RateMissing";
+    public const string ForecastIncomplete = "ForecastIncomplete";
+    public const string ReserveHistoryNotStored = "ReserveHistoryNotStored";
+    public const string FutureNotReconciled = "FutureNotReconciled";
+    public const string LoanUnscheduled = "LoanUnscheduled";
+    public const string UnassignedPlans = "UnassignedPlans";
+    public const string PlanConflict = "PlanConflict";
+    public const string AssignmentRateMissing = "AssignmentRateMissing";
+    public const string DebtBudgetRateMissing = "DebtBudgetRateMissing";
+    public const string BudgetRateMissing = "BudgetRateMissing";
+    public const string BudgetsOverlap = "BudgetsOverlap";
+    public const string LoanWithoutExpenseType = "LoanWithoutExpenseType";
+    public const string PossibleLoanDuplicate = "PossibleLoanDuplicate";
+    public const string ReserveReleaseAccountUnknown = "ReserveReleaseAccountUnknown";
+    public const string RowsNotReconciled = "RowsNotReconciled";
+    public const string ItemUnavailable = "ItemUnavailable";
+    public const string DirectionUnknown = "DirectionUnknown";
+}
+
+/// <summary>
+/// Completeness of a metric. <see cref="Details"/> are the structured reasons; <see cref="Reasons"/> — their sentences (the
+/// legacy field of the contract).
+/// </summary>
+public sealed record PlanMetricCoverage(PlanMetric Metric, PlanCoverageStatus Status, IReadOnlyList<PlanCoverageReason> Details)
+{
+    public IReadOnlyList<string> Reasons { get; } = Details.Select(d => d.Text).ToList();
+}
 
 /// <summary>
 /// Schedule totals in the calculation currency (FinancialPlanScheduleTotals). Identity:
@@ -132,7 +214,15 @@ public sealed record PlanBalances(
     PlanDatedAmount MinCash,
     PlanDatedAmount MinFree,
     DateOnly? FirstNegativeCashDate,
-    DateOnly? FirstNegativeFreeDate);
+    DateOnly? FirstNegativeFreeDate)
+{
+    /// <summary>
+    /// #142: why <see cref="ReservedStart"/> and <see cref="FreeStart"/> are null while the period is not a past one (the current
+    /// period: the reserve history is not stored). It is a property of the start values only — the coverage of the balances at
+    /// the end of the period does not carry it.
+    /// </summary>
+    public PlanCoverageReason? ReservedStartReason { get; init; }
+}
 
 public sealed record PlanTotals(
     PlanScheduleTotals Schedule,
@@ -430,18 +520,12 @@ public sealed record PlanReserveFund(
 public sealed record PlanUncertainRelease(
     LoanId LoanId, int Position, DateOnly ProjectionDate, IReadOnlyList<FundId> FundIds, decimal PotentialRelease);
 
-/// <summary>Coverage of a reserve plan occurrence (FinancialPlanPlannedReserve.status, ADR-0017 §14).</summary>
+/// <summary>
+/// Status of a planned reserve (FinancialPlanPlannedReserve.status). #139: the reserve plans and contribution strategies of a fund were
+/// removed — their coverage statuses (Covered, PartiallyCovered, NotCovered, TargetReached, AccountUnavailable, NoSurplus) with them.
+/// </summary>
 public enum PlanPlannedReserveStatus
 {
-    Covered,
-    PartiallyCovered,
-    NotCovered,
-    TargetReached,
-    AccountUnavailable,
-
-    /// <summary>R3: a Surplus occurrence with nothing free after the obligations and the necessary budgets (amount 0).</summary>
-    NoSurplus,
-
     /// <summary>
     /// #126/#127: a contribution from a budget item of the saved plan (debt repayment, goal saving) — a monthly estimate without an
     /// account or a date of its own (dated the first day of the month, asOf in the current month): it lowers free, never cash.
@@ -450,9 +534,10 @@ public enum PlanPlannedReserveStatus
 }
 
 /// <summary>
-/// An occurrence of a reserve plan in the forecast (FinancialPlanPlannedReserve). <paramref name="Amount"/> is in the
-/// account currency; <paramref name="Reserved"/> (covered part) and <paramref name="Shortfall"/> are in the calculation
-/// currency, null without a rate (then the occurrence is in the exclusions and outside the trajectory).
+/// A planned reserve in the forecast (FinancialPlanPlannedReserve; #139 — only the distributions of the budget items of a saved plan):
+/// <paramref name="ReservePlanId"/> — the budget item (its source id); <paramref name="Amount"/> is in the item currency;
+/// <paramref name="Reserved"/> and <paramref name="Shortfall"/> are in the calculation currency, null without a rate (then it is in
+/// the exclusions and outside the trajectory).
 /// </summary>
 public sealed record PlanPlannedReserve(
     Guid ReservePlanId,
@@ -467,33 +552,16 @@ public sealed record PlanPlannedReserve(
     decimal? Shortfall,
     PlanPlannedReserveStatus Status)
 {
-    // ---- R3 (ADR-0020 §4): the occurrence key, its strategy and execution state, the amounts in the account currency ----
-
-    public int Revision { get; init; } = 1;
-
+    /// <summary>The first day of the month of the budget item.</summary>
     public DateOnly OriginalDate { get; init; }
 
-    public bool IsStrategy { get; init; }
+    /// <summary>Always <c>PlanBudget</c> (#126/#127): a distribution of a budget item of the saved plan.</summary>
+    public string Strategy { get; init; } = "PlanBudget";
 
-    public string Strategy { get; init; } = "Manual";
-
+    /// <summary>The fund's priority in the debt repayment queue.</summary>
     public int Priority { get; init; }
 
-    public string OccurrenceStatus { get; init; } = "Planned";
-
-    public bool NeedsReconciliation { get; init; }
-
-    public decimal ExecutedAmount { get; init; }
-
-    /// <summary>The needed amount (account currency); for Surplus — what the free money allows; null — unknown (no rate).</summary>
-    public decimal? Required { get; init; }
-
-    /// <summary>The part covered by the account's free money (account currency); null — unknown.</summary>
-    public decimal? CoveredInAccountCurrency { get; init; }
-
-    public decimal? ShortfallInAccountCurrency { get; init; }
-
-    /// <summary>#126/#127: the budget item of the saved plan this estimate comes from; null — a schedule occurrence of the fund.</summary>
+    /// <summary>#126/#127: the budget item of the saved plan this estimate comes from.</summary>
     public Guid? BudgetEntryId { get; init; }
 }
 
@@ -666,8 +734,8 @@ public enum PlanAssignmentStatus
     /// <summary>A closed month (its last day before asOf): only the assigned limit, no estimate.</summary>
     Closed,
 
-    /// <summary>A budget category link without a limit of that category in the chosen budgets of the month.</summary>
-    NoBudget,
+    /// <summary>#143: a category limit without an amount in the month (no override and no template amount): nothing is assumed.</summary>
+    NoAmount,
 
     /// <summary>
     /// An everyday assignment whose types overlap a category limited by a chosen budget of the month, or a linked category
@@ -682,9 +750,8 @@ public enum PlanAssignmentStatus
 /// <summary>
 /// An assignment of a month (R4) in the plan currency: the assigned limit, the actual expenses of its types in the scope (Latest
 /// rates), the still expected planned expenses and loan payments of its types, and the residual estimate
-/// max(0, limit − actual − planned) — for a budget link, the values of the budget category converted to the plan currency.
-/// <paramref name="InForecast"/> — its daily shares are part of the forecast (an everyday estimate; a budget link is already
-/// in the forecast through the budget and adds nothing).
+/// max(0, limit − actual − planned) — the same for an everyday assignment and a category limit (#143: the amount is the plan's).
+/// <paramref name="InForecast"/> — its daily shares are part of the forecast.
 /// </summary>
 public sealed record PlanAssignmentResult(
     DateOnly Month,
@@ -700,10 +767,13 @@ public sealed record PlanAssignmentResult(
     string? Reason)
 {
     /// <summary>
-    /// Release blocker #98: the operation types of the limit (of the everyday assignment, or of the budget category of a link;
-    /// empty when the month has no such category) — what the plan/fact matrix attributes to it. Not part of the API.
+    /// Release blocker #98: the operation types of the limit (of the everyday assignment, or the coverage of the category of a
+    /// category limit by the branches of the type tree — #141, #143) — what the plan/fact matrix attributes to it. Not part of the API.
     /// </summary>
     public IReadOnlyList<OperationTypeId> OperationTypeIds { get; init; } = [];
+
+    /// <summary>#143: the category of a category limit is necessary (the category's own flag). Not part of the API.</summary>
+    public bool IsNecessary { get; init; }
 }
 
 /// <summary>

@@ -574,8 +574,8 @@ WHERE a.wallet_id = ANY(@wallets)";
         spent.Spendings.Should().ContainSingle().Which.Amount.Value().Should().Be(150m);
 
         // Loan: the payment is the operation amount, once.
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, world.Eur, 500m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, world.Eur, 500m);
         await ExecAsync(connection, "INSERT INTO debts.loan_payments (loan_id, operation_id, created_at) VALUES (@l, @o, now())",
             ("l", loan.Id), ("o", loanExpenseId));
         var paid = await (await Client.GetAsync($"/api/v1/loans/{loan.Id}")).ReadAsync<LoanResponse>();

@@ -53,4 +53,6 @@ export const NOIR: ThemeDefinition<'noir'> = {
     ambient: () => import('./motion/noir-rain.component').then((m) => m.NoirRainComponent),
     fullTransitionMs: 450,
   },
+  // Toast layer (#135).
+  toasts: { position: 'top-center', offset: 16, gap: 8, stack: 'down' },
 };

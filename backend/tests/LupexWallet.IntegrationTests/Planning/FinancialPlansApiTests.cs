@@ -571,7 +571,7 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
     }
 
     [Fact]
-    public async Task Budget_link_bounds_the_daily_limit_without_doubling_the_forecast_and_a_next_month_plan_does_not_apply()
+    public async Task Category_limit_bounds_the_daily_limit_without_doubling_the_forecast_and_a_next_month_plan_does_not_apply()
     {
         Today(2026, 12, 12);
         await AuthenticateAsync();
@@ -594,11 +594,19 @@ public sealed class FinancialPlansApiTests(ApiTestFixture fixture) : Integration
 
         // #114: the December plan and the January plan are neighbours — both open at once.
         var plan = await CreateAsync("Декабрь", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), usd);
+        // #143: the link alone carries no amount — the budget of the month stays in the forecast, the plan bounds nothing.
         plan = await TemplateAsync(plan, Link("BudgetCategory", category));
+        var unset = await DailyAsync();
+        unset.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("NoAssignments");
+        unset.GetProperty("assignedBudget").GetProperty("reasons").GetArrayLength().Should().Be(0);
+        Amount(unset.GetProperty("freeEnd")).Should().Be(freeEndBefore);
+
+        // The plan's own limit of 400 replaces the budget's 600 in the forecast — one limit, never 1 000.
+        plan = await TemplateAsync(plan, new { Kind = "BudgetCategory", SourceId = category, Amount = "400" });
         var linked = await DailyAsync();
         linked.GetProperty("assignedBudget").GetProperty("status").GetString().Should().Be("Applied");
-        Amount(linked.GetProperty("assignedBudget").GetProperty("amount")).Should().Be(600m);
-        Amount(linked.GetProperty("freeEnd")).Should().Be(freeEndBefore, "ссылка на лимит бюджета не удваивает сумму в прогнозе");
+        Amount(linked.GetProperty("assignedBudget").GetProperty("amount")).Should().Be(400m);
+        Amount(linked.GetProperty("freeEnd")).Should().Be(freeEndBefore + 200m, "лимит плана и лимит бюджета одной категории не складываются");
         Amount(linked.GetProperty("dailyLimit").GetProperty("amount")).Should().BeLessThanOrEqualTo(30m);
     }
 }

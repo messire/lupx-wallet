@@ -127,18 +127,28 @@ public sealed class FinancialPlanIntentRulesTests
     }
 
     [Fact]
-    public void Budget_limit_that_became_a_conflict_replaces_the_known_amount_with_unknown()
+    public void Category_limit_is_not_captured_its_amount_is_kept_by_the_plan_itself()
     {
-        // Codex on PR #123: the category limit was captured as 400; then a second selected budget makes it a conflict.
+        // #143: the amount of a category limit is the plan's own (override, then template) — as an everyday assignment, it has no
+        // intent rows; the rows captured before #143 (the source of the migration) stay as stored, a month still ahead included.
         var category = Guid.NewGuid();
-        var months = Months(Entry(FinancialPlanItemKind.BudgetCategory, category));
-        var key = "2027-01-01";
-        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 5), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ(key, 400m)));
-        Row(rows, Jan, category, key).Amount.Should().Be(400m);
+        var months = Months(new FinancialPlanEntry(FinancialPlanItemKind.BudgetCategory, category, Amount: 100m));
+        var (rows, changes) = Run(months, [], new DateOnly(2026, 12, 5), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ("2027-01-01", 400m)));
+        rows.Should().BeEmpty();
+        changes.Added.Should().BeEmpty();
 
-        var (after, _) = Run(months, rows, new DateOnly(2026, 12, 6), null, Source(Jan, FinancialPlanItemKind.BudgetCategory, category, Occ(key, null)));
-        Row(after, Jan, category, key).State.Should().Be(FinancialPlanIntentState.Unknown);
-        Row(after, Jan, category, key).Amount.Should().BeNull();
+        var legacy = new List<FinancialPlanIntent>
+        {
+            FinancialPlanIntent.Create(PlanId, Dec, FinancialPlanItemKind.BudgetCategory, category, "2026-12", Dec, 300m, Usd.Value, FinancialPlanIntentState.Known, Now, Dec),
+            FinancialPlanIntent.Create(PlanId, Jan, FinancialPlanItemKind.BudgetCategory, category, "2027-01", Jan, 400m, Usd.Value, FinancialPlanIntentState.Known, Now, Dec),
+        };
+        var (after, kept) = Run(months, legacy, new DateOnly(2026, 12, 6));
+        kept.Count.Should().Be(0);
+        after.Select(r => (r.Month, r.Amount, r.State)).Should().BeEquivalentTo(new[]
+        {
+            (Dec, (decimal?)300m, FinancialPlanIntentState.Known),
+            (Jan, (decimal?)400m, FinancialPlanIntentState.Known),
+        });
     }
 
     [Fact]
@@ -265,5 +275,34 @@ public sealed class FinancialPlanIntentRulesTests
         Row(closed, Dec, Goal, d20).State.Should().Be(FinancialPlanIntentState.Removed);
         Row(closed, Jan, Goal, j05).State.Should().Be(FinancialPlanIntentState.Removed);
         Row(closed, Jan, Goal, j20).State.Should().Be(FinancialPlanIntentState.Removed);
+    }
+
+    /// <summary>
+    /// #139: a fund has no contribution schedule any more — the capture says NotApplicable for every «Fund» link: the keys from asOf are
+    /// deleted, a passed key of the open month stays its intent (marker Captured), a month without one gets only NotApplicable.
+    /// </summary>
+    [Fact]
+    public void Fund_link_ends_its_old_schedule_keeps_the_passed_keys_and_is_not_applicable_from_as_of()
+    {
+        var months = Months(Entry(FinancialPlanItemKind.Fund, Goal));
+        const string d05 = "s:1:2026-12-05", d20 = "s:1:2026-12-20", j05 = "s:1:2027-01-05";
+        var (rows, _) = Run(months, [], new DateOnly(2026, 12, 1), null,
+            Source(Dec, FinancialPlanItemKind.Fund, Goal, Occ(d05, 100m), Occ(d20, 100m)),
+            Source(Jan, FinancialPlanItemKind.Fund, Goal, Occ(j05, 100m)));
+
+        var asOf = new DateOnly(2026, 12, 16);
+        var (after, _) = Run(months, rows, asOf, null,
+            new FinancialPlanCapturedSource(Dec, FinancialPlanEntryKind.Fund, Goal, true, []),
+            new FinancialPlanCapturedSource(Jan, FinancialPlanEntryKind.Fund, Goal, true, []));
+
+        Row(after, Dec, Goal, d05).Should().Match<FinancialPlanIntent>(r => r.State == FinancialPlanIntentState.Known && r.Amount == 100m);
+        after.Should().NotContain(r => r.OccurrenceKey == d20 || r.OccurrenceKey == j05, "nothing is planned from an old schedule");
+        Row(after, Dec, Goal, FinancialPlanIntent.MarkerKey).State.Should().Be(FinancialPlanIntentState.Captured);
+        Row(after, Jan, Goal, FinancialPlanIntent.MarkerKey).State.Should().Be(FinancialPlanIntentState.NotApplicable);
+
+        var (_, again) = Run(months, after, asOf, null,
+            new FinancialPlanCapturedSource(Dec, FinancialPlanEntryKind.Fund, Goal, true, []),
+            new FinancialPlanCapturedSource(Jan, FinancialPlanEntryKind.Fund, Goal, true, []));
+        again.Count.Should().Be(0, "a repeated capture changes nothing");
     }
 }

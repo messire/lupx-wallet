@@ -28,11 +28,6 @@
       </div>
     }
 
-    <!-- Compact journal. -->
-    <div class="dash-cell dash-cell--recent" [class.dash-cell--fit]="facade.recent.value().status === 'empty'">
-      <lw-theme-slot name="dashboard.recent" [fallback]="recentRenderer" [vm]="recentVm()" (action)="onRecentAction($event)" />
-    </div>
-
     <!-- The former blocks of «Обзор» live in their sections (ADR-0020 §3, §6). -->
     <nav class="dash-cell dash-cell--links" aria-label="Разделы">
       <ul class="dash-links">
@@ -49,6 +44,6 @@
   </div>
 
   @if (successMessage(); as message) {
-    <p class="visually-hidden" role="status">{{ message }}</p>
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 </div>

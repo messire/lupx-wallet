@@ -22,8 +22,9 @@ public enum FinancialPlanScope
 }
 
 /// <summary>
-/// What an entry of the plan refers to (ADR-0020 §5): an existing planned transaction, loan, fund or the limit of an expense
-/// category of Budgeting (the limit itself stays in Budgeting, never copied), or an everyday assignment with its own amount and
+/// What an entry of the plan refers to (ADR-0020 §5): an existing planned transaction, loan or fund, a limit of the plan for an
+/// expense category of Budgeting (#143, ADR-0030: the amount is the plan's own — the category only tells which expenses are
+/// compared with it; a limit of a monthly budget is neither read nor written), or an everyday assignment with its own amount and
 /// an explicit set of expense operation types.
 /// </summary>
 public enum FinancialPlanItemKind
@@ -51,8 +52,11 @@ public enum FinancialPlanItemKind
 /// <summary>
 /// One entry of the month template or of a month override. Identity — (<see cref="Kind"/>, <see cref="SourceId"/>): the id of the
 /// referenced planned transaction / loan / fund / expense category, or the key of an everyday assignment. Only an everyday
-/// assignment has a name, an amount (plan currency) and operation types. <see cref="Excluded"/> — only in an override: the
-/// source does not take part in that month.
+/// assignment has a name and operation types; an everyday assignment and a category limit (#143) have an amount in the plan
+/// currency — of a category limit it may be absent (null: a link made before #143 whose template was never set; never the same as
+/// an explicit 0). <see cref="CurrencyId"/> of a category limit — only an amount carried over by the migration of #143 that had no
+/// rate to the plan currency (kept in the currency of its budget, converted on reading). <see cref="Excluded"/> — only in an
+/// override: the source does not take part in that month.
 /// </summary>
 public sealed record FinancialPlanEntry(
     FinancialPlanItemKind Kind,
@@ -69,6 +73,9 @@ public sealed record FinancialPlanEntry(
 
     /// <summary>#126/#127: a budget item of the plan with its own amount and currency (debt repayment, goal saving).</summary>
     public bool IsFundBudget => Kind is FinancialPlanItemKind.DebtRepayment or FinancialPlanItemKind.GoalSaving;
+
+    /// <summary>#143: a limit of the plan for an expense category — its amount is the plan's (null — not set).</summary>
+    public bool IsCategoryLimit => Kind == FinancialPlanItemKind.BudgetCategory;
 
     /// <summary>Same parameters (types compared as sets).</summary>
     public bool SameAs(FinancialPlanEntry other) =>
@@ -311,6 +318,11 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         EnsureEditable();
         entries = entries.Select(Normalize).ToList();
         ValidateEntries(entries, allowExcluded: false);
+        if (entries.Any(e => e.IsCategoryLimit && e.CurrencyId is not null))
+        {
+            throw new FinancialPlanEntryInvalidException("Сумма лимита категории в шаблоне задаётся в валюте плана.");
+        }
+
         var editFrom = EditFrom(asOf);
         if (editFrom > PeriodTo)
         {
@@ -377,6 +389,14 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
 
         entries = entries.Select(Normalize).ToList();
         ValidateEntries(entries, allowExcluded: true);
+        // #143: a new amount of a category limit is in the plan currency; only an amount carried over by the migration keeps the
+        // currency of its budget, and only while it is sent back unchanged.
+        var stored = ReadOverrides().Where(o => o.Month == month).Select(o => o.Entry).ToList();
+        if (entries.Any(e => e.IsCategoryLimit && e.CurrencyId is not null && !stored.Any(o => o.SameAs(e))))
+        {
+            throw new FinancialPlanEntryInvalidException("Сумма лимита категории задаётся в валюте плана.");
+        }
+
         var others = ReadOverrides().Where(o => o.Month != month).ToList();
         var result = others.Concat(entries.Select(e => new MonthOverride(e, month))).OrderBy(o => o.Month).ToList();
         if (Serialize(result) == OverridesJson)
@@ -421,7 +441,9 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
 
             if (index >= 0)
             {
-                result[index] = o.Entry;
+                // #143: the amount of a category limit — the override of the month, then the template. An override without an
+                // amount (a link added to one month before #143) says nothing about the amount: the template's stays.
+                result[index] = o.Entry.IsCategoryLimit && o.Entry.Amount is null ? result[index] : o.Entry;
             }
             else
             {
@@ -430,6 +452,22 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// #143: whether the amount of <paramref name="key"/> in <paramref name="month"/> is the month's own (an override that sets it or
+    /// adds the entry to the month) rather than inherited from the template.
+    /// </summary>
+    public bool IsOverridden(DateOnly month, (FinancialPlanItemKind Kind, Guid SourceId) key)
+    {
+        var own = ReadOverrides().FirstOrDefault(o => o.Month == month && o.Entry.Key == key)?.Entry;
+        if (own is null)
+        {
+            return false;
+        }
+
+        return !own.IsCategoryLimit || own.Excluded || own.Amount is not null
+               || !WorkingTemplateAt(month).Any(e => e.Key == key);
     }
 
     /// <summary>Every month of the period resolved.</summary>
@@ -441,6 +479,12 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
         var at = EditFrom(asOf);
         return WorkingTemplateAt(at > PeriodTo ? MonthStart(PeriodTo) : at);
     }
+
+    /// <summary>
+    /// The template in force now, whatever the business date: a version is only ever written from <see cref="EditFrom"/> of its day,
+    /// never into the future, so the version of the last month is the latest one.
+    /// </summary>
+    public IReadOnlyList<FinancialPlanEntry> LatestTemplate() => WorkingTemplateAt(MonthStart(PeriodTo));
 
     /// <summary>Overrides of every month, by month.</summary>
     public IReadOnlyList<FinancialPlanMonth> Overrides() =>
@@ -508,7 +552,7 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
             else if (entry.Kind == FinancialPlanItemKind.BudgetCategory && categoryTypes.TryGetValue(entry.SourceId, out var linked))
             {
                 types = linked;
-                label = "лимит бюджета категории";
+                label = "лимит категории";
             }
             else
             {
@@ -616,10 +660,28 @@ public sealed class FinancialPlan : AggregateRoot<FinancialPlanId>
                     throw new FinancialPlanEntryInvalidException("У статьи накопления или погашения долгов задаются только сумма и валюта.");
                 }
             }
+            else if (e.IsCategoryLimit)
+            {
+                // #143: the amount is the plan's own, in the plan currency; absent — not set yet (never read as 0).
+                if (e.Amount is < 0m)
+                {
+                    throw new FinancialPlanEntryInvalidException("Сумма лимита категории не может быть отрицательной.");
+                }
+
+                if (e.Name is not null || e.Types.Count > 0)
+                {
+                    throw new FinancialPlanEntryInvalidException("У лимита категории задаётся только сумма — состав расходов определяет категория.");
+                }
+
+                if (e.CurrencyId is not null && e.Amount is null)
+                {
+                    throw new FinancialPlanEntryInvalidException("Валюта лимита категории задаётся только вместе с суммой.");
+                }
+            }
             else if (e.Name is not null || e.Amount is not null || e.Types.Count > 0 || e.CurrencyId is not null)
             {
                 throw new FinancialPlanEntryInvalidException(
-                    "Сумма, название и типы задаются только у повседневного назначения — у ссылки они берутся из источника.");
+                    "Сумма, название и типы задаются только у повседневного назначения и лимита категории — у ссылки они берутся из источника.");
             }
         }
     }

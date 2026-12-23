@@ -7,6 +7,25 @@ export interface ExchangeRateQuote {
   toCurrencyId: string;
   /** Decimal as a string (ADR-0005) — do not cast to number. */
   rate: string;
+  /** #142 (ADR-0031): entered by the user, not loaded from the source. */
+  isManual?: boolean;
+}
+
+/** PUT /exchange-rates/manual (#142): units of `to` for 1 unit of `from`; `date` null — the last known rate. */
+export interface ManualExchangeRateRequest {
+  fromCurrencyId: string;
+  toCurrencyId: string;
+  rate: string;
+  date: string | null;
+}
+
+export interface ManualExchangeRate {
+  fromCurrencyId: string;
+  toCurrencyId: string;
+  rate: string;
+  date: string | null;
+  /** The stored pair to the primary currency. */
+  stored: ExchangeRateQuote;
 }
 
 export interface LatestExchangeRates {

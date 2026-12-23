@@ -642,10 +642,6 @@ $t: ":root[data-theme='cyber-strategy']";
   .app-toast--error {
     border-left-color: var(--cs-danger);
   }
-
-  .page-toast {
-    border-radius: 2px;
-  }
 }
 
 @media (max-width: 767px) {
@@ -714,15 +710,14 @@ $t: ":root[data-theme='cyber-strategy']";
 
 /* ======================================================================== dashboard composition
    «Ресурсная панель» (D01 + кредиты + минимум) across the top; the resource network (wallets) next to the
-   economy column (budget, payments); the time map across the width; projects / journal / intelligence below.
+   economy column (budget, payments); the time map across the width; projects / intelligence below (no journal, #137).
    Page markup and slots are untouched: only grid areas of `.dash-grid > .dash-cell--*`. */
 @container dashboard (min-width: 1040px) {
   #{$t} .dash-grid {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-areas:
       'hero hero hero hero hero hero hero daily daily daily daily daily'
-      'quick quick quick quick rec rec rec rec rec rec rec rec'
-      'links links links links links links links links links links links links';
+      'quick quick quick quick links links links links links links links links';
   }
 
   #{$t} .dash-grid--no-primary {

@@ -1383,15 +1383,14 @@ $cyrillic: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
 
 // ---------------------------------------------------------------- 5. «Обзор» composition
-// Desktop: register with the loans / minimum readouts beside it, signals strip, vault rack + event stream,
-// projection + payments + budget, reserve cells across the width.
+// Desktop: register with the loans / minimum readouts beside it, signals strip, the sections beside the quick entry
+// (no event stream, #137), projection + payments + budget, reserve cells across the width.
 
 @container dashboard (min-width: 1040px) {
   #{$t} .dash-grid {
     grid-template-areas:
       'hero hero hero hero hero hero hero daily daily daily daily daily'
-      'rec rec rec rec rec rec rec rec quick quick quick quick'
-      'links links links links links links links links links links links links';
+      'links links links links links links links links quick quick quick quick';
   }
 
   #{$t} .dash-grid--no-primary {

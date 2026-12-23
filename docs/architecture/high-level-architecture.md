@@ -104,7 +104,7 @@ frontend/
 | `IPlanScheduleSource` | Planning | Полное расписание всех планов и статусов на период относительно `asOf` (`ListScheduleAsync`), просрочка до начала периода (`ListOutstandingBeforeAsync`), связи операций с наступлениями (`ListExecutionLinksAsync`) |
 | `ILoanScheduleSource` | Debts | Графики всех кредитов с ограничением суммой кредита, распределением оплат, обязательством без даты и двумя статусами пункта (`ListLoanSchedulesAsync(asOf)`) |
 | `IFundReservesSource` | Funds | Активные фонды: цель, остаток до цели, связь с кредитом, аллокации по счетам (`ListActiveFundReservesAsync`); связи трат с фондами (`ListSpendingLinksAsync`) |
-| `IFundReservePlansSource` | Funds | Наступления планов резервирования активных фондов за период (`ListReserveOccurrencesAsync`) |
+| `IFundContributionFactsSource` | Funds | #139 (ADR-0028): движения журнала резервов по фонду, счёту и дате (`ListReserveMovementsAsync`) и старые записи исполнения R3 с частью до начала журнала (`ListContributionRecordsAsync`) — факт план/факт |
 | `IOperationLedgerLookup` | Operations | Все виды транзакций с проводками за диапазон, включая переводы и корректирующие суммы (`ListLedgerAsync`) |
 | `IWalletScopeSource` | Wallets | Кошельки со счетами, признаками области и начальными балансами (`GetWalletsWithAccountsAsync`) |
 | `IAccountClosingBalancesLookup` | BalanceHistory | Остатки на конец дня по парам (счёт, дата) (`GetClosingBalancesAsync`) |

@@ -54,6 +54,7 @@ import { IconComponent } from '@shared/ui/icon/icon.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 import { TabDefinition, TabsComponent } from '@shared/ui/tabs/tabs.component';
+import { ToastComponent } from '@shared/ui/toast/toast.component';
 import {
   DropPosition,
   OperationTypeMenuAction,
@@ -101,6 +102,7 @@ const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
   standalone: true,
   imports: [
     ReactiveFormsModule,
+    ToastComponent,
     FormsModule,
     ButtonComponent,
     ColorInputComponent,

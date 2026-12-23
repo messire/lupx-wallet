@@ -14,6 +14,7 @@ export const AUDIT_ENTITY_TYPES = [
   'Currency',
   'ExchangeRateQuote',
   // v0.4 (ADR-0010): financial planning aggregates.
+  // Historical only (#140): the creditor dictionary was removed; its old audit records stay readable.
   'Creditor',
   'Debt',
   'Loan',

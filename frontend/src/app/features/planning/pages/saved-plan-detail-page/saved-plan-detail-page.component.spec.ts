@@ -487,50 +487,90 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       expect(el().querySelector('[data-item-dialog]')).not.toBeNull();
     });
 
-    it('№11: a limit of a budget category asks the month\'s budgets and writes into the one the user chose', () => {
-      const category = matrixRowFixture({
-        kind: 'BudgetCategory',
-        sourceId: 'cat-1',
-        name: 'Продукты',
-        group: 'Everyday',
-        direction: 'Limit',
-        template: { state: 'Unknown', amount: null },
-        editAction: { template: { action: 'CreateBudgetLimit', reason: null }, month: { action: 'CreateBudgetLimit', reason: null } },
+    describe('#143: a category limit is the plan\'s own amount', () => {
+      const categoryEntry = (amount: string | null) => ({ kind: 'BudgetCategory' as const, sourceId: 'cat-1', name: null, amount, operationTypeIds: [], excluded: false });
+      const categoryRow = (state: 'Amount' | 'NoAmount', amount: string | null) =>
+        matrixRowFixture({
+          kind: 'BudgetCategory',
+          sourceId: 'cat-1',
+          name: 'Продукты',
+          group: 'Everyday',
+          direction: 'Limit',
+          template: { state, amount },
+          editAction: {
+            template: { action: 'EditLimitAmount', reason: null, sourceCurrencyId: 'c-usd' },
+            month: { action: 'EditLimitAmount', reason: null, sourceCurrencyId: 'c-usd' },
+          },
+        });
+      function open(templateAmount: string | null, planned: string | null, hasOverride = false, overrides: SavedPlan['overrides'] = []): void {
+        const base = editorMatrix();
+        const item = {
+          ...base.months[1].items[0],
+          kind: 'BudgetCategory' as const,
+          sourceId: 'cat-1',
+          name: 'Продукты',
+          group: 'Everyday' as const,
+          status: 'Ok' as const,
+          hasOverride,
+          amounts: amounts({ planned, unavailable: { ...amounts().unavailable, planned: planned === null ? 'NoPlannedAmount' : null } }),
+        };
+        const plan = savedPlanFixture();
+        setUp(
+          { tab: 'editor' },
+          savedPlanFixture({ template: [...plan.template, categoryEntry(templateAmount)], overrides }),
+          editorMatrix({
+            rows: [...base.rows, categoryRow(templateAmount === null ? 'NoAmount' : 'Amount', templateAmount)],
+            months: [base.months[0], { ...base.months[1], items: [...base.months[1].items, item] }],
+          }),
+        );
+      }
+      function type(amount: string): void {
+        const dialog = el().querySelector<HTMLElement>('[data-item-dialog]')!;
+        const input = dialog.querySelector<HTMLInputElement>('[data-amount-input]')!;
+        input.value = amount;
+        input.dispatchEvent(new Event('input'));
+        dialog.querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
+      }
+
+      it('a plan made before #143 has no template amount: «Шаблон» offers to set it once and writes the template, no budget is touched', () => {
+        open(null, null);
+        const cell = el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-template-cell]')!;
+        expect(cell.textContent).toContain('Задать лимит');
+        expect(el().textContent).not.toContain('В бюджетах месяца нет лимита этой категории');
+        cell.click();
+        fixture.detectChanges();
+        type('100');
+        const put = take('/financial-plans/fp-1/template', 'PUT');
+        expect(put.request.body.entries).toContainEqual({ kind: 'BudgetCategory', sourceId: 'cat-1', amount: '100' });
+        expect(put.request.body.entries).toHaveLength(3);
+        put.flush(savedPlanFixture({ version: 4 }));
+        take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+        httpMock.expectNone((request) => request.url.includes('/budget'));
       });
-      const base = editorMatrix();
-      const item = { ...base.months[1].items[0], kind: 'BudgetCategory' as const, sourceId: 'cat-1', name: 'Продукты', group: 'Everyday' as const, status: 'NoBudget' as const, amounts: amounts({ planned: null }) };
-      setUp({ tab: 'editor' }, savedPlanFixture(), editorMatrix({ rows: [...base.rows, category], months: [base.months[0], { ...base.months[1], items: [...base.months[1].items, item] }] }));
-      el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
-      fixture.detectChanges();
-      expect(el().querySelector('[data-budget-loading]')).not.toBeNull();
-      take('/budget-selections/2027-01').flush({
-        id: 's', month: '2027-01', mode: 'Automatic', status: 'Consistent', selectedBudgetIds: [], effectiveBudgetIds: ['b-1', 'b-2'], conflictCategoryIds: [], missingBudgetIds: [], updatedAt: null,
-        budgets: [
-          { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true },
-          { budgetId: 'b-2', currencyId: 'c-usd', expenseCategoryIds: ['other'], isEffective: true },
-        ],
+
+      it('a month takes its own amount; the template and its other entries are sent back unchanged', () => {
+        open('100', '100');
+        el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
+        fixture.detectChanges();
+        type('150');
+        const put = take('/financial-plans/fp-1/months/2027-01', 'PUT');
+        expect(put.request.body.entries).toEqual([{ kind: 'BudgetCategory', sourceId: 'cat-1', amount: '150' }]);
+        put.flush(savedPlanFixture({ version: 4 }));
+        take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+        httpMock.expectNone((request) => request.url.includes('/budget'));
       });
-      fixture.detectChanges();
-      const dialog = el().querySelector<HTMLElement>('[data-item-dialog]')!;
-      const select = dialog.querySelector<HTMLSelectElement>('[data-budget-choice] select')!;
-      select.value = 'b-2';
-      select.dispatchEvent(new Event('change'));
-      const input = dialog.querySelector<HTMLInputElement>('[data-amount-input]')!;
-      input.value = '400';
-      input.dispatchEvent(new Event('input'));
-      dialog.querySelector<HTMLFormElement>('[data-amount-form]')!.dispatchEvent(new Event('submit'));
-      take('/budget-selections/2027-01').flush({
-        id: 's', month: '2027-01', mode: 'Automatic', status: 'Consistent', selectedBudgetIds: [], effectiveBudgetIds: ['b-1', 'b-2'], conflictCategoryIds: [], missingBudgetIds: [], updatedAt: null,
-        budgets: [
-          { budgetId: 'b-1', currencyId: 'c-usd', expenseCategoryIds: [], isEffective: true },
-          { budgetId: 'b-2', currencyId: 'c-usd', expenseCategoryIds: ['other'], isEffective: true },
-        ],
+
+      it('«Вернуть к шаблону» removes only the month amount of the category; a template change keeps the month amounts of the other entries', () => {
+        const monthOverride = [{ month: '2027-01', closed: false, hasOverride: true, entries: [categoryEntry('150'), { kind: 'Everyday' as const, sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-food'], excluded: false }] }];
+        open('100', '150', true, monthOverride);
+        el().querySelector<HTMLElement>('[data-row][data-source="cat-1"] [data-cell="2027-01"] button')!.click();
+        fixture.detectChanges();
+        el().querySelector<HTMLElement>('[data-item-dialog] [data-item-reset] button')!.click();
+        const put = take('/financial-plans/fp-1/months/2027-01', 'PUT');
+        expect(put.request.body.entries).toEqual([{ kind: 'Everyday', sourceId: 'e-1', name: 'Еда', amount: '900', operationTypeIds: ['t-food'] }]);
+        put.flush(savedPlanFixture({ version: 4 }));
+        take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
       });
-      const put = take('/budgets/b-2/limits/cat-1', 'PUT');
-      expect(put.request.body).toEqual({ limit: '400' });
-      put.flush({});
-      take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
-      take('/expense-categories').flush(page([]));
     });
   });
 
@@ -643,6 +683,119 @@ describe('SavedPlanDetailPageComponent (#116)', () => {
       expect(write.request.body).toEqual({ version: 3, entries: [{ kind: 'DebtRepayment', sourceId: 'd-key', amount: '0', currencyId: 'c-usd' }] });
       write.flush(savedPlanFixture({ version: 4 }));
       take('/reporting/financial-plans/fp-1/matrix').flush(editorMatrix());
+    });
+  });
+
+  describe('#142: rate commands of the plan issues', () => {
+    const KEY = 'rate:c-eur:c-usd:latest';
+    const detail = { code: 'RateMissing', kind: 'RateMissing' as const, scope: 'Metric' as const, text: 'Счета без курса не учтены', exclusionIds: [1], rateCurrencyId: null, planId: null, entryId: null };
+    const partial = { status: 'Partial' as const, reasons: [detail.text], details: [detail] };
+    const complete = { status: 'Complete' as const, reasons: [], details: [] };
+    const withGap = (): SavedPlanMatrix =>
+      editorMatrix({
+        exclusions: [
+          {
+            id: 1,
+            reasonCode: 'RateMissing',
+            rate: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', basis: 'Latest', date: null },
+            sourceType: 'Account',
+            walletId: 'w-1',
+            accountId: 'a-1',
+            amount: { amount: '350', currencyId: 'c-eur' },
+            valuationDate: null,
+            reason: 'Курс валюты EUR недоступен.',
+            metrics: ['CashBalance', 'FreeBalance'],
+          },
+        ],
+        months: [matrixMonthFixture({ month: '2027-01', coverage: partial, closingFreeCoverage: partial })],
+      });
+    const fixed = (): SavedPlanMatrix => editorMatrix({ exclusions: [], months: [matrixMonthFixture({ month: '2027-01', coverage: complete, closingFreeCoverage: complete })] });
+    const issue = (): HTMLElement | null => el().querySelector<HTMLElement>(`[data-issue="${KEY}"]`);
+    const action = (id: string): HTMLButtonElement => issue()!.querySelector<HTMLButtonElement>(`[data-issue-action="${id}"]`)!;
+    const matrixPath = '/reporting/financial-plans/fp-1/matrix';
+
+    it('«Обновить курсы» refreshes and rereads the matrix of the same plan; a reason that stayed keeps its actions and says so', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      expect(issue(), 'the issue is shown in the editor').not.toBeNull();
+      expect(el().querySelector('[data-free-note]')?.textContent).toContain('не учтено');
+
+      action('refresh-rates').click();
+      fixture.detectChanges();
+      expect(action('refresh-rates').disabled).toBe(true);
+      take('/exchange-rates/refresh', 'POST').flush({ lastSuccessfulUpdate: null, rates: [] });
+      fixture.detectChanges();
+      // Only the matrix is recalculated: the plan (its period, currency and wallets) is not reread or changed.
+      httpMock.expectNone(`${api}/financial-plans/fp-1`);
+      expect(issue()!.querySelector('[data-issue-status]'), 'no outcome before the new answer').toBeNull();
+      take(matrixPath).flush(withGap());
+      fixture.detectChanges();
+
+      expect(issue()!.querySelector('[data-issue-status]')?.textContent).toContain('Курсы обновлены');
+      expect(action('refresh-rates').disabled).toBe(false);
+      expect(action('enter-rate').disabled).toBe(false);
+    });
+
+    it('a failed refresh keeps the issue with the error text and asks for no recalculation', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      action('refresh-rates').click();
+      take('/exchange-rates/refresh', 'POST').flush({ detail: 'Источник курсов недоступен.' }, { status: 502, statusText: 'Bad Gateway' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(`${api}${matrixPath}`);
+      expect(issue()!.querySelector('[data-issue-status]')?.textContent).toContain('Источник курсов недоступен.');
+      expect(action('refresh-rates').disabled).toBe(false);
+    });
+
+    it('«Указать вручную» saves the rate of exactly the pair of the issue, rereads the matrix and the fixed reason disappears', () => {
+      setUp({ tab: 'plan-fact' }, savedPlanFixture(), withGap());
+      action('enter-rate').click();
+      fixture.detectChanges();
+      const input = el().querySelector<HTMLInputElement>('[data-manual-rate-input]')!;
+      input.value = '1,1';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      el().querySelector<HTMLFormElement>('[data-manual-rate]')!.dispatchEvent(new Event('submit'));
+
+      const write = take('/exchange-rates/manual', 'PUT');
+      expect(write.request.body).toEqual({ fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.1', date: null });
+      write.flush({ fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.1', date: null, stored: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', rate: '1.1', isManual: true } });
+      take(matrixPath).flush(fixed());
+      fixture.detectChanges();
+
+      expect(issue()).toBeNull();
+      expect(el().querySelector('[data-manual-rate]')).toBeNull();
+      expect(el().querySelector('[data-free-note]')).toBeNull();
+    });
+
+    it('a refused manual rate stays in the dialog with the server text; nothing is recalculated', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      action('enter-rate').click();
+      fixture.detectChanges();
+      fixture.componentInstance.rateActions.save('0.9', fixture.componentInstance.recalculateIssues);
+      take('/exchange-rates/manual', 'PUT').flush({ detail: 'Курсы хранятся к основной валюте RSD.' }, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(`${api}${matrixPath}`);
+      expect(el().querySelector('[data-manual-rate-error]')?.textContent).toContain('Курсы хранятся к основной валюте RSD.');
+      expect(issue()).not.toBeNull();
+    });
+
+    it('a recalculation that never gets its matrix (the plan cannot be reread) does not leave the issues busy', () => {
+      setUp({ tab: 'editor' }, savedPlanFixture(), withGap());
+      const recalculating = (): boolean => (fixture.componentInstance as unknown as { issueRecalculating: () => boolean }).issueRecalculating();
+      action('refresh-rates').click();
+      take('/exchange-rates/refresh', 'POST').flush({ lastSuccessfulUpdate: null, rates: [] });
+      // The matrix answers for another period: the plan is reread before the next matrix request…
+      take(matrixPath).flush({ ...withGap(), from: '2030-01-01', to: '2030-12-31' });
+      fixture.detectChanges();
+      fixture.componentInstance.recalculateIssues();
+      expect(recalculating()).toBe(true);
+      // …and that reread fails: no matrix request follows.
+      take('/financial-plans/fp-1').flush({ detail: 'Сервис недоступен.' }, { status: 503, statusText: 'Service Unavailable' });
+      fixture.detectChanges();
+
+      httpMock.expectNone(`${api}${matrixPath}`);
+      expect(recalculating()).toBe(false);
     });
   });
 });

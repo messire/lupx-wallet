@@ -17,8 +17,7 @@ public sealed class ReservationPolicy(IFundRepository repository)
         AccountBalanceInfo account,
         decimal amount,
         CancellationToken cancellationToken,
-        FundReserveReason reason = FundReserveReason.Manual,
-        FundContributionExecutionId? executionId = null)
+        FundReserveReason reason = FundReserveReason.Manual)
     {
         fund.EnsureCanReserve(amount);
 
@@ -39,7 +38,7 @@ public sealed class ReservationPolicy(IFundRepository repository)
             throw new FundInsufficientFreeFundsException(Math.Max(free, 0m));
         }
 
-        fund.Reserve(account.WalletId, account.Id, account.CurrencyId, amount, reason, executionId);
+        fund.Reserve(account.WalletId, account.Id, account.CurrencyId, amount, reason);
     }
 }
 

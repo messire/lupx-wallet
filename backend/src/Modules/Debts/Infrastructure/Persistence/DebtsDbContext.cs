@@ -6,13 +6,11 @@ namespace LupexWallet.Debts.Infrastructure;
 /// <summary>Schema "debts" (schema.md) — one DbContext per module (ADR-0001).</summary>
 public sealed class DebtsDbContext(DbContextOptions<DebtsDbContext> options) : DbContext(options)
 {
-    public DbSet<Creditor> Creditors => Set<Creditor>();
     public DbSet<Loan> Loans => Set<Loan>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("debts");
-        modelBuilder.ApplyConfiguration(new CreditorConfiguration());
         modelBuilder.ApplyConfiguration(new LoanConfiguration());
         modelBuilder.ApplyConfiguration(new LoanPaymentConfiguration());
     }

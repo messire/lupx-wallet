@@ -1,3 +1,4 @@
+import { ToastService } from '@shared/ui/toast/toast.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -5,8 +6,7 @@ import { vi } from 'vitest';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { DailyFinance } from '../../../../data-access/reporting/daily-finance.models';
-import { RECENT_WINDOWS_DAYS } from '../../dashboard.facade';
-import { dailyFinanceFixture, emptyPage, operationFixture, usd } from '../../dashboard.testing';
+import { dailyFinanceFixture, operationFixture, usd } from '../../dashboard.testing';
 import { BusinessDateService } from '../../../../data-access/settings/business-date.service';
 import { setBusinessTimeZone } from '@shared/ui/date-input/calendar-date';
 import { DASHBOARD_SECTION_LINKS, DashboardComponent, FOREGROUND_REFRESH_MIN_AGE_MS } from './dashboard-page.component';
@@ -45,10 +45,9 @@ describe('DashboardComponent', () => {
     wallets?: unknown[];
   }
 
-  function flushRecent(): void {
-    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
-      take('/operations').flush(emptyPage);
-    }
+  /** Issue #137: the page reads no operation list — neither on open nor after a write. */
+  function expectNoOperationList(): void {
+    httpMock.expectNone((request) => request.url === `${api}/operations` && request.method === 'GET');
   }
 
   function render(answers: Answers = {}) {
@@ -64,33 +63,40 @@ describe('DashboardComponent', () => {
     }
     take('/wallets').flush(page(answers.wallets ?? [primaryWallet]));
     take('/currencies').flush(page([{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]));
-    take('/operation-types/tree').flush(
-      page([
-        { id: 'ot-food', name: 'Еда', behaviorKind: 'Expense', isActive: true, parentId: null },
-        { id: 'ot-salary', name: 'Зарплата', behaviorKind: 'Income', isActive: true, parentId: null },
-      ]),
+    fixture.detectChanges();
+    // The type picker of the quick entry (shown with active wallets) loads the operation type reference itself.
+    httpMock.match((request) => request.url === `${api}/operation-types/tree`).forEach((request) =>
+      request.flush(
+        page([
+          { id: 'ot-food', name: 'Еда', behaviorKind: 'Expense', isActive: true, parentId: null },
+          { id: 'ot-salary', name: 'Зарплата', behaviorKind: 'Income', isActive: true, parentId: null },
+        ]),
+      ),
     );
-    flushRecent();
+    expectNoOperationList();
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
     const metric = (name: string) => (element.querySelector(`[data-metric="${name}"]`)?.textContent ?? '').replace(/\s+/g, ' ').trim();
     return { fixture, element, metric, text: (element.textContent ?? '').replace(/\s+/g, ' ') };
   }
 
-  it('critic N8: the recent operations show the description of an expense after the date and the wallet', () => {
-    const fixture = TestBed.createComponent(DashboardComponent);
-    fixture.detectChanges();
-    take('/reporting/daily-finance').flush(dailyFinanceFixture());
-    take('/wallets').flush(page([primaryWallet]));
-    take('/currencies').flush(page([{ id: 'c-usd', code: 'USD', name: 'US Dollar' }]));
-    take('/operation-types/tree').flush(page([{ id: 'ot-food', name: 'Еда', behaviorKind: 'Expense', isActive: true, parentId: null }]));
-    // Fewer than the shown count: every window is read, each answers with the same operation.
-    for (let index = 0; index < RECENT_WINDOWS_DAYS.length; index++) {
-      take('/operations').flush({ ...emptyPage, data: [operationFixture('op-1', { description: 'Обед в кафе' })] });
-    }
-    fixture.detectChanges();
-    const meta = (fixture.nativeElement as HTMLElement).querySelector('.row__meta')?.textContent ?? '';
-    expect(meta).toContain('Обед в кафе');
+  it('issue #137: no «Последние операции» block, no local «Журнал» link and no operation list request', () => {
+    const { element, text } = render();
+    expect(text).not.toContain('Последние операции');
+    expect(element.querySelector('.dash-cell--recent')).toBeNull();
+    expect(element.querySelector('lw-theme-slot[name="dashboard.recent"], app-dashboard-recent')).toBeNull();
+    expect([...element.querySelectorAll('a')].some((link) => link.textContent?.trim() === 'Журнал')).toBe(false);
+    expect(element.querySelector('a[href="/operations/transfers"]')).toBeNull();
+    // The grid holds exactly the remaining cells: balances, daily metrics, quick entry, sections.
+    const cells = [...element.querySelectorAll('.dash-grid > .dash-cell')].map((cell) => cell.className.match(/dash-cell--(\w+)/)?.[1]);
+    expect(cells).toEqual(['hero', 'daily', 'quick', 'links']);
+  });
+
+  it('issue #137: without a primary wallet and with an empty journal — no journal block, quick entry and sections stay', () => {
+    const { element, text } = render({ daily: 'not-found', wallets: [{ ...primaryWallet, isPrimary: false }] });
+    expect(text).not.toContain('Последние операции');
+    const cells = [...element.querySelectorAll('.dash-grid > .dash-cell')].map((cell) => cell.className.match(/dash-cell--(\w+)/)?.[1]);
+    expect(cells).toEqual(['hero', 'quick', 'links']);
   });
 
   it('shows the minimal set of ADR-0020 §3: total and free balance, spending, month-end amounts and the daily limit', () => {
@@ -232,7 +238,6 @@ describe('DashboardComponent', () => {
       fixture.detectChanges();
       const [request] = dailyRequests();
       expect(request).toBeDefined();
-      flushRecent();
       fixture.detectChanges();
       expect(header(element)).toContain('31 декабря 2026'); // the shown metrics are still of the 31st
 
@@ -254,7 +259,6 @@ describe('DashboardComponent', () => {
       const requests = dailyRequests();
       expect(requests).toHaveLength(1);
       requests[0].flush(dailyFinanceFixture({ asOf: '2026-10-25', monthEnd: '2026-10-31', daysLeft: 7 }));
-      flushRecent();
       fixture.detectChanges();
       expect(header(element)).toContain('25 октября 2026');
 
@@ -278,7 +282,6 @@ describe('DashboardComponent', () => {
       const requests = dailyRequests();
       expect(requests).toHaveLength(1);
       requests[0].flush(newYear);
-      flushRecent();
       fixture.detectChanges();
       expect(header(element)).toContain('1 января 2027');
     });
@@ -301,7 +304,6 @@ describe('DashboardComponent', () => {
       const requests = dailyRequests();
       expect(requests).toHaveLength(1);
       requests[0].flush(dailyFinanceFixture());
-      flushRecent();
     });
 
     it('a late answer of a cancelled read never replaces the new date', () => {
@@ -314,15 +316,12 @@ describe('DashboardComponent', () => {
       setVisibility('visible'); // 22:59Z: the same date, an old read — read again
       fixture.detectChanges();
       const [stale] = dailyRequests();
-      const staleRecent = httpMock.match((request) => request.url === `${api}/operations`);
 
       vi.advanceTimersByTime(60_000 + 10); // midnight in Belgrade while the read is in flight
       fixture.detectChanges();
       expect(stale.cancelled).toBe(true);
-      expect(staleRecent.every((request) => request.cancelled)).toBe(true);
       const [fresh] = dailyRequests();
       fresh.flush(newYear);
-      flushRecent();
       fixture.detectChanges();
       expect(header(element)).toContain('1 января 2027');
     });
@@ -349,7 +348,6 @@ describe('DashboardComponent', () => {
       post.flush(operationFixture('new'));
       take('/reporting/daily-finance').flush(dailyFinanceFixture());
       take('/wallets').flush(page([primaryWallet]));
-      flushRecent();
     } finally {
       vi.useRealTimers();
     }
@@ -384,11 +382,14 @@ describe('DashboardComponent', () => {
     const base = dailyFinanceFixture();
     take('/reporting/daily-finance').flush(dailyFinanceFixture({ dailyLimit: { ...base.dailyLimit, amount: usd('75') } }));
     take('/wallets').flush(page([primaryWallet]));
-    flushRecent();
+    expectNoOperationList();
     fixture.detectChanges();
     expect(element.querySelector('[data-metric="daily-limit"]')?.textContent).toContain('75');
+    expect(element.textContent).not.toContain('Последние операции');
     expect(amount.value).toBe('');
-    expect(element.querySelector('[role="status"]')?.textContent).toContain('Операция добавлена');
+    // #135: the success goes to the app-wide toast layer, not into the page (no hidden duplicate status either).
+    expect(TestBed.inject(ToastService).toasts().map((toast) => [toast.message, toast.tone])).toEqual([['Операция добавлена', 'success']]);
+    expect(element.textContent).not.toContain('Операция добавлена');
   });
 
   it('keeps the quick form filled and shows the server error when the write fails', () => {

@@ -26,20 +26,21 @@ import {
  *
  * а) 2026-12-20 — filling the empty plan of 2027: «+ Доход» creates the salary 5000 through its own form and adds it in a
  *    second command (the add answers 409 — the header shows an error, not «Сохранение…» — then times out; «Повторить
- *    добавление» re-sends only the add); rent 750, loan 500, fund 1000 linked; limits Продукты 400, Развлечения 200 →
- *    January 2850 / 2150. June: Продукты 500 (the template column stays 400, the other 11 months 400 without an override),
- *    a trip 800 of June only → 3750 / 1250; «Вернуть к шаблону» → 3650 / 1350; Развлечения excluded in June → 3450 / 1550.
+ *    добавление» re-sends only the add); rent 750, loan 500, a fund linked (#139: a fund link has no planned amount of its own); limits Продукты 400,
+ *    Развлечения 200 → January 1850 / 3150. June: Продукты 500 (the template column stays 400, the other 11 months 400 without an
+ *    override), a trip 800 of June only → 2750 / 2250; «Вернуть к шаблону» → 2650 / 2350; Развлечения excluded in June → 2450 / 2550.
  *    A plan over 2027-03 answers 409 with the name and months of this plan.
  * б) 2027-06-15 — an expense Продукты 130 through the operation form of the app (today); a taxi expense of a type that is not
  *    in the plan («Вне плана»). «План/факт» June: «Факт на сегодня», no baseline; July (future): no fact deviation, a
- *    forecast; May (closed): read-only in the editor, the fund without its contribution — 1000 / 0 / −1000.
+ *    forecast; May (closed): read-only in the editor, the fund link without a planned amount and without a fact (#139).
  * в) Продукты of June → 450 through the cell: the deviation of June recomputed (equal to GET …/matrix); the previous history
  *    record has the previous limit; a reload keeps the mode, the month and the value.
  * г) The answer of a create is lost (`route.fetch()` then `abort('timedout')`): the created record is found in «Связать» and
  *    linked, one POST.
  * д) Another plan opened while the add of a created record is held: the other plan has no link, the record exists.
- * е) A budget category: the budget of June (one category) through the API, the category linked in the editor; its June cell →
- *    the limit is written to the budget of June; July (no budget) → «Нет бюджета месяца» and a link to the budgets of July.
+ * е) A category limit (#143): the budget of June limits the category by 100 through the API; the category is linked in the editor
+ *    with the plan's own 300 — every month plans 300, the budget of June stays 100; the June cell → 250 only in June (the budget
+ *    is not written), July (no budget) is edited the same way, «Вернуть к шаблону» puts June back to 300.
  * ж) Old links: `?tab=matrix` → «План/факт», `?revision=N` → the history with the record N.
  * Screenshots of every theme at 1440 and 390 px: the editor and «План/факт»; the drawer «Добавить статью» (create, link) and the
  * cell dialog — every theme at 1440, two themes at 390; the closed month and the history — three themes at 1440
@@ -191,8 +192,8 @@ async function addEveryday(page: Page, name: string, amount: string, typeName: s
   await addPlanEveryday(page, { name, amount, typeName, month });
 }
 
-async function linkExisting(page: Page, group: string, kind: string | null, search: string, id: string): Promise<void> {
-  await linkPlanSource(page, { group, kind: kind ?? undefined, search, id });
+async function linkExisting(page: Page, group: string, kind: string | null, search: string, id: string, limit?: string): Promise<void> {
+  await linkPlanSource(page, { group, kind: kind ?? undefined, search, id, limit });
 }
 
 async function cellDialog(page: Page, sourceId: string, month: string): Promise<Locator> {
@@ -298,12 +299,10 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     expect(rent.status, JSON.stringify(rent.body)).toBe(201);
     created.planned.push(rent.body!.id);
 
-    const creditor = await apiRequest<{ id: string }>(page, 'POST', '/creditors', { name: `E2E Редактор банк ${stamp}` });
-    expect(creditor.status).toBe(201);
     const loanName = `E2E Редактор кредит ${stamp}`;
     // #121: the loan is created with its schedule from the monthly payment and the term (12 × 500 from 20 Jan 2027).
     const loan = await apiRequest<{ id: string }>(page, 'POST', '/loans', {
-      creditorId: creditor.body!.id,
+      creditorName: `E2E Редактор банк ${stamp}`,
       name: loanName,
       currencyId,
       monthlyPaymentAmount: '500',
@@ -319,8 +318,7 @@ test('#116: план 2027 — заполнение в декабре, июнь �
       targetAmount: '100000',
       currencyId,
       priority: 0,
-      strategy: 'Fixed',
-      contribution: { walletId: primary.id, currencyId, day: 15, amount: '1000' },
+      kind: 'Goal',
     });
     expect(fund.status, JSON.stringify(fund.body)).toBe(201);
     created.funds.push(fund.body!.id);
@@ -394,7 +392,7 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     await expect(page.locator(`[data-editor] [data-row][data-source="${salaryId}"]`)).toContainText(salaryName);
     await expect(page.locator('[data-tab="editor"]')).toHaveAttribute('aria-selected', 'true');
 
-    // Rent 750 (an existing record), loan 500, fund 1000
+    // Rent 750 (an existing record), loan 500, the fund (#139: no planned amount of its own)
     await linkExisting(page, 'Payments', null, rentName, rent.body!.id);
     await linkExisting(page, 'Payments', 'Loan', loanName, loan.body!.id);
     await linkExisting(page, 'Goals', 'Fund', fundName, fundId);
@@ -406,16 +404,16 @@ test('#116: план 2027 — заполнение в декабре, июнь �
 
     await selectMonth(page, '2027-01');
     const january = await monthOf(page, planId, '2027-01');
-    expect([january.effectiveAssigned, january.unallocated].map(Number)).toEqual([2850, 2150]);
+    expect([january.effectiveAssigned, january.unallocated].map(Number)).toEqual([1850, 3150]);
     await expectKpi(page, 'income', '5000');
-    await expectKpi(page, 'assigned', '2850');
-    await expectKpi(page, 'unallocated', '2150');
+    await expectKpi(page, 'assigned', '1850');
+    await expectKpi(page, 'unallocated', '3150');
 
     const foodRow = page.locator('[data-editor] [data-row][data-kind="Everyday"]', { hasText: 'Продукты' });
     const foodId = (await foodRow.getAttribute('data-source'))!;
     const funId = (await page.locator('[data-editor] [data-row][data-kind="Everyday"]', { hasText: 'Развлечения' }).getAttribute('data-source'))!;
 
-    // June: Продукты 500 and a trip 800 of June only → 3750 / 1250
+    // June: Продукты 500 and a trip 800 of June only → 2750 / 2250
     let item = await cellDialog(page, foodId, '2027-06');
     await item.locator('[data-amount-input]').fill('500');
     await item.getByRole('button', { name: 'Сохранить' }).click();
@@ -439,26 +437,26 @@ test('#116: план 2027 — заполнение в декабре, июнь �
 
     await addEveryday(page, 'Поездка', '800', tripType, '2027-06');
     await selectMonth(page, '2027-06');
-    await expectKpi(page, 'assigned', '3750');
-    await expectKpi(page, 'unallocated', '1250');
-    expect(Number((await monthOf(page, planId, '2027-06')).unallocated)).toBe(1250);
-    expect(Number((await monthOf(page, planId, '2027-07')).unallocated)).toBe(2150);
+    await expectKpi(page, 'assigned', '2750');
+    await expectKpi(page, 'unallocated', '2250');
+    expect(Number((await monthOf(page, planId, '2027-06')).unallocated)).toBe(2250);
+    expect(Number((await monthOf(page, planId, '2027-07')).unallocated)).toBe(3150);
 
-    // Back to the template → 3650 / 1350; Развлечения excluded in June → 3450 / 1550
+    // Back to the template → 2650 / 2350; Развлечения excluded in June → 2450 / 2550
     item = await cellDialog(page, foodId, '2027-06');
     await item.locator('[data-item-reset] button').click();
     await expect(item).toBeHidden();
     await expect(juneFood).not.toHaveAttribute('data-override', 'true');
-    await expectKpi(page, 'assigned', '3650');
-    await expectKpi(page, 'unallocated', '1350');
+    await expectKpi(page, 'assigned', '2650');
+    await expectKpi(page, 'unallocated', '2350');
     item = await cellDialog(page, funId, '2027-06');
     await item.locator('[data-item-exclude] button').click();
     await expect(item).toBeHidden();
     await expect(editorCell(page, funId, '2027-06')).toHaveAttribute('data-excluded', 'true');
-    await expectKpi(page, 'assigned', '3450');
-    await expectKpi(page, 'unallocated', '1550');
+    await expectKpi(page, 'assigned', '2450');
+    await expectKpi(page, 'unallocated', '2550');
     const june = await monthOf(page, planId, '2027-06');
-    expect([june.effectiveAssigned, june.unallocated].map(Number)).toEqual([3450, 1550]);
+    expect([june.effectiveAssigned, june.unallocated].map(Number)).toEqual([2450, 2550]);
 
     // 409: another plan over March 2027 names this plan and the months, with a link
     await page.goto('/planning/saved');
@@ -536,15 +534,14 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     await expect(julyLine.locator('[data-cell="deviation"] .cell-note')).toHaveText('будущий месяц');
     await expectText(julyLine.locator('[data-cell="forecast"]'), shown(julyFood.amounts.forecast!));
 
-    // May (closed): the fund without its contribution — 1000 / 0 / −1000.
+    // May (closed): the fund link has no planned amount of its own (#139) and no reserve movement — no fact.
     const mayFund = await itemOf(page, planId, '2027-05', fundId);
-    expect([mayFund.amounts.planned, mayFund.amounts.actual, mayFund.amounts.deviation].map(Number)).toEqual([1000, 0, -1000]);
+    expect(mayFund.amounts.planned).toBeNull();
+    expect(Number(mayFund.amounts.actual)).toBe(0);
     drill = await openPlanFact(page, planId, '2027-05');
     await expect(drill.locator('[data-timeframe]')).toHaveAttribute('data-value', 'Past');
     const fundLine = drill.locator(`tr[data-item="${fundId}"]`);
-    await expectText(fundLine.locator('[data-cell="planned"]'), shown(mayFund.amounts.planned!));
     await expectText(fundLine.locator('[data-cell="actual"]'), shown(mayFund.amounts.actual!));
-    await expectText(fundLine.locator('[data-cell="deviation"]'), shown(mayFund.amounts.deviation!));
 
     // May in the editor: read-only (a lock, no edit button).
     await openEditor(page, planId, '2027-06');
@@ -665,7 +662,7 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     const sentToOriginal = (await planOf(page, planId)).template.some((e) => e.sourceId === switchId);
     test.info().annotations.push({ type: 'д', description: sentToOriginal ? 'the held add reached the original plan' : 'the held add was dropped' });
 
-    // ================= е) A budget category: the June cell writes the limit of the budget of June =================
+    // ================= е) A category limit (#143): the plan's own amount, the budget of June is not written =================
     const categoryName = `E2E Редактор категория ${stamp}`;
     const category = await apiRequest<{ id: string }>(page, 'POST', '/expense-categories', { name: categoryName, operationTypeIds: [] });
     expect(category.status, JSON.stringify(category.body)).toBe(201);
@@ -686,27 +683,37 @@ test('#116: план 2027 — заполнение в декабре, июнь �
     expect(julyBudgets.body!.data, 'July 2027 has no budget on the stand').toHaveLength(0);
 
     await openEditor(page, planId, '2027-06');
-    await linkExisting(page, 'Everyday', 'BudgetCategory', categoryName, categoryId);
-    expect(Number((await itemOf(page, planId, '2027-06', categoryId)).amounts.planned)).toBe(100);
+    await linkExisting(page, 'Everyday', 'BudgetCategory', categoryName, categoryId, '300');
+    expect(Number((await itemOf(page, planId, '2027-06', categoryId)).amounts.planned)).toBe(300);
+    expect(Number((await itemOf(page, planId, '2027-07', categoryId)).amounts.planned)).toBe(300);
     await expectText(editorCell(page, categoryId, '2027-06'), shown((await itemOf(page, planId, '2027-06', categoryId)).amounts.planned!));
     item = await cellDialog(page, categoryId, '2027-06');
     await expect(item.locator('[data-amount-input]')).toBeVisible();
     await expect(item.locator('[data-amount-code]')).toHaveText(code);
-    await expect(item.locator('[data-action-note]')).toContainText('в бюджете месяца: июнь 2027');
+    await expect(item.locator('[data-action-note]')).toHaveCount(0);
     await item.locator('[data-amount-input]').fill('250');
     await item.getByRole('button', { name: 'Сохранить' }).click();
     await expect(item).toBeHidden();
-    const juneBudget = (await apiRequest<BudgetDto>(page, 'GET', `/budgets/${budgetId}`)).body!;
-    expect(Number(juneBudget.limits.find((l) => l.expenseCategoryId === categoryId)!.limit)).toBe(250);
+    const limitOfJune = async (): Promise<number> =>
+      Number((await apiRequest<BudgetDto>(page, 'GET', `/budgets/${budgetId}`)).body!.limits.find((l) => l.expenseCategoryId === categoryId)!.limit);
+    expect(await limitOfJune(), 'the budget of June is not written by the plan').toBe(100);
     expect((await apiRequest<{ data: BudgetDto[] }>(page, 'GET', '/budgets?month=2027-07&limit=100')).body!.data).toHaveLength(0);
     const juneCategory = await itemOf(page, planId, '2027-06', categoryId);
     expect(Number(juneCategory.amounts.planned)).toBe(250);
+    expect(Number((await itemOf(page, planId, '2027-07', categoryId)).amounts.planned)).toBe(300);
     await expectText(editorCell(page, categoryId, '2027-06'), shown(juneCategory.amounts.planned!));
+    await page.reload();
+    await expectText(editorCell(page, categoryId, '2027-06'), shown(juneCategory.amounts.planned!));
+    // July has no budget of the month: the cell is edited the same way, nothing says «Нет бюджета месяца».
     item = await cellDialog(page, categoryId, '2027-07');
-    await expect(item.locator('[data-action-reason]')).toContainText('Нет бюджета месяца');
-    await expect(item.locator('[data-amount-input]')).toHaveCount(0);
-    await expect(item.locator('[data-source-link]')).toHaveAttribute('href', /\/planning\/budgets\?month=2027-07$/);
+    await expect(item.locator('[data-amount-input]')).toHaveValue(/^300/);
+    await expect(item.locator('[data-action-reason]')).toHaveCount(0);
     await closeDialog(page, item);
+    item = await cellDialog(page, categoryId, '2027-06');
+    await item.locator('[data-item-reset] button').click();
+    await expect(item).toBeHidden();
+    expect(Number((await itemOf(page, planId, '2027-06', categoryId)).amounts.planned)).toBe(300);
+    expect(await limitOfJune()).toBe(100);
 
     // ================= ж) Old links =================
     await page.goto(`/planning/saved/${planId}?tab=matrix`);

@@ -54,7 +54,7 @@ function editorMatrix(): SavedPlanMatrix {
     ],
     rows: [
       matrixRowFixture({ kind: 'Everyday', sourceId: 'e-food', name: 'Продукты', group: 'Everyday', direction: 'Limit', template: { state: 'Amount', amount: '400' }, editAction: { template: { action: 'EditEverydayAmount', reason: null }, month: { action: 'EditEverydayAmount', reason: null } } }),
-      matrixRowFixture({ kind: 'Fund', sourceId: 'f-free', name: 'Подушка', group: 'Goals', direction: 'Reserve', template: { state: 'ByFreeBalance', amount: null }, editAction: { template: { action: 'None', reason: 'По свободному остатку' }, month: { action: 'None', reason: 'По свободному остатку' } } }),
+      matrixRowFixture({ kind: 'Fund', sourceId: 'f-free', name: 'Подушка', group: 'Goals', direction: 'Reserve', template: { state: 'NoAmount', amount: null }, editAction: { template: { action: 'None', reason: 'Без плановой суммы' }, month: { action: 'None', reason: 'Без плановой суммы' } } }),
       matrixRowFixture({ kind: 'Loan', sourceId: 'l-1', name: 'Ипотека', group: 'Payments', necessary: true, template: { state: 'BySchedule', amount: null }, editAction: { template: { action: 'OpenSource', reason: null }, month: { action: 'OpenSource', reason: null } } }),
     ],
   });
@@ -134,9 +134,9 @@ describe('SavedPlanEditorComponent (#116)', () => {
     expect(cells[1].month).toBeNull();
   });
 
-  it('Surplus is «По свободному остатку», a variable schedule «По графику» — never a fake 0', () => {
-    expect(el().querySelector('[data-row][data-source="f-free"] [data-template-cell]')?.textContent).toContain('По свободному остатку');
-    expect(cell('f-free', '2027-06').textContent).toContain('По своб. остатку');
+  it('#139: a legacy fund link is «Без суммы», a variable schedule «По графику» — never a fake 0', () => {
+    expect(el().querySelector('[data-row][data-source="f-free"] [data-template-cell]')?.textContent).toContain('Без суммы');
+    expect(cell('f-free', '2027-06').textContent).toContain('Без суммы');
     expect(cell('f-free', '2027-06').textContent).not.toContain('0.00');
     expect(el().querySelector('[data-row][data-source="l-1"] [data-template-cell]')?.textContent).toContain('По графику');
     expect(el().querySelector('[data-row][data-source="l-1"]')?.textContent).toContain('обязательный');
@@ -174,5 +174,50 @@ describe('SavedPlanEditorComponent (#116)', () => {
 
     expect(el().querySelector('[data-row][data-source="f-free"] [data-row-secondary]')!.textContent).toContain('Погашение кредита «Ипотека»');
     expect(el().querySelector('[data-row][data-source="l-1"] [data-row-secondary]')!.textContent).not.toContain('Погашение');
+  });
+
+  // #142 (ADR-0031)
+  it('#142: the forecast of the free balance carries its own reason — never the month coverage, no bare «неполно», no tooltip', () => {
+    const base = editorMatrix();
+    const months = base.months.map((month) => ({ ...month, coverage: { status: 'Partial' as const, reasons: ['Строки расходятся с итогами месяца'] } }));
+    fixture.componentRef.setInput('matrix', { ...base, months });
+    fixture.detectChanges();
+    const free = fixture.nativeElement.querySelector('tr[data-total="free"]') as HTMLElement;
+    expect(free.querySelector('[data-partial]')).toBeNull();
+    expect(free.querySelector('[data-free-note]')).toBeNull();
+    expect(free.querySelector('[title]')).toBeNull();
+    expect(fixture.nativeElement.textContent.toLowerCase()).not.toContain('неполно');
+
+    fixture.componentRef.setInput('issueView', {
+      issues: [
+        {
+          key: 'rate:c-eur:c-usd:latest',
+          text: 'Нет курса EUR → USD',
+          effects: ['Прогноз свободного остатка: июн 2027'],
+          items: [{ key: 'i-1', label: 'Взнос статьи плана «Отпуск»', text: '200 EUR', link: null }],
+          actions: [{ id: 'enter-rate', label: 'Указать вручную', link: null }],
+          status: null,
+          busy: false,
+          rate: { fromCurrencyId: 'c-eur', toCurrencyId: 'c-usd', fromCode: 'EUR', toCode: 'USD', date: null },
+        },
+      ],
+      freeNotes: new Map([
+        ['2027-05', { text: 'история резервов не хранится', tone: 'info' }],
+        ['2027-06', { text: 'не учтено 200 EUR — нет курса EUR → USD', tone: 'warning' }],
+      ]),
+    });
+    fixture.detectChanges();
+    const note = (month: string) => free.querySelector(`td[data-month="${month}"] [data-free-note]`);
+    expect(note('2027-06')?.textContent).toBe('не учтено 200 EUR — нет курса EUR → USD');
+    expect(note('2027-06')?.getAttribute('data-tone')).toBe('warning');
+    expect(note('2027-05')?.textContent).toBe('история резервов не хранится');
+    expect(note('2027-07')).toBeNull();
+
+    const events: unknown[] = [];
+    fixture.componentInstance.issueAction.subscribe((event) => events.push(event));
+    const issue = fixture.nativeElement.querySelector('[data-issue="rate:c-eur:c-usd:latest"]') as HTMLElement;
+    expect(issue.textContent).toContain('Взнос статьи плана «Отпуск»');
+    (issue.querySelector('[data-issue-action="enter-rate"]') as HTMLButtonElement).click();
+    expect(events).toEqual([{ issueKey: 'rate:c-eur:c-usd:latest', actionId: 'enter-rate' }]);
   });
 });

@@ -66,8 +66,41 @@ public static class ExchangeRatesEndpointsExtensions
             })
             .WithName("refreshExchangeRates");
 
+        // #142 (ADR-0031): the user enters a rate by hand — not a refresh (the rate service is not called).
+        group.MapPut("/manual", async (ManualExchangeRateRequest request, ISender sender, CancellationToken cancellationToken) =>
+            {
+                if (request.FromCurrencyId is not { } fromId || request.ToCurrencyId is not { } toId
+                    || !decimal.TryParse(request.Rate, NumberStyles.Number, CultureInfo.InvariantCulture, out var rate))
+                {
+                    return ManualRateProblem(StatusCodes.Status400BadRequest, "Поля fromCurrencyId, toCurrencyId и rate (число) обязательны.");
+                }
+
+                var result = await sender.Send(new SetManualExchangeRateCommand(fromId, toId, rate, request.Date), cancellationToken);
+                return result.Status switch
+                {
+                    SetManualExchangeRateStatus.Invalid => ManualRateProblem(StatusCodes.Status400BadRequest, result.Error!),
+                    SetManualExchangeRateStatus.Conflict => ManualRateProblem(StatusCodes.Status409Conflict, result.Error!),
+                    _ => Results.Ok(new ManualExchangeRateResponse(
+                        result.FromCurrencyId, result.ToCurrencyId, result.Rate.ToString(CultureInfo.InvariantCulture), result.Date,
+                        new ExchangeRateQuoteResponse(
+                            result.StoredFromCurrencyId, result.StoredToCurrencyId, result.StoredRate.ToString(CultureInfo.InvariantCulture))
+                        {
+                            IsManual = true,
+                        })),
+                };
+            })
+            .WithName("setManualExchangeRate");
+
         return app;
     }
+
+    private static IResult ManualRateProblem(int statusCode, string detail) => Results.Problem(
+        statusCode: statusCode,
+        title: statusCode == StatusCodes.Status409Conflict ? "Exchange rate cannot be stored" : "Exchange rate validation failed",
+        detail: detail,
+        type: statusCode == StatusCodes.Status409Conflict
+            ? "https://lupexwallet/errors/exchange-rate-conflict"
+            : "https://lupexwallet/errors/exchange-rate-validation-error");
 
     private static LatestExchangeRatesResponse ToResponse(LatestExchangeRatesDto dto) => new(
         dto.LastSuccessfulUpdate,
@@ -78,5 +111,5 @@ public static class ExchangeRatesEndpointsExtensions
         result.Rates.Select(ToResponse).ToList());
 
     private static ExchangeRateQuoteResponse ToResponse(ExchangeRateQuoteDto dto) =>
-        new(dto.FromCurrencyId, dto.ToCurrencyId, dto.Rate.ToString(CultureInfo.InvariantCulture));
+        new(dto.FromCurrencyId, dto.ToCurrencyId, dto.Rate.ToString(CultureInfo.InvariantCulture)) { IsManual = dto.IsManual };
 }

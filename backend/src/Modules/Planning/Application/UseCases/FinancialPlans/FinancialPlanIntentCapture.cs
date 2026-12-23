@@ -86,6 +86,8 @@ public sealed record FinancialPlanIntentChanges(
 /// previous <c>Known</c>); otherwise only the missing keys are inserted, <c>Known</c> is never rewritten. A nominal that cannot be
 /// established is an <c>Unknown</c> row (never a silent 0 under the marker). Marker in both cases.</item>
 /// <item>Surplus or Manual without a plan: a single <c>NotApplicable</c> row under the marker key.</item>
+/// <item>#139: a fund (no contribution schedule since #139, the capture says <c>NotApplicable</c>) — its keys dated from asOf are
+/// deleted, the keys of the passed dates of the month stay; marker <c>Captured</c> while one is left, otherwise <c>NotApplicable</c>.</item>
 /// <item>A reference that is no longer in an open month (removed from the plan or excluded in the month): only its rows dated
 /// on or after asOf are deleted (review S3/S4, R2); the rows of the passed dates and the marker stay, so the known intent of a
 /// passed date (a missed contribution of 100) survives an exclusion and a later inclusion; the matrix reads the intents only of
@@ -94,7 +96,8 @@ public sealed record FinancialPlanIntentChanges(
 /// date <c>Removed</c>: a past obligation is changed only by the cancellation of the remainder (an execution record).</item>
 /// <item>A fund key <c>Unknown</c> whose nominal can now be computed and whose date is on or after asOf becomes <c>Known</c> (the
 /// first capture of the nominal, review S3/S4, R1); a <c>Known</c> key is never rewritten without an explicit signal.</item>
-/// <item>Everyday assignments are not captured (their versions of closed months are kept by the plan itself).</item>
+/// <item>Everyday assignments and category limits (#143) are not captured (their versions of closed months are kept by the plan
+/// itself); the rows of a category link captured before #143 stay as stored and are read by nothing.</item>
 /// </list>
 /// </summary>
 public static class FinancialPlanIntentRules
@@ -115,8 +118,14 @@ public static class FinancialPlanIntentRules
 
         foreach (var month in months.Where(m => !FinancialPlan.IsClosed(m.Month, asOf)))
         {
-            var references = month.Entries.Where(e => e.Kind != FinancialPlanItemKind.Everyday).Select(e => e.Key).Distinct().ToHashSet();
-            foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && !references.Contains((r.Key.Kind, r.Key.SourceId))))
+            // #143: a category limit keeps its amount in the plan itself, as an everyday assignment — nothing to capture.
+            var references = month.Entries
+                .Where(e => e.Kind is not (FinancialPlanItemKind.Everyday or FinancialPlanItemKind.BudgetCategory))
+                .Select(e => e.Key).Distinct().ToHashSet();
+            // The rows of a category link captured before #143 are the source of the migration PlanCategoryLimitAmounts: they
+            // are never deleted here (a future month included), so the amounts a plan showed stay recoverable.
+            foreach (var (key, rows) in byRef.Where(r => r.Key.Month == month.Month && r.Key.Kind != FinancialPlanItemKind.BudgetCategory
+                                                         && !references.Contains((r.Key.Kind, r.Key.SourceId))))
             {
                 removed.AddRange(rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey && r.OccurrenceDate is { } d && d >= asOf));
             }
@@ -128,7 +137,11 @@ public static class FinancialPlanIntentRules
                 var occurrences = captured?.Occurrences ?? [];
                 var write = new Writer(planId, month.Month, kind, sourceId, rows, added, removed, asOf, now);
 
-                if (captured is { NotApplicable: true })
+                if (captured is { NotApplicable: true } && kind == FinancialPlanItemKind.Fund)
+                {
+                    write.EndSchedule();
+                }
+                else if (captured is { NotApplicable: true })
                 {
                     write.OnlyNotApplicable();
                 }
@@ -174,6 +187,25 @@ public static class FinancialPlanIntentRules
             }
 
             Upsert(FinancialPlanIntent.MarkerKey, null, null, null, FinancialPlanIntentState.NotApplicable);
+        }
+
+        /// <summary>
+        /// #139: a fund has no contribution schedule any more — the keys dated from asOf (and undated) are deleted, the keys of the
+        /// passed dates stay as the intent of their month; the marker is <c>Captured</c> while such a key is left, otherwise
+        /// <c>NotApplicable</c> (no planned amount of its own).
+        /// </summary>
+        public void EndSchedule()
+        {
+            foreach (var row in rows.Where(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey && (r.OccurrenceDate is not { } d || d >= asOf)).ToList())
+            {
+                removed.Add(row);
+                rows.Remove(row);
+            }
+
+            var passed = rows.Any(r => r.OccurrenceKey != FinancialPlanIntent.MarkerKey);
+            Upsert(
+                FinancialPlanIntent.MarkerKey, null, null, null,
+                passed ? FinancialPlanIntentState.Captured : FinancialPlanIntentState.NotApplicable);
         }
 
         public void Replace(IReadOnlyList<FinancialPlanCapturedOccurrence> occurrences, bool keepExecuted)

@@ -7,6 +7,8 @@ import { vi } from 'vitest';
 import { CreateOperationRequest } from '../../../../data-access/operations/operations-api.models';
 import { OperationsApiService } from '../../../../data-access/operations/operations-api.service';
 import { DashboardQuickEntryComponent, QuickEntryWallet } from './dashboard-quick-entry.component';
+import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
+import { LastOperationDate } from '../../../operations/last-operation-date';
 
 const WALLET: QuickEntryWallet = { id: 'w-1', name: 'Карта', currencyId: 'c-rub', currencyCode: 'RUB', isPrimary: true };
 
@@ -61,5 +63,29 @@ describe('DashboardQuickEntryComponent', () => {
     fixture.detectChanges();
     expect(component.form.controls.amount.value).toBe('');
     expect(component.form.controls.description.value).toBe('');
+  });
+
+  it('issue #136: sequential entries keep the chosen wallet and type; the date is today and the currency the wallet’s', () => {
+    // A full-form expense of yesterday in another currency is remembered — the quick entry does not take any of it.
+    TestBed.inject(LastOperationDate).remember('2020-01-01', { walletId: 'w-1', operationTypeId: 'ot-x', currencyId: 'c-rsd' });
+    const second: QuickEntryWallet = { id: 'w-2', name: 'Наличные', currencyId: 'c-usd', currencyCode: 'USD', isPrimary: false };
+    fixture.componentRef.setInput('wallets', [WALLET, second]);
+    fixture.detectChanges();
+    component.selectKind('Income');
+    component.form.patchValue({ walletId: 'w-2', operationTypeId: 'ot-salary', amount: '5' });
+    component.submit();
+    expect(emitted).toMatchObject({ walletId: 'w-2', operationTypeId: 'ot-salary', currencyId: 'c-usd', operationDate: todayIsoDate() });
+
+    // Saved: the page refreshes its wallets (a new list of the same wallets).
+    fixture.componentRef.setInput('savedCount', 1);
+    fixture.componentRef.setInput('wallets', [{ ...WALLET }, { ...second }]);
+    fixture.detectChanges();
+    expect(component.kind()).toBe('Income');
+    expect(component.form.getRawValue()).toMatchObject({ walletId: 'w-2', operationTypeId: 'ot-salary', amount: '' });
+
+    emitted = undefined;
+    component.form.patchValue({ amount: '7' });
+    component.submit();
+    expect(emitted).toMatchObject({ walletId: 'w-2', operationTypeId: 'ot-salary', currencyId: 'c-usd', operationDate: todayIsoDate(), amount: '7' });
   });
 });

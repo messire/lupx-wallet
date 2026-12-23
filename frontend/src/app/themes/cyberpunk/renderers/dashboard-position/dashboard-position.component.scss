@@ -129,3 +129,8 @@
     font-size: 36px;
   }
 }
+
+// #138: the USD | EUR | RSD switch in the top right corner of the card; wraps under the title on a narrow card.
+.currency-switch {
+  margin-left: auto;
+}

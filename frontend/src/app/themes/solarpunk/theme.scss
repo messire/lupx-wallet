@@ -692,7 +692,6 @@ $sp: ':root[data-theme="solarpunk"]';
   background: linear-gradient(90deg, #e9eedd, #f4f6ec, #e9eedd);
 }
 
-#{$sp} .page-toast,
 #{$sp} .app-toast {
   border-radius: 16px 5px 16px 16px;
   border: 1px solid var(--sp-line);
@@ -777,27 +776,19 @@ $sp: ':root[data-theme="solarpunk"]';
 
 // ---------------------------------------------------------------- dashboard composition (mockup «Оранжерея»)
 // The greenhouse hero runs across the width; the beds / sprouts / payments trio below it, then the two support metrics
-// (loans, minimum) side by side, the meadow forecast next to the budget; recent activity closes the page in two
-// columns. Only the arrangement changes — the cells, their order in the DOM and their contents stay shared.
+// (loans, minimum) side by side, the meadow forecast next to the budget; the sections close the page (no recent
+// activity, #137). Only the arrangement changes — the cells, their order in the DOM and their contents stay shared.
 @container dashboard (min-width: 1040px) {
   :root[data-theme='solarpunk'] .dash-grid {
     grid-template-areas:
       'hero hero hero hero hero hero hero hero hero hero hero hero'
       'daily daily daily daily daily daily daily quick quick quick quick quick'
-      'rec rec rec rec rec rec rec rec rec rec rec rec'
       'links links links links links links links links links links links links';
   }
 
   :root[data-theme='solarpunk'] .dash-grid--no-primary {
     grid-template-areas: none;
   }
-
-  :root[data-theme='solarpunk'] app-dashboard-recent .rows {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 28px;
-  }
-
 }
 
 // Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).

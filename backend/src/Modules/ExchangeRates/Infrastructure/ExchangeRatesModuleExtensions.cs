@@ -73,6 +73,7 @@ public static class ExchangeRatesModuleExtensions
         // *.Application-сборок в Program.cs) — регистрируется вручную, как и подписчик ниже.
         services.AddScoped<IRequestHandler<RefreshExchangeRatesCommand, RefreshExchangeRatesResult>, RefreshExchangeRatesCommandHandler>();
         services.AddScoped<IRequestHandler<BackfillExchangeRateHistoryCommand, BackfillResult>, BackfillExchangeRateHistoryCommandHandler>();
+        services.AddScoped<IRequestHandler<SetManualExchangeRateCommand, SetManualExchangeRateResult>, SetManualExchangeRateCommandHandler>();
         // ADR-0004 §5, §9: each of these means "something to catch up on" — the subscribers only signal.
         services.AddScoped<INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>, PrimaryWalletChangedHandler>();
         services.AddScoped<INotificationHandler<DomainEventNotification<WalletCreated>>, WalletCreatedHandler>();

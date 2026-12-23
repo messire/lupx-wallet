@@ -39,10 +39,6 @@ function fund(overrides: Partial<Fund>): Fund {
     covered: money('250.50'),
     targetDate: null,
     priority: 0,
-    strategy: 'Manual',
-    contribution: null,
-    nextContribution: null,
-    scheduleDeficit: null,
     ...overrides,
   };
 }
@@ -406,232 +402,30 @@ describe('FundsComponent', () => {
       expect(component.spendingFund()?.id).toBe('f-1');
     });
   });
-  describe('reserve plans («Планы пополнения», ADR-0017 §14)', () => {
-    const plan = (overrides: Record<string, unknown> = {}) => ({
-      id: 'rp-1',
-      fundId: 'f-1',
-      accountId: 'w-1',
-      walletId: 'w-1',
-      amount: money('300.00'),
-      frequency: 'Monthly',
-      startDate: '2027-01-31',
-      endDate: '2027-12-31',
-      createdAt: '',
-      updatedAt: '',
-      ...overrides,
-    });
-
-    function openDetail(current: Fund = fund({})) {
-      const fixture = setup();
-      httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([current]));
-      const component = fixture.componentInstance;
-      component.currencies.set([{ id: 'c-rub', code: 'RUB', name: 'Рубль' } as never]);
-      component.wallets.set([{ id: 'w-1', name: 'Наличные', isArchived: false, accounts: [walletAccount('w-1', 'c-rub')] } as never]);
-      component.onFundsListAction({ type: 'details', fundId: current.id });
-      fixture.detectChanges();
-      return { fixture, component };
-    }
-
-    const block = () => document.querySelector('.reserve-plans') as HTMLElement;
-    const button = (root: ParentNode, text: string) =>
-      [...root.querySelectorAll('button')].find((item) => item.textContent?.trim() === text) as HTMLButtonElement | undefined;
-
-    it('loads the plans with the detail and lists amount, account, start, repeat and end', () => {
-      const { fixture } = openDetail();
-      expect(block().textContent).toContain('Загрузка');
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([plan(), plan({ id: 'rp-2', frequency: 'Once', endDate: null, walletId: null })]);
-      fixture.detectChanges();
-      const items = [...block().querySelectorAll('.reserve-plans__item')].map((item) => item.textContent!.replace(/\s+/g, ' '));
-      expect(items).toHaveLength(2);
-      expect(items[0]).toContain('300');
-      expect(items[0]).toContain('Наличные · RUB');
-      expect(items[0]).toContain('с 31.01.2027 · ежемесячно · до 31.12.2027');
-      expect(items[1]).toContain('один раз');
-      expect(items[1]).toContain('Счёт удалён');
-      expect(button(block(), 'Добавить план')).toBeDefined();
-    });
-
-    it('shows the load error and retries', () => {
-      const { fixture } = openDetail();
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush({ status: 500, detail: 'Сбой' }, { status: 500, statusText: 'Error' });
-      fixture.detectChanges();
-      expect(block().querySelector('[role="alert"]')?.textContent).toContain('Сбой');
-      button(block(), 'Повторить')!.click();
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);
-      fixture.detectChanges();
-      expect(block().textContent).toContain('Планов пополнения нет');
-    });
-
-    it('a newer load cancels the one in flight: a late answer never overwrites the newer list (A → reload → A)', () => {
-      const { fixture, component } = openDetail();
-      const first = httpMock.expectOne(`${api}/funds/f-1/reserve-plans`);
-      component.loadReservePlans('f-1');
-      const second = httpMock.expectOne(`${api}/funds/f-1/reserve-plans`);
-      expect(first.cancelled).toBe(true);
-      second.flush([plan()]);
-      fixture.detectChanges();
-      expect(block().querySelectorAll('.reserve-plans__item')).toHaveLength(1);
-    });
-
-    it('creates a plan over the open detail and reloads the list', () => {
-      const { fixture, component } = openDetail();
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);
-      fixture.detectChanges();
-      button(block(), 'Добавить план')!.click();
-      fixture.detectChanges();
-      expect(component.reservePlanForm()).toEqual({ fund: component.detailsFund(), plan: null });
-      expect(component.detailsFund()?.id).toBe('f-1');
-      expect(component.reservePlanAccounts()).toEqual([{ id: 'w-1', label: 'Наличные · RUB', currencyCode: 'RUB' }]);
-
-      const request = { accountId: 'w-1', amount: '100', frequency: 'Once' as const, startDate: '2027-01-15', endDate: null };
-      component.saveReservePlan(request);
-      const create = httpMock.expectOne((req) => req.method === 'POST' && req.url === `${api}/funds/f-1/reserve-plans`);
-      expect(create.request.body).toEqual(request);
-      create.flush(plan({ frequency: 'Once', endDate: null }));
-      expect(component.reservePlanForm()).toBeNull();
-      expect(component.successMessage()).toBe('План пополнения добавлен');
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([plan()]);
-      fixture.detectChanges();
-      expect(block().querySelectorAll('.reserve-plans__item')).toHaveLength(1);
-    });
-
-    it('shows the server text of 400/409 in the form and reloads the plans after 409/404', () => {
-      const { fixture, component } = openDetail();
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([plan()]);
-      fixture.detectChanges();
-      component.onFundDetailAction({ type: 'plan-edit', planId: 'rp-1' });
-      expect(component.reservePlanForm()?.plan?.id).toBe('rp-1');
-      const request = { accountId: 'w-1', amount: '10', frequency: 'Monthly' as const, startDate: '2027-01-31', endDate: null };
-
-      component.saveReservePlan(request);
-      httpMock
-        .expectOne((req) => req.method === 'PATCH' && req.url === `${api}/funds/f-1/reserve-plans/rp-1`)
-        .flush({ status: 400, detail: 'Сумма должна быть больше нуля.' }, { status: 400, statusText: 'Bad Request' });
-      expect(component.submitError()).toBe('Сумма должна быть больше нуля.');
-      httpMock.expectNone(`${api}/funds/f-1/reserve-plans`);
-
-      component.saveReservePlan(request);
-      httpMock
-        .expectOne((req) => req.method === 'PATCH')
-        .flush({ status: 409, detail: 'Фонд закрыт.' }, { status: 409, statusText: 'Conflict' });
-      expect(component.submitError()).toBe('Фонд закрыт.');
-      expect(component.reservePlanForm()).not.toBeNull();
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([plan()]);
-    });
-
-    it('deletes a plan after confirmation', () => {
-      const { fixture, component } = openDetail();
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([plan()]);
-      fixture.detectChanges();
-      component.onFundDetailAction({ type: 'plan-delete', planId: 'rp-1' });
-      fixture.detectChanges();
-      expect(component.reservePlanToDelete()?.plan.id).toBe('rp-1');
-      component.deleteReservePlan();
-      httpMock.expectOne((req) => req.method === 'DELETE' && req.url === `${api}/funds/f-1/reserve-plans/rp-1`).flush(null, { status: 204, statusText: 'No Content' });
-      expect(component.reservePlanToDelete()).toBeNull();
-      expect(component.successMessage()).toBe('План пополнения удалён');
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);
-    });
-
-    it('a closed fund offers no new plan and no edit, only deletion', () => {
-      const { fixture, component } = openDetail(fund({ status: 'Closed' }));
-      httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([plan()]);
-      fixture.detectChanges();
-      expect(button(block(), 'Добавить план')).toBeUndefined();
-      expect(button(block(), 'Изменить')).toBeUndefined();
-      expect(button(block(), 'Удалить')).toBeDefined();
-      component.onFundDetailAction({ type: 'plan-create' });
-      component.onFundDetailAction({ type: 'plan-edit', planId: 'rp-1' });
-      expect(component.reservePlanForm()).toBeNull();
-    });
-  });
-
-  it('R3: the detail shows reserved, spent and covered separately, the strategy and the nearest contribution', () => {
+  it('#139: the detail shows reserved, spent and covered separately, the deadline and the priority — no contribution schedule', () => {
     const fixture = setup();
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
     const component = fixture.componentInstance;
     component.openDetails(
-      fund({
-        reserved: money('400'),
-        spent: money('100'),
-        covered: money('500'),
-        targetDate: '2027-02-28',
-        priority: 10,
-        strategy: 'Deadline',
-        contribution: {
-          walletId: 'w-1',
-          currencyId: 'c-rub',
-          accountId: null,
-          day: 15,
-          amount: null,
-          startDate: null,
-          revision: 2,
-          effectiveFrom: '2027-01-15',
-        },
-        nextContribution: {
-          scheduleId: 'f-1',
-          scheduleKind: 'Strategy',
-          revision: 2,
-          originalDate: '2027-01-15',
-          date: '2027-01-15',
-          amount: money('300'),
-          status: 'PartiallyExecuted',
-        },
-        scheduleDeficit: money('0'),
-      }),
+      fund({ reserved: money('400'), spent: money('100'), covered: money('500'), targetDate: '2027-02-28', priority: 10 }),
     );
+    fixture.detectChanges();
     const planning = component.fundDetailVm()!.planning;
     expect(component.fundDetailVm()!.reservedText).toContain('400');
     expect(component.fundDetailVm()!.spentText).toContain('100');
-    expect(planning.coveredText).toContain('500');
-    expect(planning.strategyText).toBe('К сроку');
-    expect(planning.targetDateText).toBe('28.02.2027');
-    expect(planning.scheduleText).toContain('счёт недоступен');
-    expect(planning.scheduleText).toContain('15-го числа');
-    expect(planning.nextContributionText).toContain('исполнен частично');
-    expect(planning.scheduleDeficitText).toBeNull();
-    expect(planning.priorityText).toBe('10');
+    expect(planning).toEqual({ coveredText: expect.stringContaining('500'), targetDateText: '28.02.2027', priorityText: '10' });
+    httpMock.expectNone((req) => req.url.includes('reserve-plans') || req.url.includes('fund-contributions'));
+    expect(document.body.textContent).not.toContain('Ближайший взнос');
+    expect(document.body.textContent).not.toContain('Планы пополнения');
   });
 
-  it('critic M7: the next contribution of a debt in a month of «Погашение долгов» is shown as superseded by the plan item', () => {
-    const fixture = setup();
-    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
-    const component = fixture.componentInstance;
-    component.openDetails(
-      fund({
-        kind: 'Debt',
-        strategy: 'Fixed',
-        nextContribution: {
-          scheduleId: 'f-1',
-          scheduleKind: 'Strategy',
-          revision: 1,
-          originalDate: '2026-12-20',
-          date: '2026-12-20',
-          amount: money('50'),
-          status: 'Planned',
-        },
-      }),
-    );
-    httpMock.expectOne(`${api}/funds/f-1/reserve-plans`).flush([]);
-    const request = httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
-    expect(request.request.params.get('fundId')).toBe('f-1');
-    request.flush({
-      asOf: '2026-12-12',
-      to: '2027-02-28',
-      items: [],
-      coverage: { metric: 'FreeBalance', status: 'Complete', reasons: [] },
-      planBudgetMonths: [{ fundId: 'f-1', month: '2026-12', planId: 'fp-1', planName: 'Декабрь', kind: 'DebtRepayment' }],
-    });
-    expect(component.fundDetailVm()!.planning.nextContributionText).toContain('по статье «Погашение долгов» плана «Декабрь»');
-  });
-
-  it('R3: ?tab=contributions opens the «Взносы» tab', () => {
+  it('#139: there is no «Взносы» tab — an old ?tab=contributions link opens «Фонды»', () => {
     const fixture = setup({ tab: 'contributions' });
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));
-    expect(fixture.componentInstance.activeTab()).toBe('contributions');
     fixture.detectChanges();
-    httpMock.expectOne((req) => req.url === `${api}/reporting/fund-contributions`);
-    httpMock.expectOne((req) => req.url === `${api}/funds/contribution-executions`);
+    expect(fixture.componentInstance.activeTab()).toBe('funds');
+    expect(fixture.componentInstance.tabs.map((tab) => tab.label)).toEqual(['Фонды', 'Резервы по кошелькам и счетам']);
+    httpMock.expectNone((req) => req.url.includes('contribution'));
   });
 
   it('#127: ?create=Goal&returnTo= opens the create form with «Накопление» chosen and goes back to the plan editor after create', async () => {

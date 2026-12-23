@@ -1331,14 +1331,13 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   }
 }
 
-// ---------------------------------------------------------------- «Обзор» composition (R2, ADR-0020 §3: balances 7/5 daily metrics → journal 7/5 quick entry → sections)
+// ---------------------------------------------------------------- «Обзор» composition (R2, ADR-0020 §3: balances 7/5 daily metrics → sections 7/5 quick entry; no journal, #137)
 @container dashboard (min-width: 1040px) {
   :root[data-theme='ronin'] .dash-grid {
     gap: 20px;
     grid-template-areas:
       'hero hero hero hero hero hero hero daily daily daily daily daily'
-      'rec rec rec rec rec rec rec quick quick quick quick quick'
-      'links links links links links links links links links links links links';
+      'links links links links links links links quick quick quick quick quick';
   }
 
   :root[data-theme='ronin'] .dash-grid--no-primary {

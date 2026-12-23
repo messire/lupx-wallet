@@ -81,15 +81,12 @@ of about a minute between them.
   debt queue (A 300 p100, B 200 p99 due 2027-02-15) is covered in April / June, B «не успевает»; the goal is not in the queue;
   every theme at 390 px without horizontal overflow. `E2E_SCREENSHOTS_DIR` saves screenshots at 1440 and 390. One `login()`;
   archives the open plans of 2027, closes its funds at the end.
-- `fund-strategies.spec.ts` — R3 (issue #79, ADR-0020 §4, ADR-0023): an EUR wallet of 5000, a fund 400 with the
-  «Фиксированный взнос» strategy of 150 on that account on the business date's day (created through the form); the detail
-  shows the strategy, «Покрыто» and the nearest contribution; the «Взносы» tab (`?tab=contributions`) lists 150 / 150 /
-  100, executes 100 of the first (the reserve becomes 100), cancels the remainder (two rows left) and restores it; then
-  every theme of the registry shows the tab at 390 px without horizontal overflow. No rates needed. Closes the fund at
-  the end. One `login()`. Release blockers #97/#103 add stubbed scenarios (the legacy cutoff exists only after the
-  migration): the server's 409 and a partial reconciliation; a cutoff kept under revision 1 reconciled from the history;
-  a cutoff of a deleted plan with its original amount and account (a real wallet, for its name) cancelled, restored and
-  reconciled by its original key.
+- `fund-reserves-without-schedule.spec.ts` — issue #139 (ADR-0028): a goal fund EUR 100 is created through the form without
+  any contribution field (no strategy, account, day, amount); 40 is reserved without a plan (`reserved` = 40), the detail shows
+  «Покрыто» 40 and no «Ближайший взнос» / «Планы пополнения»; an old `/funds?tab=contributions` opens «Фонды» and there is no
+  «Взносы» tab; `GET /reporting/fund-contributions`, `/funds/contribution-executions`, `/funds/{id}/reserve-plans` answer 404;
+  the reserve is released without a plan (`reserved` = 0). Closes the fund at the end. One `login()`. (Replaces
+  `fund-strategies.spec.ts` of R3, removed with the contribution schedules.)
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over
@@ -113,18 +110,19 @@ of about a minute between them.
   serially). а) 2026-12-20: «Новый план» 2027 opens the editor (`?tab=editor`); «+ Доход» creates the salary 5000 with the
   planned transaction form and adds it in a second command — the add answers 409 (the header shows `error`, not «Сохранение…»),
   then times out (`page.route`), «Повторить добавление» re-sends only the add (one `POST /planned-transactions`); rent 750, a
-  loan 500/month and a fund 1000/month are linked; «+ Лимит» Продукты 400 and Развлечения 200 → January 2850 / 2150 (KPI =
-  `GET …/matrix`); June Продукты 500 — the template column stays 400, the other 11 months 400 without `hasOverride`; a June-only
-  trip 800 → 3750 / 1250, «Вернуть к шаблону» → 3650 / 1350, «Исключить в месяце» → 3450 / 1550; a plan over March–April 2027
+  loan 500/month and a goal fund are linked (#139: a fund link has no planned amount of its own); «+ Лимит» Продукты 400 and
+  Развлечения 200 → January 1850 / 3150 (KPI = `GET …/matrix`); June Продукты 500 — the template column stays 400, the other 11
+  months 400 without `hasOverride`; a June-only trip 800 → 2750 / 2250, «Вернуть к шаблону» → 2650 / 2350, «Исключить в месяце»
+  → 2450 / 2550; a plan over March–April 2027
   answers 409 with the name, the months and a link. б) 2027-06-15: an expense Продукты 130 through the operation form of the app
   (dated today) and a taxi expense of a type not in the plan («Вне плана») → June «Факт на сегодня» without a baseline; July
   (future) — deviation «—» «будущий месяц», forecast 400; May (closed) — lock and read-only cells in the editor, the fund
-  without its contribution 1000 / 0 / −1000. в) June Продукты → 450 through the cell: the deviation is recomputed (UI = API),
+  link without a planned amount and without a fact (#139). в) June Продукты → 450 through the cell: the deviation is recomputed (UI = API),
   the previous history record has 400 (API and «История изменений»), a reload keeps mode, month and value. г) The answer of a
   create is lost (`route.fetch()`, then `abort('timedout')`): the record is found in «Связать» and linked, one POST. д) Another
-  plan (2028) is opened while the add is held: it has no link, the record exists. е) A category with a June budget (through the
-  API): the June cell writes the limit of that budget (`GET /budgets/{id}`), July — «Нет бюджета месяца» and a link to
-  `/planning/budgets?month=2027-07`. ж) `?tab=matrix` → «План/факт», `?revision=N` → the history with the record N. Screenshots
+  plan (2028) is opened while the add is held: it has no link, the record exists. е) A category limit (#143) with a June budget of 100 (through
+  the API): linked with the plan's own 300 — every month plans 300; the June cell → 250 only in June, the budget stays 100
+  (`GET /budgets/{id}`); July (no budget) is edited the same way; «Вернуть к шаблону» puts June back to 300. ж) `?tab=matrix` → «План/факт», `?revision=N` → the history with the record N. Screenshots
   into `E2E_SCREENSHOTS_DIR` (default `e2e/screenshots/issue116`): `<theme>_<width>_<editor|plan-fact>.png` for every theme at
   1440 and 390 px (no page overflow); `drawer-create`, `drawer-link`, `cell` — every theme at 1440, the first two themes at 390;
   `closed-month`, `history` — the first three themes at 1440. Removes everything it created and resets the clock.
@@ -203,7 +201,7 @@ of about a minute between them.
   removes its data at the end; archives other open plans over its 12 months first. USD only, no exchange rates. One `login()`.
 - `themes.spec.ts` — UI v3 themes (ADR-0015): one test per theme of `src/app/themes/themes.json` (unreleased ones through
   `lw.theme.preview = '1'`). Every main route (Главная, Свободные средства, Кошельки, Операции, Переводы, Финансовый план с вкладками,
-  Бюджеты, Планы расходов, Кредиты, Кредиторы, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
+  Бюджеты, Планы расходов, Кредиты, Фонды, вкладки Аналитики и Настроек) at 1440 and 390 px: `data-theme-ready` of the theme,
   the page `<h1>` (a theme renderer may add a suffix), no horizontal overflow; shell navigation (desktop links, the mobile
   bottom bar and «Ещё»); a theme switch from the menu keeps the URL with its query; a theme switch with the «Новая
   операция» form open keeps it modal with its draft and the query; no console errors. Read-only, one `login()` per worker;

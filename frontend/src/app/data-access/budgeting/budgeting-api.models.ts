@@ -8,7 +8,10 @@ export interface ExpenseCategory {
   id: string;
   name: string;
   isActive: boolean;
-  /** Operation types with the Expense behavior; a type belongs to at most one category. */
+  /**
+   * Selected nodes of the expense type tree (issue #141, ADR-0010 §5) — the minimal set: each covers itself and its
+   * descendants, except sub-branches explicitly assigned to other categories. A node is assigned to one category at most.
+   */
   operationTypeIds: string[];
   /** R1b: a necessary category — its limits go into the mandatory trajectory of every month (no copying per budget). */
   isNecessary?: boolean;

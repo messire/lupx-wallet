@@ -41,8 +41,6 @@ export const CORSAIR: ThemeDefinition<'corsair'> = {
     'dashboard.wallets': () =>
       import('./renderers/dashboard-wallets/corsair-dashboard-wallets.component').then((m) => m.CorsairDashboardWalletsComponent),
     'dashboard.funds': () => import('./renderers/dashboard-funds/corsair-dashboard-funds.component').then((m) => m.CorsairDashboardFundsComponent),
-    'dashboard.recent': () =>
-      import('./renderers/dashboard-recent/corsair-dashboard-recent.component').then((m) => m.CorsairDashboardRecentComponent),
     'dashboard.payments': () =>
       import('./renderers/dashboard-payments/corsair-dashboard-payments.component').then((m) => m.CorsairDashboardPaymentsComponent),
     'wallets.list': () => import('./renderers/wallets-list/corsair-wallets-list.component').then((m) => m.CorsairWalletsListComponent),
@@ -65,4 +63,6 @@ export const CORSAIR: ThemeDefinition<'corsair'> = {
     fullTransitionMs: 400,
     ambient: () => import('./ambient/corsair-ambient.component').then((m) => m.CorsairAmbientComponent),
   },
+  // Toast layer (#135).
+  toasts: { position: 'top-right', offset: 20, gap: 10, stack: 'down' },
 };

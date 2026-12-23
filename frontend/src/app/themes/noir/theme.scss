@@ -238,7 +238,6 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
   .login-card,
   .theme-tile,
   .wallet-card-skeleton,
-  .page-toast,
   .nr-sheet {
     @include sheet;
   }
@@ -755,13 +754,12 @@ $lat: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0
 
 // ------------------------------------------------------------------------------------------------ dashboard grid
 // Noir composition of «Обзор» (noir.md «Композиция»): the report «Форма 1» with the investigator's notes beside it,
-// the forecast sheet with payments, the dossier row of wallets across the width, then the log and the cases.
+// the forecast sheet with payments, the dossier row of wallets across the width, then the cases beside the quick entry (no log, #137).
 @container dashboard (min-width: 1040px) {
   :root[data-theme='noir'] .dash-grid {
     grid-template-areas:
       'hero hero hero hero hero hero daily daily daily daily daily daily'
-      'rec rec rec rec rec rec rec quick quick quick quick quick'
-      'links links links links links links links links links links links links';
+      'links links links links links links links quick quick quick quick quick';
   }
 
   :root[data-theme='noir'] .dash-grid--no-primary {

@@ -18,18 +18,18 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
 {
     private static readonly DateOnly Today = DebtsTestHelpers.Today;
 
-    private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, CreditorResponse Creditor)> ArrangeAsync()
+    private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, string Creditor)> ArrangeAsync()
     {
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 10_000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
-        return (wallet, expenseTypeId, await Client.CreateCreditorAsync("Банк"));
+        return (wallet, expenseTypeId, "Банк");
     }
 
     /// <summary>Legacy: total 1000, schedule 3 × 300, paid 300.</summary>
-    private async Task<LoanResponse> Legacy1000_3x300_Paid300Async(WalletResponse wallet, Guid expenseTypeId, Guid creditorId)
+    private async Task<LoanResponse> Legacy1000_3x300_Paid300Async(WalletResponse wallet, Guid expenseTypeId, string creditorName)
     {
-        var loan = await Client.CreateLoanAsync(creditorId, wallet.CurrencyId, 300m, Today.AddMonths(-1), numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditorName, wallet.CurrencyId, 300m, Today.AddMonths(-1), numberOfPayments: 3);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, loan.Id, 1000m);
         return await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 300m)).ReadAsync<LoanResponse>();
     }
@@ -38,7 +38,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
     public async Task Legacy_1000_3x300_Paid300_KeepsOldValues_Preview700_400_Refused_Then_Confirmed()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Legacy1000_3x300_Paid300Async(wallet, expenseTypeId, creditor.Id);
+        var loan = await Legacy1000_3x300_Paid300Async(wallet, expenseTypeId, creditor);
 
         (loan.IsLegacy, loan.LegacyKind).Should().Be((true, "Mismatch"));
         (loan.AmountToRepay.Value(), loan.ScheduledAmount.Value(), loan.RemainingAmount.Value()).Should().Be((1000m, 900m, 700m));
@@ -72,7 +72,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
     public async Task Legacy_ScheduleAboveTotal_ReconciliationShowsTheRemainingChange_NoFictitiousRow()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 300m, Today.AddMonths(-1), numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 300m, Today.AddMonths(-1), numberOfPayments: 3);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, loan.Id, 500m);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 300m)).ReadAsync<LoanResponse>();
         (loan.AmountToRepay.Value(), loan.RemainingAmount.Value()).Should().Be((500m, 200m));
@@ -91,7 +91,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
     public async Task Legacy_EmptySchedule_WithFact200_Fill3x300_Preview900_Fifo_Remaining700()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 200m)).ReadAsync<LoanResponse>();
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, loan.Id, 1000m, clearSchedule: true);
         var legacy = await Client.GetLoanAsync(loan.Id);
@@ -126,7 +126,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
     public async Task RepaidOrCancelledLegacy_IsNeverReopened()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var repaid = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 300m, Today.AddMonths(1), numberOfPayments: 2);
+        var repaid = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 300m, Today.AddMonths(1), numberOfPayments: 2);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, repaid.Id, 500m);
         repaid = await (await Client.PayAsync($"/api/v1/loans/{repaid.Id}/payments", wallet.Id, expenseTypeId, 500m)).ReadAsync<LoanResponse>();
         repaid.Status.Should().Be("Repaid");
@@ -137,7 +137,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
                 .Append(new { DueDate = Today.AddMonths(5), Amount = 100m }).ToArray(),
         }, acceptLegacy: true)).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        var cancelled = await Legacy1000_3x300_Paid300Async(wallet, expenseTypeId, creditor.Id);
+        var cancelled = await Legacy1000_3x300_Paid300Async(wallet, expenseTypeId, creditor);
         await (await Client.PostAsync($"/api/v1/loans/{cancelled.Id}/cancel", null)).ReadAsync<LoanResponse>();
         (await Client.ChangeAmountAsync(cancelled.Id, 1, 200m, "ThisAndFollowing", acceptLegacy: true)).StatusCode.Should().Be(HttpStatusCode.Conflict);
         var after = await Client.GetLoanAsync(cancelled.Id);
@@ -149,7 +149,7 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
     public async Task Legacy_AllItemsPaid_RemainingAboveZero_ReconciledByStructureEdit()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 300m, Today.AddMonths(-2), numberOfPayments: 2);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 300m, Today.AddMonths(-2), numberOfPayments: 2);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, loan.Id, 1000m);
         loan = await (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, expenseTypeId, 600m)).ReadAsync<LoanResponse>();
         (loan.Status, loan.RemainingAmount.Value()).Should().Be(("Active", 400m));
@@ -172,13 +172,13 @@ public sealed class LoanLegacyDataTests(ApiTestFixture fixture) : IntegrationTes
     public async Task DryRunScript_ClassifiesLoans_WithoutChangingData()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, numberOfPayments: 2);
-        var below = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, numberOfPayments: 2);
+        await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, numberOfPayments: 2);
+        var below = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, numberOfPayments: 2);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, below.Id, 500m);
-        var above = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, numberOfPayments: 2);
+        var above = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, numberOfPayments: 2);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, above.Id, 150m);
         await (await Client.PayAsync($"/api/v1/loans/{above.Id}/payments", wallet.Id, expenseTypeId, 150m)).ReadAsync<LoanResponse>();
-        var empty = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m);
+        var empty = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m);
         await DebtsTestHelpers.MakeLegacyAsync(Fixture.ConnectionString, empty.Id, 100m, clearSchedule: true);
         var before = await (await Client.GetAsync("/api/v1/loans")).Content.ReadAsStringAsync();
 

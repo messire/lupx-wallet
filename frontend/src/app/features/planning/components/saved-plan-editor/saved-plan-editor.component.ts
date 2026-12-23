@@ -1,4 +1,6 @@
 import { FundBudgetBreakdownComponent } from '../fund-budget-breakdown/fund-budget-breakdown.component';
+import { IssueListActionEvent, IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
+import { EMPTY_SAVED_PLAN_ISSUE_VIEW, SavedPlanIssueView } from '../../saved/saved-plan-issues';
 import { Currency } from '../../../../data-access/reference-data/reference-data-api.models';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import {
@@ -46,7 +48,7 @@ const SHORT_MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн'
 @Component({
   selector: 'app-saved-plan-editor',
   standalone: true,
-  imports: [ButtonComponent, IconComponent, FundBudgetBreakdownComponent],
+  imports: [ButtonComponent, IconComponent, IssueListComponent, FundBudgetBreakdownComponent],
   templateUrl: './saved-plan-editor.component.html',
   styleUrl: './saved-plan-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -70,7 +72,12 @@ export class SavedPlanEditorComponent {
   /** Keys (`kind:sourceId`) of the template entries; null — unknown (every row is treated as a template row). */
   readonly templateKeys = input<ReadonlySet<string> | null>(null);
 
+  /** #142: the real gaps of the projection and the notes of the free balance forecast (its own coverage, not the month's). */
+  readonly issueView = input<SavedPlanIssueView>(EMPTY_SAVED_PLAN_ISSUE_VIEW);
+
   readonly monthSelected = output<string>();
+  /** A command of an issue («Обновить курсы», «Указать вручную») — run by the page. */
+  readonly issueAction = output<IssueListActionEvent>();
   /** «+ Доход» … «+ Добавить статью» (null — no group chosen). */
   readonly add = output<SavedPlanMatrixGroupName | null>();
   readonly rowEdit = output<SavedPlanMatrixRow>();
@@ -135,13 +142,16 @@ export class SavedPlanEditorComponent {
     return SAVED_PLAN_ENTRY_KIND_LABELS[row.kind];
   }
 
-  /** The template value: an amount, «По графику», «По свободному остатку» or unknown. */
   /** The row is an entry of the template (a month-only entry has no template amount). */
   inTemplate(row: SavedPlanMatrixRow): boolean {
     const keys = this.templateKeys();
     return keys === null || keys.has(rowKey(row));
   }
 
+  /**
+   * The template value: an amount, «По графику», «Без суммы» (#139: a legacy fund link) or unknown. #143: a category limit
+   * without a template amount (a plan made before #143) offers to set it once — «Задать лимит».
+   */
   templateText(row: SavedPlanMatrixRow): string {
     if (!this.inTemplate(row)) {
       return '—';
@@ -151,8 +161,8 @@ export class SavedPlanEditorComponent {
         return this.money(row.template.amount);
       case 'BySchedule':
         return 'По графику';
-      case 'ByFreeBalance':
-        return 'По свободному остатку';
+      case 'NoAmount':
+        return row.kind === 'BudgetCategory' && row.editAction.template.action === 'EditLimitAmount' && this.canEditTemplate(row) ? 'Задать лимит' : 'Без суммы';
       default:
         return '—';
     }
@@ -173,7 +183,7 @@ export class SavedPlanEditorComponent {
     if (item.amounts.planned !== null) {
       return this.money(item.amounts.planned);
     }
-    return item.amounts.unavailable.planned === 'NoPlannedAmount' ? 'По своб. остатку' : '—';
+    return item.amounts.unavailable.planned === 'NoPlannedAmount' ? 'Без суммы' : '—';
   }
 
   /** The effective assignment differs from the intent (a limit with more payments inside) — shown apart, not instead. */

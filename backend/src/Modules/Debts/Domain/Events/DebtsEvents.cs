@@ -2,17 +2,11 @@ using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Debts.Domain;
 
-// Domain events of the Debts module (ADR-0010 §3, §8): creditors and loans. Audit subscribes to all of them.
+// Domain events of the Debts module (ADR-0010 §3, §8): loans. Audit subscribes to all of them.
+// The creditor dictionary was removed (issue #140, ADR-0026 §11): the creditor is a name stored in the loan; historical
+// audit records of the entity type Creditor stay readable as they are.
 // Debts (Debt aggregate) were merged into funds on 2026-12-02 (ADR-0010 B13): their events are gone.
 // Repaid/overdue states are derived from operation facts on read, so they have no events.
-
-public sealed record CreditorCreated(CreditorId CreditorId) : DomainEvent;
-
-public sealed record CreditorRenamed(CreditorId CreditorId) : DomainEvent;
-
-public sealed record CreditorDeactivated(CreditorId CreditorId) : DomainEvent;
-
-public sealed record CreditorDeleted(CreditorId CreditorId) : DomainEvent;
 
 /// <summary>ADR-0026 §2: the loan is created with its schedule (carried for the audit).</summary>
 public sealed record LoanCreated(LoanId LoanId) : DomainEvent

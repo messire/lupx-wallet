@@ -83,7 +83,6 @@ const SCREENS = [
   { id: 'planning', path: '/planning' },
   { id: 'budgets', path: '/planning/budgets' },
   { id: 'loans', path: '/obligations/loans' },
-  { id: 'creditors', path: '/obligations/creditors' },
   { id: 'funds', path: '/funds' },
   // Detail drawers opened by their query parameter (the loan one shows the payment schedule).
   { id: 'debt-fund-detail', path: '/funds?fundId=d-1', states: ['full'], prepare: waitForDialog },

@@ -184,6 +184,11 @@ export class SavedPlanEntryDialogComponent {
     currencyId: ['', Validators.required],
   });
 
+  /** #143: the plan's own amount of a category limit in the plan currency (0 — an explicit zero limit). */
+  readonly limitForm = this.formBuilder.nonNullable.group({
+    amount: ['', [Validators.required, amountValidator]],
+  });
+
   private readonly panelHost = viewChild('panelHost', { read: ViewContainerRef });
   private panelRef: ComponentRef<PlanSourceCreatePanel> | null = null;
   private panelLoad = 0;
@@ -193,6 +198,7 @@ export class SavedPlanEntryDialogComponent {
   /** Everyday is only created in the plan; a legacy fund link only links (#127: no full fund form in the plan). */
   readonly creatable = computed(() => this.kind() !== 'Fund');
   readonly fundBudget = computed(() => this.kind() === 'DebtRepayment' || this.kind() === 'GoalSaving');
+  readonly categoryLimit = computed(() => this.kind() === 'BudgetCategory');
   /** #127: the goals a saving can take — active funds of the type «Накопление». */
   readonly goalOptions = computed(() => this.sources().Fund.filter((option) => option.fundKind === 'Goal' && !option.unavailable));
   /** The plan already has the debt repayment budget: a new amount replaces it (one a month). */
@@ -245,6 +251,7 @@ export class SavedPlanEntryDialogComponent {
         this.typeIds.set([]);
         this.everydayForm.reset({ name: '', amount: '' });
         this.resetBudgetForm();
+        this.limitForm.reset({ amount: '' });
         this.localError.set(null);
         this.panelError.set(null);
       });
@@ -352,8 +359,26 @@ export class SavedPlanEntryDialogComponent {
       this.localError.set('Выберите запись');
       return;
     }
+    const amount = this.limitAmount();
+    if (this.categoryLimit() && amount === null) {
+      this.limitForm.markAllAsTouched();
+      this.localError.set('Укажите лимит в месяц');
+      return;
+    }
     this.localError.set(null);
-    this.link.emit({ source: { kind: this.kind() as CreatedSource['kind'], id: option.id, name: option.name }, where: this.where() });
+    this.link.emit({ source: { kind: this.kind() as CreatedSource['kind'], id: option.id, name: option.name, ...this.limitPart() }, where: this.where() });
+  }
+
+  /** The typed limit of a category (≥ 0); null — empty or not an amount. */
+  private limitAmount(): string | null {
+    const raw = this.limitForm.getRawValue().amount;
+    return this.limitForm.valid && nonNegativeAmount(raw) ? (parseAmountInput(raw) ?? raw) : null;
+  }
+
+  /** #143: the amount a linked or just created category takes into the plan (none typed — the limit is set in «Шаблон» later). */
+  private limitPart(): { amount?: string } {
+    const amount = this.categoryLimit() ? this.limitAmount() : null;
+    return amount === null ? {} : { amount };
   }
 
   submitEveryday(): void {
@@ -402,9 +427,9 @@ export class SavedPlanEntryDialogComponent {
           ref.setInput('currencyId', this.currencyId());
         }
         const kind = this.kind() as CreatedSource['kind'];
-        ref.instance.created.subscribe((created) => this.panelCreated.emit({ source: { kind, id: created.id, name: created.name }, where: this.where() }));
+        ref.instance.created.subscribe((created) => this.panelCreated.emit({ source: { kind, id: created.id, name: created.name, ...this.limitPart() }, where: this.where() }));
         ref.instance.outcomeUnknown.subscribe(() => this.panelUnknown.emit({ kind, where: this.where() }));
-        ref.instance.recordCreated?.subscribe((created) => this.panelRecordCreated.emit({ source: { kind, id: created.id, name: created.name }, where: this.where() }));
+        ref.instance.recordCreated?.subscribe((created) => this.panelRecordCreated.emit({ source: { kind, id: created.id, name: created.name, ...this.limitPart() }, where: this.where() }));
         ref.instance.stepFailed?.subscribe((message) => this.panelStepFailed.emit(message));
         ref.instance.cancelled.subscribe(() => this.close());
         this.panelRef = ref;

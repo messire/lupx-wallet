@@ -255,6 +255,28 @@ public sealed class FinancialPlanBudgetsTests
     }
 
     [Fact]
+    public void A_month_names_only_the_exclusions_of_its_own_budgets()
+    {
+        var december = Budget(500m, 100m, currency: NoRate);
+        var january = Budget(300m, 0m, month: D(1, 1, 2027), currency: NoRate);
+
+        var result = Calculate(
+            [december, january],
+            occurrences: [Plan(D(1, 10, 2027), 50m, currency: NoRate)],
+            to: D(1, 31, 2027));
+
+        int[] Ids(string month, PlanMetric metric) => result.Months.Single(m => m.Month == month).Totals.Coverage
+            .Single(c => c.Metric == metric).Details.SelectMany(d => d.ExclusionIds).Distinct().Order().ToArray();
+        int[] Of(BudgetId budget) => result.Exclusions.Where(e => e.Item.BudgetId == budget).Select(e => e.Id).Order().ToArray();
+
+        Of(december.BudgetId).Should().NotBeEmpty();
+        Of(january.BudgetId).Should().NotBeEmpty();
+        Ids("2026-12", PlanMetric.Budgets).Should().Equal(Of(december.BudgetId));
+        Ids("2027-01", PlanMetric.Budgets).Should().Equal(Of(january.BudgetId));
+        Ids("2026-12", PlanMetric.Forecast).Should().Equal(Of(december.BudgetId), "the January budget is not a cause of an incomplete December forecast");
+    }
+
+    [Fact]
     public void Planned_expense_without_rate_leaves_the_estimate_null()
     {
         var result = Calculate([Budget(500m, 0m)], occurrences: [Plan(D(12, 20), 100m, currency: NoRate)]);

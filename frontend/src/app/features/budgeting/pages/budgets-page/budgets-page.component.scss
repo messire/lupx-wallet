@@ -4,7 +4,6 @@
 @include v2.header;
 @include v2.metrics;
 @include v2.panels;
-@include v2.notices;
 @include v2.meter;
 @include v2.data-table;
 
@@ -19,10 +18,6 @@
 .types-col {
   min-width: 220px;
   white-space: normal;
-}
-
-.categories-intro {
-  margin: 0 0 var(--lw-space-3);
 }
 
 @container screen (max-width: 720px) {

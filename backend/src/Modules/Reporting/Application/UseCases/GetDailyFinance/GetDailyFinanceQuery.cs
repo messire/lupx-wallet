@@ -1,4 +1,7 @@
+using LupexWallet.ExchangeRates.Application;
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
+using LupexWallet.Wallets.Application;
 using MediatR;
 
 namespace LupexWallet.Reporting.Application;
@@ -7,13 +10,21 @@ namespace LupexWallet.Reporting.Application;
 /// GET /reporting/daily-finance (ADR-0020 §3, R2): the main page in the display currency of the primary wallet, scope
 /// SpendableIncluded, asOf = business date. Read in one consistent snapshot (<see cref="ISnapshotQuery{TResponse}"/>): the
 /// nested projection, the week tail and the total balance join it.
+/// #138: <paramref name="CurrencyId"/> — the currency the whole read model is calculated in (the card «Финансовое положение»
+/// shows its balances in USD/EUR/RSD); null — the report currency (display currency of the primary wallet), as before.
 /// </summary>
-public sealed record GetDailyFinanceQuery : IRequest<DailyFinanceQueryResult>, ISnapshotQuery<DailyFinanceQueryResult>;
+public sealed record GetDailyFinanceQuery(Guid? CurrencyId = null)
+    : IRequest<DailyFinanceQueryResult>, ISnapshotQuery<DailyFinanceQueryResult>;
 
-/// <summary>Outcome of <see cref="GetDailyFinanceQuery"/>: the read model or no primary wallet (setup needed, 404).</summary>
-public sealed record DailyFinanceQueryResult(DailyFinanceResult? Result, bool PrimaryWalletMissing)
+/// <summary>
+/// Outcome of <see cref="GetDailyFinanceQuery"/>: the read model, no primary wallet (setup needed, 404) or a validation error
+/// of the parameters (400).
+/// </summary>
+public sealed record DailyFinanceQueryResult(DailyFinanceResult? Result, bool PrimaryWalletMissing, string? ValidationError = null)
 {
     public static readonly DailyFinanceQueryResult NoPrimaryWallet = new(null, true);
+
+    public static DailyFinanceQueryResult Invalid(string detail) => new(null, false, detail);
 }
 
 /// <summary>
@@ -21,15 +32,27 @@ public sealed record DailyFinanceQueryResult(DailyFinanceResult? Result, bool Pr
 /// the financial plan with scope=SpendableIncluded and the default period, so freeEnd is the same number), the actual facts of
 /// the days of the ISO week before the 1st (same calculator, a past period), the total balance (GET /reporting/total-amount).
 /// </summary>
-public sealed class GetDailyFinanceQueryHandler(IFinancialProjectionService projectionService, ISender sender)
+public sealed class GetDailyFinanceQueryHandler(
+    IFinancialProjectionService projectionService,
+    ISender sender,
+    IWalletScopeSource walletScopeSource,
+    IExchangeRateLookup exchangeRateLookup,
+    ICurrencyLookup currencyLookup)
     : IRequestHandler<GetDailyFinanceQuery, DailyFinanceQueryResult>
 {
     public async Task<DailyFinanceQueryResult> Handle(GetDailyFinanceQuery request, CancellationToken cancellationToken)
     {
-        var outcome = await projectionService.ProjectAsync(new ProjectionRequest(PlanScopeKind.SpendableIncluded), cancellationToken);
+        var outcome = await projectionService.ProjectAsync(
+            new ProjectionRequest(PlanScopeKind.SpendableIncluded, request.CurrencyId), cancellationToken);
         if (outcome.PrimaryWalletMissing)
         {
             return DailyFinanceQueryResult.NoPrimaryWallet;
+        }
+
+        if (request.CurrencyId is not null && outcome.Projection is null && outcome.ValidationError is { } invalid)
+        {
+            // An unknown or inactive calculation currency (the same rule as GET /reporting/financial-plan?currencyId=).
+            return DailyFinanceQueryResult.Invalid(invalid);
         }
 
         var projection = outcome.Projection
@@ -47,7 +70,7 @@ public sealed class GetDailyFinanceQueryHandler(IFinancialProjectionService proj
             facts.AddRange(tail.View?.Plan.Actual ?? []);
         }
 
-        var total = await sender.Send(new GetTotalAmountQuery(null), cancellationToken);
+        var total = await sender.Send(new GetTotalAmountQuery(null) { CurrencyId = projection.CurrencyId.Value }, cancellationToken);
         if (total is null)
         {
             return DailyFinanceQueryResult.NoPrimaryWallet;
@@ -61,8 +84,64 @@ public sealed class GetDailyFinanceQueryHandler(IFinancialProjectionService proj
                 AssignedDailyBudget = assigned.Status == DailyAssignedBudgetStatus.Applied && !assigned.Blocking ? assigned.Amount : null,
                 AssignedBudget = assigned,
             });
-        return new DailyFinanceQueryResult(result, false);
+        // Without the parameter the read model is in the report currency: nothing more to read.
+        var conversion = request.CurrencyId is null
+            ? DailyFinanceConversion.Native(projection.CurrencyId)
+            : await ConversionAsync(projection, total, cancellationToken);
+        return new DailyFinanceQueryResult(result with { Conversion = conversion }, false);
     }
+
+    /// <summary>
+    /// #138: whether the requested currency loses amounts that the report currency counts. Every rate goes through the report
+    /// currency P (ADR-0013 §6), so an amount of currency C left out in the calculation currency T although C is P or has a rate
+    /// to P is left out only for the missing rate to T: the currency is unavailable (RateMissing) and the card shows no numbers.
+    /// Amounts without a rate to P are partial in both currencies — the usual partial sum (coverage reasons), not this status.
+    /// </summary>
+    private async Task<DailyFinanceConversion> ConversionAsync(
+        FinancialProjection projection, TotalAmountDto total, CancellationToken cancellationToken)
+    {
+        var wallets = await walletScopeSource.GetWalletsWithAccountsAsync(cancellationToken);
+        var reportCurrency = wallets.Primary()?.DisplayCurrencyId ?? projection.CurrencyId;
+        var target = projection.CurrencyId;
+        if (target == reportCurrency)
+        {
+            return DailyFinanceConversion.Native(reportCurrency);
+        }
+
+        // The position amounts of the card: accounts and fund allocations of SpendableIncluded now, accounts of IncludedInTotal.
+        var excludedCurrencies = projection.Plan.Exclusions
+            .Where(e => e.Basis == PlanRateBasis.Latest && e.Item.SourceType is PlanExclusionSource.Account or PlanExclusionSource.FundAllocation)
+            .Select(e => e.CurrencyId)
+            .Concat(total.ExcludedAccounts.Select(a => new CurrencyId(a.CurrencyId)))
+            .Distinct()
+            .ToList();
+        var lost = new List<CurrencyId>();
+        foreach (var currency in excludedCurrencies)
+        {
+            if (currency == reportCurrency
+                || await exchangeRateLookup.GetLatestRateWithDateAsync(currency, reportCurrency, cancellationToken) is not null)
+            {
+                lost.Add(currency);
+            }
+        }
+
+        if (lost.Count == 0)
+        {
+            return new DailyFinanceConversion(reportCurrency, DailyFinanceConversionStatus.Converted, []);
+        }
+
+        var targetCode = await CodeAsync(target, cancellationToken);
+        var reasons = new List<string>();
+        foreach (var currency in lost)
+        {
+            reasons.Add($"Нет курса {await CodeAsync(currency, cancellationToken)} → {targetCode}");
+        }
+
+        return new DailyFinanceConversion(reportCurrency, DailyFinanceConversionStatus.RateMissing, reasons);
+    }
+
+    private async Task<string> CodeAsync(CurrencyId currencyId, CancellationToken cancellationToken) =>
+        (await currencyLookup.GetAsync(currencyId, cancellationToken))?.Code ?? currencyId.Value.ToString();
 
     /// <summary>
     /// B (R4, ADR-0020 §3; #114, ADR-0024 §4): the remaining assigned everyday limit of the plan applicable in the month of asOf —
@@ -106,11 +185,11 @@ public sealed class GetDailyFinanceQueryHandler(IFinancialProjectionService proj
             return new DailyAssignedBudget(DailyAssignedBudgetStatus.NoAssignments, assignments.PlanId, assignments.PlanName, null, []);
         }
 
-        var reasons = items.Where(i => i.Status is PlanAssignmentStatus.Conflict or PlanAssignmentStatus.NoBudget or PlanAssignmentStatus.RateMissing)
+        var reasons = items.Where(i => i.Status is PlanAssignmentStatus.Conflict or PlanAssignmentStatus.RateMissing)
             .Select(i => $"«{i.Name}»: {i.Reason}")
             .ToList();
         // What bounds the everyday spending: valued assignments, and everyday ones overlapping a budget (their own assigned limit
-        // still stands; only the forecast takes the budget). A budget link without a limit in the month bounds nothing.
+        // still stands; only the forecast takes the budget). A category limit without an amount in the month (#143) bounds nothing.
         var bounding = items.Where(i => i.Status == PlanAssignmentStatus.RateMissing
                                         || (i.Status is PlanAssignmentStatus.Ok or PlanAssignmentStatus.Conflict && i.Estimate is not null))
             .ToList();

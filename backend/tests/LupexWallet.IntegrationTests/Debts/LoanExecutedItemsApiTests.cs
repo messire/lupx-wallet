@@ -24,13 +24,13 @@ public sealed class LoanExecutedItemsApiTests(ApiTestFixture fixture) : Integrat
     private static readonly DateOnly Today = new(2027, 1, 15);
     private static readonly DateOnly First = Today.AddMonths(-3);
 
-    private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, CreditorResponse Creditor)> ArrangeAsync()
+    private async Task<(WalletResponse Wallet, Guid ExpenseTypeId, string Creditor)> ArrangeAsync()
     {
         Fixture.Factory.Clock.SetUtcNow(new DateTimeOffset(Today.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero));
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(10_000m, new DateOnly(2026, 1, 1));
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Платёж по кредиту");
-        return (wallet, expenseTypeId, await Client.CreateCreditorAsync("Банк"));
+        return (wallet, expenseTypeId, "Банк");
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class LoanExecutedItemsApiTests(ApiTestFixture fixture) : Integrat
         preview.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("isExecuted").GetBoolean())
             .Should().Equal(true, true, true, false, false, false, false, false, false, false, false, false);
 
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, First, numberOfPayments: 12);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, First, numberOfPayments: 12);
 
         loan.Schedule.Select(x => x.IsExecuted).Take(4).Should().Equal(true, true, true, false);
         loan.Schedule.Take(3).Should().OnlyContain(x => x.Status == "Paid" && x.PaidAmount.Value() == 0m && x.OutstandingAmount.Value() == 0m
@@ -70,7 +70,7 @@ public sealed class LoanExecutedItemsApiTests(ApiTestFixture fixture) : Integrat
     public async Task ExecutedItems_CannotChangeAmount_BulkFrom4th_KeepsThem_RealPaymentGoesFifoTo4th()
     {
         var (wallet, expenseTypeId, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, First, numberOfPayments: 12);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, First, numberOfPayments: 12);
 
         var single = await Client.ChangeAmountAsync(loan.Id, 0, 300m);
         single.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -100,7 +100,7 @@ public sealed class LoanExecutedItemsApiTests(ApiTestFixture fixture) : Integrat
     public async Task PutSchedule_PreservesExecutedItems_AndProtectsThem()
     {
         var (wallet, _, creditor) = await ArrangeAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 500m, First, numberOfPayments: 4);
+        var loan = await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 500m, First, numberOfPayments: 4);
         var keep = loan.Schedule.Select(x => new { x.Position, x.DueDate, Amount = x.Amount.Value() }).ToList();
 
         var withNew = await (await Client.PutScheduleAsync(loan.Id, new
@@ -135,8 +135,8 @@ public sealed class LoanExecutedItemsApiTests(ApiTestFixture fixture) : Integrat
         await ExecuteAsync(connectionString,
             "INSERT INTO reference_data.available_currencies (code, name, refreshed_at) VALUES ('MGT', 'Тестовая', now()) ON CONFLICT (code) DO NOTHING");
         var wallet = await client.CreateWalletAsync(100m, accountingStartDate: DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-1), currencyCode: "MGT");
-        var creditor = await client.CreateCreditorAsync();
-        await client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 100m, DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-2), numberOfPayments: 4);
+        var creditor = "Банк";
+        await client.CreateLoanAsync(creditor, wallet.CurrencyId, 100m, DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-2), numberOfPayments: 4);
         (await CountAsync(connectionString, "debts.loan_schedule_items WHERE is_executed")).Should().BeGreaterThan(0);
 
         using (var scope = host.Services.CreateScope())

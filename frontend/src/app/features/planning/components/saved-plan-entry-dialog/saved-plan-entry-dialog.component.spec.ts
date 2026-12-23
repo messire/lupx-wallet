@@ -114,4 +114,33 @@ describe('SavedPlanEntryDialogComponent — goal saving and debt repayment (#127
     expect(el().querySelector('[data-entry-link]')).not.toBeNull();
     expect(el().querySelector('[data-entry-panel]')).toBeNull();
   });
+
+  it('#143: a linked category takes the plan\'s own limit — required (0 is an amount), no budget of a month is involved', () => {
+    const links: unknown[] = [];
+    fixture.componentInstance.link.subscribe((event) => links.push(event));
+    fixture.componentRef.setInput('sources', { ...SOURCES, BudgetCategory: [{ id: 'cat-1', name: 'Продукты' }] });
+    fixture.componentInstance.chooseGroup('Everyday');
+    fixture.componentInstance.chooseKind('BudgetCategory');
+    fixture.componentInstance.chooseMode('link');
+    fixture.detectChanges();
+    expect(el().querySelector('[data-limit-amount]')).not.toBeNull();
+    fixture.componentInstance.chosen.set('cat-1');
+    fixture.componentInstance.submitLink();
+    fixture.detectChanges();
+    expect(links).toEqual([]);
+    expect(el().textContent).toContain('Укажите лимит в месяц');
+
+    fixture.componentInstance.limitForm.patchValue({ amount: '0' });
+    fixture.componentInstance.submitLink();
+    fixture.componentInstance.limitForm.patchValue({ amount: '100' });
+    fixture.componentInstance.submitLink();
+    expect(links).toEqual([
+      { source: { kind: 'BudgetCategory', id: 'cat-1', name: 'Продукты', amount: '0' }, where: { scope: 'template' } },
+      { source: { kind: 'BudgetCategory', id: 'cat-1', name: 'Продукты', amount: '100' }, where: { scope: 'template' } },
+    ]);
+
+    fixture.componentInstance.chooseKind('Everyday');
+    fixture.detectChanges();
+    expect(el().querySelector('[data-limit-amount]')).toBeNull();
+  });
 });

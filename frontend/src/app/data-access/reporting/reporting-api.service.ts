@@ -12,7 +12,6 @@ import {
 } from './reporting-api.models';
 import { FinancialPlan, FinancialPlanParams } from './financial-plan.models';
 import { DailyFinance } from './daily-finance.models';
-import { FundContributions } from './fund-contributions.models';
 
 /**
  * HTTP client of the Reporting module (docs/api/openapi.yaml, tag Reporting; ADR-0010 §7). Every report is computed
@@ -35,20 +34,10 @@ export class ReportingApiService {
   }
 
   /** The main page (ADR-0020 §3, R2): balances, spending, month-end amounts and the daily limit; 404 without a primary wallet. */
-  getDailyFinance(): Observable<DailyFinance> {
-    return this.http.get<DailyFinance>(`${this.baseUrl}/daily-finance`);
-  }
-
-  /** R3: open fund contributions of the shared projection from the business date to `to` (default: end of month + 2). */
-  getFundContributions(options: { fundId?: string; to?: string } = {}): Observable<FundContributions> {
-    let params = new HttpParams();
-    if (options.fundId) {
-      params = params.set('fundId', options.fundId);
-    }
-    if (options.to) {
-      params = params.set('to', options.to);
-    }
-    return this.http.get<FundContributions>(`${this.baseUrl}/fund-contributions`, { params });
+  getDailyFinance(currencyId?: string): Observable<DailyFinance> {
+    // #138: another calculation currency for the card «Финансовое положение»; without it — the report currency.
+    const params = currencyId ? new HttpParams().set('currencyId', currencyId) : undefined;
+    return this.http.get<DailyFinance>(`${this.baseUrl}/daily-finance`, { params });
   }
 
   getFreeFunds(): Observable<FreeFunds> {

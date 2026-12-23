@@ -93,59 +93,18 @@
         <a class="link" routerLink="/planning/plans" [queryParams]="view.links.matrix.query">Планы</a>
       </div>
     }
-    @if (hasWarnings()) {
-      <div class="msg" role="note">
-        <cs-icon name="alert" [size]="16" />
-        <div class="msg__b">
-          <b>Неполно</b>
-          <ul>
-            @for (entry of view.warnings.coverage; track entry.metric) {
-              <li>
-                {{ entry.text }}
-              </li>
-            }
-          </ul>
-          @if (view.warnings.exclusions.length > 0) {
-            <details>
-              <summary>Не учтено: {{ view.warnings.exclusions.length }}</summary>
-              <ul>
-                @for (item of view.warnings.exclusions; track item.key) {
-                  <li>
-                    @if (item.link; as link) {
-                      <a class="link" [routerLink]="link.path" [queryParams]="link.query">{{ item.label }}</a>
-                    } @else {
-                      {{ item.label }}
-                    }
-                    <span class="num"> {{ item.text }}</span>
-                  </li>
-                }
-              </ul>
-            </details>
-          }
-          @if (view.warnings.undatedLoans.length > 0) {
-            <ul>
-              @for (item of view.warnings.undatedLoans; track item.key) {
-                <li>
-                  <a class="link" [routerLink]="item.link?.path" [queryParams]="item.link?.query">{{ item.label }}</a>
-                  <span class="num"> {{ item.text }}</span>
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      </div>
-    }
+    <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
     <section class="ops" aria-label="Итоги периода">
       @for (card of view.cards; track card.id; let i = $index) {
-        <article class="op" [class.op--off]="card.coverage === 'Unavailable'" [attr.data-card]="card.id" [attr.aria-labelledby]="'cs-ov-' + card.id">
+        <article class="op" [attr.data-card]="card.id" [attr.aria-labelledby]="'cs-ov-' + card.id">
           <p class="op__code" aria-hidden="true">{{ code(i) }}</p>
           <h2 class="op__t" [id]="'cs-ov-' + card.id">
             {{ card.title }}
-            @if (card.coverageText) {
-              <span class="chip" [class.chip--warn]="card.coverage === 'Partial'">{{ card.coverageText }}</span>
-            }
           </h2>
+          @for (note of card.notes; track note.key) {
+            <p class="lw-value-note" [class.lw-value-note--warning]="note.tone === 'warning'" data-card-note>{{ note.text }}</p>
+          }
           <dl class="op__vals">
             @for (value of card.values; track value.key) {
               <div [attr.data-line]="value.key">

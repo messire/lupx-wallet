@@ -1,3 +1,4 @@
+import { shownToast, shownToasts } from '@shared/ui/toast/toast.testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -499,9 +500,8 @@ describe('TransfersComponent', () => {
     expect(component.restoreError()).toBe('Перевод не удалён.');
     expect(component.successMessage()).toBeNull();
     expect(component.isRestoring()).toBe(false);
-    const toast = (fixture.nativeElement as HTMLElement).querySelector('app-toast .app-toast') as HTMLElement;
-    expect(toast.textContent).toContain('Перевод не удалён.');
-    expect(toast.getAttribute('role')).toBe('alert');
+    // #135: an error toast of the app-wide layer (announced as an alert by its capsule).
+    expect(shownToast('Перевод не удалён.')?.tone).toBe('error');
   });
 
   it('does not reload the list when a delete or restore fails with a non-conflict error', () => {

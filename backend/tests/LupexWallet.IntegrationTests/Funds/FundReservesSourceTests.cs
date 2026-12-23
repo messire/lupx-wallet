@@ -20,8 +20,8 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var wallet = await Client.CreateWalletAsync(initialBalanceAmount: 1000m);
         var expenseTypeId = await Client.CreateOperationTypeIdAsync("Expense", "Погашение");
-        var creditor = await Client.CreateCreditorAsync();
-        var loanId = (await Client.CreateLoanAsync(creditor.Id, wallet.CurrencyId, 1000m)).Id;
+        var creditor = "Банк";
+        var loanId = (await Client.CreateLoanAsync(creditor, wallet.CurrencyId, 1000m)).Id;
 
         var first = await Client.CreateFundAsync(wallet.CurrencyId, 500m, name: "Первый");
         await Client.ReserveFundAsync(first.Id, wallet.Id, 300m);

@@ -168,7 +168,7 @@ describe('PlanningStateService', () => {
     const at = (path: string) => affectsFinancialPlan({ method: 'POST', url: `${environment.apiBaseUrl}${path}` });
     expect(at('/operations')).toBe(true);
     expect(at('/loans/l-1/payments')).toBe(true);
-    expect(at('/funds/f-1/reserve-plans')).toBe(true);
+    expect(at('/funds/f-1/allocations')).toBe(true);
     expect(at('/budgets/b-1/limits/c-1')).toBe(true);
     expect(at('/expense-categories/c-1')).toBe(true);
     expect(at('/expense-categories/c-1/operation-types')).toBe(true);

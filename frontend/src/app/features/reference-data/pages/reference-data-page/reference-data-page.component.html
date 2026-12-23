@@ -14,7 +14,7 @@
   />
 
   @if (successMessage(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
 
   @if (actionError()) {
@@ -183,7 +183,6 @@
   <nav class="panel related" aria-label="Связанные справочники">
     <p class="metadata related__text">Другие справочники ведутся там, где используются:</p>
     <a class="text-link" routerLink="/planning/budgets">Категории расходов — Бюджеты и планы расходов</a>
-    <a class="text-link" routerLink="/obligations/creditors">Кредиторы — Цели и обязательства</a>
     <a class="text-link" routerLink="/settings/exchange-rates">Курсы валют</a>
   </nav>
 

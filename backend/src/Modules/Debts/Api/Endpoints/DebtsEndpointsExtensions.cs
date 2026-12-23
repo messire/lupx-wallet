@@ -11,47 +11,13 @@ using Microsoft.AspNetCore.Routing;
 
 namespace LupexWallet.Debts.Api;
 
-/// <summary>HTTP endpoints of the Debts module (docs/api/openapi.yaml, tags Creditors, Loans).</summary>
+/// <summary>HTTP endpoints of the Debts module (docs/api/openapi.yaml, tag Loans).</summary>
 public static class DebtsEndpointsExtensions
 {
     public static IEndpointRouteBuilder MapDebtsEndpoints(this IEndpointRouteBuilder app)
     {
-        MapCreditors(app);
         MapLoans(app);
         return app;
-    }
-
-    private static void MapCreditors(IEndpointRouteBuilder app)
-    {
-        var group = app.MapGroup("/creditors").WithTags("Creditors");
-
-        group.MapGet("/", async (
-            ISender sender, CancellationToken ct,
-            [FromQuery] bool includeInactive = false, [FromQuery] string? cursor = null, [FromQuery] int limit = 20) =>
-        {
-            var page = await sender.Send(new ListCreditorsQuery(includeInactive, cursor, limit), ct);
-            return Results.Ok(new CreditorPageResponse(page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore)));
-        }).WithName("listCreditors");
-
-        group.MapPost("/", ([FromBody] CreditorCreateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
-        {
-            var dto = await sender.Send(new CreateCreditorCommand(request.Name), ct);
-            return Results.Created($"/api/v1/creditors/{dto.Id}", ToResponse(dto));
-        })).WithName("createCreditor");
-
-        group.MapPatch("/{id:guid}", (Guid id, [FromBody] CreditorUpdateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
-            Results.Ok(ToResponse(await sender.Send(new RenameCreditorCommand(id, request.Name), ct)))))
-            .WithName("renameCreditor");
-
-        group.MapPost("/{id:guid}/deactivate", (Guid id, ISender sender, CancellationToken ct) => Execute(async () =>
-            Results.Ok(ToResponse(await sender.Send(new DeactivateCreditorCommand(id), ct)))))
-            .WithName("deactivateCreditor");
-
-        group.MapDelete("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => Execute(async () =>
-        {
-            await sender.Send(new DeleteCreditorCommand(id), ct);
-            return Results.NoContent();
-        }, $"/api/v1/creditors/{id}")).WithName("deleteCreditor");
     }
 
     private static void MapLoans(IEndpointRouteBuilder app)
@@ -60,11 +26,15 @@ public static class DebtsEndpointsExtensions
 
         group.MapGet("/", async (
             ISender sender, CancellationToken ct,
-            [FromQuery] Guid? creditorId = null, [FromQuery] string? cursor = null, [FromQuery] int limit = 20) =>
+            [FromQuery] string? creditorName = null, [FromQuery] string? cursor = null, [FromQuery] int limit = 20) =>
         {
-            var page = await sender.Send(new ListLoansQuery(creditorId, cursor, limit), ct);
+            var page = await sender.Send(new ListLoansQuery(creditorName, cursor, limit), ct);
             return Results.Ok(new LoanPageResponse(page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore)));
         }).WithName("listLoans");
+
+        group.MapGet("/creditor-names", async (ISender sender, CancellationToken ct) =>
+            Results.Ok(new LoanCreditorNamesResponse(await sender.Send(new ListLoanCreditorNamesQuery(), ct))))
+            .WithName("listLoanCreditorNames");
 
         group.MapPost("/", ([FromBody] LoanCreateRequest request, ISender sender, CancellationToken ct) => Execute(async () =>
         {
@@ -73,14 +43,14 @@ public static class DebtsEndpointsExtensions
                 throw new LoanAmountToRepayNotEditableException();
             }
 
-            if (request is not { CreditorId: { } creditorId, CurrencyId: { } currencyId }
+            if (request is not { CurrencyId: { } currencyId }
                 || Terms(request.MonthlyPaymentAmount, request.FirstPaymentDate, request.NumberOfPayments, request.LastPaymentDate) is not { } terms)
             {
-                return MissingFields("creditorId, name, currencyId, monthlyPaymentAmount, firstPaymentDate");
+                return MissingFields("creditorName, name, currencyId, monthlyPaymentAmount, firstPaymentDate");
             }
 
             var dto = await sender.Send(
-                new CreateLoanCommand(creditorId, request.Name ?? string.Empty, currencyId, terms)
+                new CreateLoanCommand(request.CreditorName ?? string.Empty, request.Name ?? string.Empty, currencyId, terms)
                 {
                     DefaultWalletId = request.DefaultWalletId,
                     ExpenseOperationTypeId = request.ExpenseOperationTypeId,
@@ -114,13 +84,8 @@ public static class DebtsEndpointsExtensions
                 throw new LoanAmountToRepayNotEditableException();
             }
 
-            if (request is not { CreditorId: { } creditorId })
-            {
-                return MissingFields("creditorId, name");
-            }
-
             var dto = await sender.Send(
-                new UpdateLoanCommand(id, creditorId, request.Name ?? string.Empty, request.StartDate)
+                new UpdateLoanCommand(id, request.CreditorName ?? string.Empty, request.Name ?? string.Empty, request.StartDate)
                 {
                     DefaultWalletId = request.DefaultWalletId,
                     ExpenseOperationTypeId = request.ExpenseOperationTypeId,
@@ -276,7 +241,6 @@ public static class DebtsEndpointsExtensions
 
     private static MoneyResponse Money(decimal amount, Guid currencyId) => new(amount.ToString(CultureInfo.InvariantCulture), currencyId);
 
-    private static CreditorResponse ToResponse(CreditorDto dto) => new(dto.Id, dto.Name, dto.IsActive);
 
     private static PaymentResponse ToResponse(PaymentDto dto, Guid currencyId) => new(
         dto.OperationId, dto.WalletId, Money(dto.Amount, currencyId), dto.PaymentDate,
@@ -298,7 +262,7 @@ public static class DebtsEndpointsExtensions
             r.NewAmount is { } n ? Money(n, dto.CurrencyId) : null, Money(r.PaidAmount, dto.CurrencyId), r.Status, r.Affected, r.IsExecuted)).ToList());
 
     private static LoanResponse ToResponse(LoanDto dto) => new(
-        dto.Id, dto.CreditorId, dto.Name, dto.CurrencyId,
+        dto.Id, dto.CreditorName, dto.Name, dto.CurrencyId,
         Money(dto.AmountToRepay, dto.CurrencyId), Money(dto.PaidAmount, dto.CurrencyId),
         Money(dto.RemainingAmount, dto.CurrencyId), Money(dto.ScheduledAmount, dto.CurrencyId),
         dto.StartDate, dto.Status, dto.NextPayment is { } next ? ToResponse(next, dto.CurrencyId) : null,

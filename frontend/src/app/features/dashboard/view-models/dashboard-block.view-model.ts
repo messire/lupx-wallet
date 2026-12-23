@@ -1,6 +1,6 @@
 /**
  * State shared by the block slots of «Обзор» (`dashboard.payments`, `dashboard.forecast`, `dashboard.wallets`,
- * `dashboard.funds`, `dashboard.budget`, `dashboard.recent`; ADR-0015 §4). Every block loads independently
+ * `dashboard.funds`, `dashboard.budget`; ADR-0015 §4). Every block loads independently
  * (06-frontend-and-api.md «Data fetching»), so every view model carries its own request state.
  *
  * - `loading` — the first request is running (never shown as zeros);

@@ -138,7 +138,7 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
     expect(el().querySelector('[data-main-page]')?.textContent).toContain('Совпадает');
   });
 
-  it('shows the fact and forecast of the rows without a plan of a sum (a Surplus fund) and the deviation over the rows with a plan', () => {
+  it('shows the fact and forecast of the rows without a plan of a sum (a legacy fund link, #139) and the deviation over the rows with a plan', () => {
     const goals = { group: 'Goals' as const, amounts: amounts({ planned: '1000', actual: '1500', deviation: '100', forecast: '1500', forecastDeviation: '100', withoutPlan: { actual: '400', forecast: '400', unavailable: { actual: null, forecast: null } } }), effectiveAssigned: '1000' };
     const base = planFact();
     const months = base.months.map((m) => (m.month === '2026-12' ? { ...m, groups: [goals], reserve: goals.amounts } : m));
@@ -233,5 +233,38 @@ describe('SavedPlanMatrixComponent — «План/факт» (#115/#116)', () =>
 
   it('#126: no debt queue panel without a debt repayment item', () => {
     expect(el().querySelector('[data-debt-queue-panel]')).toBeNull();
+  });
+
+  // #142 (ADR-0031)
+  it('#142: no «Неполно» badge and no tooltip — the reasons of the month are text, the free balance has its own note, the issues their actions', () => {
+    const base = planFact();
+    const months = base.months.map((month) =>
+      month.month === '2026-12' ? { ...month, coverage: { status: 'Partial' as const, reasons: ['Строки расходятся с итогами месяца'] } } : month,
+    );
+    fixture.componentRef.setInput('matrix', { ...base, coverage: { status: 'Partial', reasons: ['Строки расходятся с итогами месяца'] }, months });
+    fixture.componentRef.setInput('issueView', {
+      issues: [
+        {
+          key: 'reason:RowsNotReconciled',
+          text: 'Строки расходятся с итогами месяца',
+          effects: ['План/факт: дек 2026'],
+          items: [],
+          actions: [],
+          status: null,
+          busy: false,
+          rate: null,
+        },
+      ],
+      freeNotes: new Map([['2027-01', { text: 'не учтено 200 EUR — нет курса EUR → USD', tone: 'warning' }]]),
+    });
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent?.toLowerCase()).not.toContain('неполно');
+    expect(el.querySelector('[data-plan-fact] [data-issue]')?.textContent).toContain('Строки расходятся с итогами месяца');
+    expect(el.querySelector('[data-plan-fact] [data-issue-effects]')?.textContent).toContain('План/факт: дек 2026');
+    expect(el.querySelector('[data-drilldown] [data-coverage-reasons]')?.textContent).toBe('Строки расходятся с итогами месяца');
+    expect(el.querySelector('[data-drilldown] .grid-head [title]')).toBeNull();
+    const notes = Array.from(el.querySelectorAll('[data-free-note]'));
+    expect(notes.map((note) => [note.closest('td')?.getAttribute('data-month'), note.textContent])).toEqual([['2027-01', 'не учтено 200 EUR — нет курса EUR → USD']]);
   });
 });

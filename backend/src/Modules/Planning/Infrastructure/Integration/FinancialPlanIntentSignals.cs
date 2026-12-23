@@ -1,6 +1,5 @@
 using System.Threading.Channels;
 using System.Transactions;
-using LupexWallet.Budgeting.Domain;
 using LupexWallet.BuildingBlocks.Infrastructure;
 using LupexWallet.Debts.Domain;
 using LupexWallet.Funds.Domain;
@@ -82,20 +81,7 @@ public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQu
     // Funds
     INotificationHandler<DomainEventNotification<FundUpdated>>,
     INotificationHandler<DomainEventNotification<FundClosed>>,
-    INotificationHandler<DomainEventNotification<FundDeleted>>,
-    INotificationHandler<DomainEventNotification<FundReservePlanCreated>>,
-    INotificationHandler<DomainEventNotification<FundReservePlanUpdated>>,
-    INotificationHandler<DomainEventNotification<FundReservePlanDeleted>>,
-    INotificationHandler<DomainEventNotification<FundContributionChanged>>,
-    // Budgeting
-    INotificationHandler<DomainEventNotification<BudgetCreated>>,
-    INotificationHandler<DomainEventNotification<BudgetDeleted>>,
-    INotificationHandler<DomainEventNotification<BudgetCategoryLimitSet>>,
-    INotificationHandler<DomainEventNotification<BudgetCategoryLimitRemoved>>,
-    INotificationHandler<DomainEventNotification<BudgetMonthSelectionChanged>>,
-    INotificationHandler<DomainEventNotification<ExpenseCategoryUpdated>>,
-    INotificationHandler<DomainEventNotification<ExpenseCategoryDeactivated>>,
-    INotificationHandler<DomainEventNotification<ExpenseCategoryDeleted>>
+    INotificationHandler<DomainEventNotification<FundDeleted>>
 {
     private Task Source(FinancialPlanItemKind kind, Guid? sourceId, bool isExplicit = false)
     {
@@ -129,8 +115,6 @@ public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQu
         await Source(FinancialPlanItemKind.Fund, id.Value, isExplicit);
     }
 
-    private Task Budget(ExpenseCategoryId? category) => Source(FinancialPlanItemKind.BudgetCategory, category?.Value);
-
     public Task Handle(DomainEventNotification<PlannedTransactionCreated> n, CancellationToken ct) => Planned(n.DomainEvent.PlannedTransactionId);
     public Task Handle(DomainEventNotification<PlannedTransactionUpdated> n, CancellationToken ct) => Planned(n.DomainEvent.PlannedTransactionId);
     public Task Handle(DomainEventNotification<PlannedTransactionFinished> n, CancellationToken ct) => Planned(n.DomainEvent.PlannedTransactionId);
@@ -151,27 +135,12 @@ public sealed class FinancialPlanIntentEventHandlers(FinancialPlanIntentSignalQu
     public Task Handle(DomainEventNotification<LoanScheduleChanged> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
     public Task Handle(DomainEventNotification<LoanCancelled> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
     public Task Handle(DomainEventNotification<LoanDeleted> n, CancellationToken ct) => Loan(n.DomainEvent.LoanId);
-    public Task Handle(DomainEventNotification<FundUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, n.DomainEvent.PlanningChanged, ct);
+    // #139: a fund has no contribution schedule any more — a change of the fund is not an explicit change of a planned intent.
+    public Task Handle(DomainEventNotification<FundUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, false, ct);
     // Review S3/S4 (R3): closing or deleting a fund ends its schedule — an explicit change of its planning from the date of the
     // capture (the keys of the passed dates and the executed keys stay).
     public Task Handle(DomainEventNotification<FundClosed> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
     public Task Handle(DomainEventNotification<FundDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
-    public Task Handle(DomainEventNotification<FundReservePlanCreated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
-    public Task Handle(DomainEventNotification<FundReservePlanUpdated> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
-    public Task Handle(DomainEventNotification<FundReservePlanDeleted> n, CancellationToken ct) => Fund(n.DomainEvent.FundId, true, ct);
-
-    public Task Handle(DomainEventNotification<FundContributionChanged> n, CancellationToken ct) => Fund(
-        n.DomainEvent.FundId,
-        n.DomainEvent.Change is FundContributionChange.RemainderCancelled or FundContributionChange.RemainderRestored, ct);
-
-    public Task Handle(DomainEventNotification<BudgetCreated> n, CancellationToken ct) => Budget(null);
-    public Task Handle(DomainEventNotification<BudgetDeleted> n, CancellationToken ct) => Budget(null);
-    public Task Handle(DomainEventNotification<BudgetCategoryLimitSet> n, CancellationToken ct) => Budget(n.DomainEvent.ExpenseCategoryId);
-    public Task Handle(DomainEventNotification<BudgetCategoryLimitRemoved> n, CancellationToken ct) => Budget(n.DomainEvent.ExpenseCategoryId);
-    public Task Handle(DomainEventNotification<BudgetMonthSelectionChanged> n, CancellationToken ct) => Budget(null);
-    public Task Handle(DomainEventNotification<ExpenseCategoryUpdated> n, CancellationToken ct) => Budget(n.DomainEvent.ExpenseCategoryId);
-    public Task Handle(DomainEventNotification<ExpenseCategoryDeactivated> n, CancellationToken ct) => Budget(n.DomainEvent.ExpenseCategoryId);
-    public Task Handle(DomainEventNotification<ExpenseCategoryDeleted> n, CancellationToken ct) => Budget(n.DomainEvent.ExpenseCategoryId);
 }
 
 /// <summary>Registers the queue, the subscribers (MediatR scans only *.Application assemblies) and the background capture.</summary>

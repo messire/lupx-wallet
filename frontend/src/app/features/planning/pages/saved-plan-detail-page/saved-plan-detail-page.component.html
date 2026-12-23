@@ -94,6 +94,8 @@
             [busy]="editorLocked()"
             [saveState]="saveState()"
             [templateKeys]="templateKeys()"
+            [issueView]="issueView()"
+            (issueAction)="onIssueAction($event)"
             (monthSelected)="selectMonth($event)"
             (add)="openEntry($event)"
             (rowEdit)="editRow($event)"
@@ -102,12 +104,20 @@
         </div>
       } @else {
         <div id="panel-plan-fact" role="tabpanel" aria-labelledby="tab-plan-fact">
-          <app-saved-plan-matrix [matrix]="model" [currencyCode]="planCurrencyCode()" [currencies]="currencies()" [selectedMonth]="month()" (monthSelected)="selectMonth($event)" />
+          <app-saved-plan-matrix [matrix]="model" [issueView]="issueView()" (issueAction)="onIssueAction($event)" [currencyCode]="planCurrencyCode()" [currencies]="currencies()" [selectedMonth]="month()" (monthSelected)="selectMonth($event)" />
         </div>
       }
     } @else {
       <app-loading-state label="Расчёт плана…"><app-skeleton height="240px" /></app-loading-state>
     }
+
+    <app-manual-rate-dialog
+      [rate]="rateActions.dialog()?.rate ?? null"
+      [saving]="rateActions.saving()"
+      [error]="rateActions.dialogError()"
+      (save)="rateActions.save($event, recalculateIssues)"
+      (closed)="rateActions.closeDialog()"
+    />
 
     <app-saved-plan-entry-dialog
       [target]="entryTarget()"

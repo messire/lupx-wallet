@@ -9,10 +9,10 @@
   </header>
 
   @if (successMessage(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
+    <app-toast [message]="message" tone="success" (dismissed)="successMessage.set(null)" />
   }
   @if (actionError(); as message) {
-    <app-toast class="page-toast" [message]="message" tone="error" [autoDismiss]="false" (dismissed)="actionError.set(null)" />
+    <app-toast [message]="message" tone="error" [autoDismiss]="false" (dismissed)="actionError.set(null)" />
   }
   @if (lookupsError(); as message) {
     <app-error-state [message]="message" (retry)="loadLookups()" />
@@ -51,10 +51,10 @@
 
   <form class="toolbar" [formGroup]="filterForm" (ngSubmit)="loadLoans()">
     <app-field label="Кредитор" class="toolbar__field">
-      <app-select formControlName="creditorId">
+      <app-select formControlName="creditorName" data-testid="loans-creditor-filter">
         <app-select-option value="" label="— все —" />
-        @for (creditor of creditors(); track creditor.id) {
-          <app-select-option [value]="creditor.id" [label]="creditor.name" />
+        @for (name of creditorNames(); track name) {
+          <app-select-option [value]="name" [label]="name" />
         }
       </app-select>
     </app-field>
@@ -76,7 +76,7 @@
   >
     @if (formState()) {
       <app-obligation-form
-        [creditors]="creditors()"
+        [creditorNames]="creditorNames()"
         [currencies]="currencies()"
         [wallets]="wallets()"
         [expenseTypes]="expenseTypes()"
@@ -85,12 +85,9 @@
         [errorMessage]="submitError()"
         (save)="saveLoan($event)"
         (cancel)="closeForm()"
-        (createCreditorRequested)="creditorDialogOpen.set(true)"
       />
     }
   </app-dialog>
-
-  <app-creditor-create-dialog [open]="creditorDialogOpen()" (created)="onCreditorCreated($event)" (dismissed)="creditorDialogOpen.set(false)" />
 
   <!-- Действия строки -->
   <app-dialog [open]="rowActionsLoan() !== null" titleText="Действия с кредитом" size="sm" (dismissRequested)="closeRowActions()" (closed)="onRowActionsClosed()">
@@ -185,7 +182,7 @@
       }
       <dl class="detail-list">
         <dt>Кредитор</dt>
-        <dd>{{ creditorName(loan.creditorId) }}</dd>
+        <dd>{{ loan.creditorName }}</dd>
         <dt>Дата начала</dt>
         <dd>{{ formatDate(loan.startDate) }}</dd>
         <dt>Сумма к погашению</dt>

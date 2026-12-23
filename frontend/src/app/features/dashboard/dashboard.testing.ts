@@ -209,6 +209,7 @@ export function dailyFinanceFixture(overrides: Partial<DailyFinance> = {}): Dail
     ratesAsOfDate: '2026-12-12',
     rateSource: 'Frankfurter',
     assignedBudget: { status: 'NoPlan', planId: null, planName: null, amount: null, reasons: [] },
+    conversion: { reportCurrencyId: 'c-usd', status: 'Native', reasons: [] },
     ...overrides,
   };
 }

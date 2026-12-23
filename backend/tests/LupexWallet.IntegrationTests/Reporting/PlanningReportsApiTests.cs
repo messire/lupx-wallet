@@ -153,8 +153,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
         var wallet = await Client.CreateWalletAsync(1000m, currencyId: eur.Id, name: "Основной");
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 600m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, eur.Id, 600m);
         var linked = await CreateFundAsync(eur.Id, loanId: loan.Id, name: "На кредит");
         await ReserveAsync(linked.Id, wallet.Id, 300m);
 
@@ -180,8 +180,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
         var usd = await Client.CreateCurrencyAsync("USD");
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 100m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, eur.Id, 100m);
 
         (await Client.PostAsJsonAsync("/api/v1/funds", new { Name = "x", TargetAmount = "10", CurrencyId = eur.Id, LinkedLoanId = Guid.NewGuid() }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -237,8 +237,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         var eur = await Client.CreateCurrencyAsync("EUR");
         await Client.CreateWalletAsync(1000m, currencyId: eur.Id, name: "Основной");
         await PlanMonthlyExpenseAsync(eur.Id, 400m, Today.AddDays(1));
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 300m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, eur.Id, 300m);
         (await Client.PutScheduleAsync(loan.Id, new
         {
             Items = new[]
@@ -270,8 +270,8 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
         var wallet = await Client.CreateWalletAsync(2000m, currencyId: eur.Id, name: "Основной");
-        var creditor = await Client.CreateCreditorAsync();
-        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 1000m);
+        var creditor = "Банк";
+        var loan = await Client.CreateLoanAsync(creditor, eur.Id, 1000m);
         (await Client.PutScheduleAsync(loan.Id, new
         {
             Items = new[]
@@ -309,9 +309,9 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await Client.CreateWalletAsync(0m, currencyId: eur.Id, name: "Основной");
         await Client.CreateWalletAsync(0m, currencyId: usd.Id, name: "USD");
         (await Client.PostAsync("/api/v1/exchange-rates/refresh", null)).StatusCode.Should().Be(HttpStatusCode.OK);
-        var bank = await Client.CreateCreditorAsync("Банк");
-        await Client.CreateLoanAsync(bank.Id, eur.Id, 1000m);
-        await Client.CreateLoanAsync(bank.Id, usd.Id, 50m);
+        var bank = "Банк";
+        await Client.CreateLoanAsync(bank, eur.Id, 1000m);
+        await Client.CreateLoanAsync(bank, usd.Id, 50m);
 
         var report = await GetOkAsync<DebtsSummary>("/api/v1/reporting/debts-summary");
 
@@ -332,9 +332,9 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         await Client.CreateWalletAsync(1000m, currencyId: eur.Id, name: "Основной");
         var start = Today.AddDays(1);
         await PlanMonthlyExpenseAsync(eur.Id, 400m, start);
-        var creditor = await Client.CreateCreditorAsync();
+        var creditor = "Банк";
         var firstLoanPayment = Today.AddDays(15);
-        var loan = await Client.CreateLoanAsync(creditor.Id, eur.Id, 300m, firstLoanPayment, numberOfPayments: 3);
+        var loan = await Client.CreateLoanAsync(creditor, eur.Id, 300m, firstLoanPayment, numberOfPayments: 3);
 
         var forecast = await GetOkAsync<Forecast>("/api/v1/reporting/cash-flow-forecast");
 

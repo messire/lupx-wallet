@@ -22,7 +22,6 @@ public sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
             // R3 (ADR-0020 §4): strategy, priority and the automatic schedule.
             table.HasCheckConstraint("ck_funds_strategy", "strategy IN ('Manual', 'Fixed', 'Deadline', 'Surplus')");
             table.HasCheckConstraint("ck_funds_priority", "priority BETWEEN 0 AND 100");
-            table.HasCheckConstraint("ck_funds_deadline_target_date", "strategy <> 'Deadline' OR target_date IS NOT NULL");
             table.HasCheckConstraint(
                 "ck_funds_contribution_schedule",
                 "(strategy = 'Manual' AND contribution_wallet_id IS NULL AND contribution_currency_id IS NULL AND contribution_day IS NULL "

@@ -14,6 +14,11 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
   </ItemGroup>
 
+  <!-- #166 (ADR-0033): Google owner sign-in — OIDC discovery/JWKS and id_token validation. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\SharedKernel\LupexWallet.SharedKernel.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Infrastructure\LupexWallet.BuildingBlocks.Infrastructure.csproj" />

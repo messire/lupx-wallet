@@ -57,4 +57,15 @@ describe('authInterceptor', () => {
     expect(TestBed.inject(AuthService).getToken()).toBe('jwt');
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it('a refused identify code (400) keeps the owner signed in and carries the bearer token', () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    http.post(`${api}/auth/google/identify/exchange`, {}).subscribe({ error: () => undefined });
+    const request = controller.expectOne(`${api}/auth/google/identify/exchange`);
+    expect(request.request.headers.get('Authorization')).toBe('Bearer jwt');
+    request.flush({ title: 'Invalid or expired sign-in code' }, { status: 400, statusText: 'Bad Request' });
+
+    expect(TestBed.inject(AuthService).getToken()).toBe('jwt');
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });

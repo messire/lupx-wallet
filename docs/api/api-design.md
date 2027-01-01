@@ -40,8 +40,8 @@
 3. Вход через Google (анонимно, authorization code + PKCE):
    - `POST /api/v1/auth/google/start { returnUri, codeChallenge }` → `{ authorizationUrl }`; `returnUri` — точное совпадение с `Auth:Google:FrontendRedirectUris` (иначе `400`), `codeChallenge` — base64url SHA-256 (43 символа); `403` — Google выключен; `503` — провайдер недоступен.
    - `GET /api/v1/auth/google/callback?state&code|error` — адрес, зарегистрированный в Google; `302` на `returnUri#code=<одноразовый код>` или `returnUri#error=<код>` (`cancelled`, `not_owner`, `not_bound`, `invalid_state`, `invalid_token`, `provider_rejected`, `provider_unavailable`, `busy`). Токенов в URL нет.
-   - `POST /api/v1/auth/google/exchange { code, codeVerifier }` → `{ token, expiresAt }` (тот же `LoginResponse`, `amr=google`); код одноразовый, ≈60 с, привязан к PKCE вкладки; иначе `401` (`invalid-sign-in-code`).
-4. Получение subject владельцем (только owner JWT, ничего не привязывает и токен не выдаёт): `POST /api/v1/auth/google/identify/start` (тело как у `start`) и `POST /api/v1/auth/google/identify/exchange { code, codeVerifier }` → `{ issuer, subject, email }`.
+   - `POST /api/v1/auth/google/exchange { code, codeVerifier }` → `{ token, expiresAt }` (тот же `LoginResponse`, `amr=google`); код одноразовый, ≈60 с, привязан к PKCE вкладки; иначе `400` (`invalid-sign-in-code`) — не `401`, чтобы отказ в коде не выглядел как потеря сессии.
+4. Получение subject владельцем (только owner JWT, ничего не привязывает и токен не выдаёт): `POST /api/v1/auth/google/identify/start` (тело как у `start`) и `POST /api/v1/auth/google/identify/exchange { code, codeVerifier }` → `{ issuer, subject, email }`; отклонённый код — `400`.
 5. Все остальные эндпоинты требуют `Authorization: Bearer <token>` (схема `BearerAuth` в OpenAPI). В `GoogleOnly` токен без `amr=google` — `401`.
 6. `429 Too Many Requests` — на `/auth/login` (защита от подбора пароля) и на каждом `/auth/google/*` (окно `Auth:Google:RateLimitPerMinute`).
 

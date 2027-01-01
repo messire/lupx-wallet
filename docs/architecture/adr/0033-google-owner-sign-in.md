@@ -48,7 +48,10 @@
 
 ### 6. Прочие меры
 
-- Rate limits: прежний лимит `/auth/login` не ослаблен; каждый Google-эндпоинт — отдельное окно `Auth:Google:RateLimitPerMinute` (по умолчанию 20/мин на хост).
+- Rate limits: прежний лимит `/auth/login` не ослаблен; каждый Google-эндпоинт — отдельное окно `Auth:Google:RateLimitPerMinute` (по умолчанию 20/мин на хост). Окна общие на весь хост, а не на клиента (за прокси Railway адрес клиента недостоверен): посторонний может исчерпать окно `start` и на время атаки не дать владельцу войти. Это отказ в обслуживании, не обход проверки. Резерв — временно `Auth__Mode=Transition` и вход паролем (нужен `Auth__PasswordHash`).
+- Отклонённый одноразовый код на `/auth/google/exchange` и `/auth/google/identify/exchange` — `400`, не `401`: SPA не должен завершать сессию владельца из-за просроченного кода идентификации.
+- Ошибки обращения к token endpoint Google (недоступен, таймаут, нечитаемый ответ) возвращают браузер в SPA с `#error=provider_unavailable` / `provider_rejected`, а не `500`.
+- Адреса возврата — только точный список `FrontendRedirectUris`. Preview-сборки Vercel с адресом на каждую ветку в список не входят: для них `POST /auth/google/start` отвечает `400`, вход через Google там недоступен (пароль — только если режим его разрешает).
 - Ошибки для SPA — только коды (`cancelled`, `not_owner`, `not_bound`, `invalid_state`, `invalid_token`, `provider_rejected`, `provider_unavailable`, `busy`), без деталей; в логах нет токенов и секретов.
 - Зависимость одна: `Microsoft.IdentityModel.Protocols.OpenIdConnect` (та же линия IdentityModel, что и JWT-пакеты).
 - Frontend: кнопка «Войти через Google», страница `/auth/callback`, 401 на запросе с токеном завершает сессию и открывает вход; после истечения срока — снова Google SSO. Хранение токена (localStorage до `expiresAt`) не менялось.

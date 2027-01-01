@@ -169,8 +169,9 @@ public sealed class GoogleOidcClient
         {
             response = await _httpClientFactory.CreateClient(HttpClientName).SendAsync(request, cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (IsProviderFailure(ex, cancellationToken))
         {
+            // Unreachable or timed out (HttpClient.Timeout surfaces as TaskCanceledException without our cancellation).
             throw new GoogleSignInException("provider_unavailable", "The token endpoint is unreachable.", ex);
         }
 
@@ -181,12 +182,24 @@ public sealed class GoogleOidcClient
                 throw new GoogleSignInException("provider_rejected", $"The token endpoint answered {(int)response.StatusCode}.");
             }
 
-            var body = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken);
+            TokenResponse? body;
+            try
+            {
+                body = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken);
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException || IsProviderFailure(ex, cancellationToken))
+            {
+                throw new GoogleSignInException("provider_rejected", "The token response is not readable JSON.", ex);
+            }
+
             return string.IsNullOrEmpty(body?.IdToken)
                 ? throw new GoogleSignInException("provider_rejected", "The token response has no id_token.")
                 : body.IdToken;
         }
     }
+
+    private static bool IsProviderFailure(Exception ex, CancellationToken cancellationToken) =>
+        ex is HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested);
 
     private static bool IsEmailVerified(JsonWebToken token)
     {

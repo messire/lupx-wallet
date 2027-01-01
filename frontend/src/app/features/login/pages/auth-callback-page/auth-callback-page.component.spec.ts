@@ -69,6 +69,20 @@ describe('AuthCallbackComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('a refused identify code (400) shows the error on the owner page and keeps the session', () => {
+    localStorage.setItem('lupexwallet.auth.token', 'jwt');
+    localStorage.setItem('lupexwallet.auth.expiresAt', new Date(Date.now() + 3_600_000).toISOString());
+    sessionStorage.setItem(GOOGLE_VERIFIER_STORAGE_KEY, 'v'.repeat(43));
+    sessionStorage.setItem(GOOGLE_PURPOSE_STORAGE_KEY, 'identify');
+    open('#code=one-time');
+    httpMock
+      .expectOne(`${environment.apiBaseUrl}/auth/google/identify/exchange`)
+      .flush({ title: 'Invalid or expired sign-in code' }, { status: 400, statusText: 'Bad Request' });
+
+    expect(TestBed.inject(AuthService).getToken()).toBe('jwt');
+    expect(navigateByUrl).toHaveBeenCalledWith('/auth/google-account', { replaceUrl: true, state: { error: 'expired' } });
+  });
+
   it('a cancelled or refused sign-in goes back to the login page with the error code', () => {
     open('#error=cancelled');
 

@@ -97,7 +97,7 @@ test('a code the server refuses (used, expired, foreign) asks to sign in again',
   await mockConfig(page, { passwordEnabled: false, googleEnabled: true });
   await mockStart(page, 'code=used-code');
   await page.route('**/api/v1/auth/google/exchange', (route) =>
-    route.fulfill({ status: 401, json: { title: 'Invalid or expired sign-in code' } }),
+    route.fulfill({ status: 400, json: { title: 'Invalid or expired sign-in code' } }),
   );
   await page.goto('/login');
 

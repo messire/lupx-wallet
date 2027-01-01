@@ -43,6 +43,12 @@ public sealed class FakeOidcProvider : HttpMessageHandler
     public int TokenRequests { get; private set; }
     public bool Unavailable { get; set; }
 
+    /// <summary>Fault of the token endpoint only: "timeout" (like HttpClient.Timeout) or "malformed" (200 with broken JSON).</summary>
+    public string? TokenEndpointFault { get; set; }
+
+    /// <summary>The last id_token the provider issued (to prove it is not accepted as a Wallet bearer).</summary>
+    public string? LastIdToken { get; private set; }
+
     /// <summary>Plays the browser at the provider: the user signs in and the provider issues a code for this request.</summary>
     public string Authorize(string authorizationUrl, FakeIdentity identity)
     {
@@ -81,6 +87,17 @@ public sealed class FakeOidcProvider : HttpMessageHandler
     private async Task<HttpResponseMessage> TokenAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         TokenRequests++;
+        switch (TokenEndpointFault)
+        {
+            case "timeout":
+                throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+            case "malformed":
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{not json", Encoding.UTF8, "application/json"),
+                };
+        }
+
         var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken))
             .ToDictionary(p => p.Key, p => p.Value.ToString());
 
@@ -121,6 +138,7 @@ public sealed class FakeOidcProvider : HttpMessageHandler
             SigningCredentials = new SigningCredentials(identity.ForgedSignature ? _forgedKey : _key, SecurityAlgorithms.RsaSha256),
         });
 
+        LastIdToken = idToken;
         return Json(new Dictionary<string, object>
         {
             ["access_token"] = "fake-access-token",

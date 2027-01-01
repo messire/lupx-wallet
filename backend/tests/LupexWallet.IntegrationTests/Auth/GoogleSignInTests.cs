@@ -148,6 +148,33 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
+    [Theory]
+    [InlineData("timeout", "provider_unavailable")]
+    [InlineData("malformed", "provider_rejected")]
+    public async Task A_token_endpoint_timeout_or_malformed_answer_returns_to_the_spa_with_an_error(string fault, string error)
+    {
+        await using var host = Host(ownerSubject: FakeOidcProvider.OwnerSubject);
+        using var client = Anonymous(host);
+        _provider.TokenEndpointFault = fault;
+
+        var result = await SignInAsync(client, new FakeIdentity());
+
+        result.Fragment.Should().Equal(new Dictionary<string, string> { ["error"] = error });
+    }
+
+    [Fact]
+    public async Task A_google_id_token_is_not_a_wallet_bearer()
+    {
+        await using var host = Host(ownerSubject: FakeOidcProvider.OwnerSubject);
+        using var client = Anonymous(host);
+        (await SignInAsync(client, new FakeIdentity())).Fragment.Should().ContainKey("code");
+        _provider.LastIdToken.Should().NotBeNull();
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _provider.LastIdToken);
+
+        (await client.GetAsync("/api/v1/wallets")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     // ---- state / code replay and lifetimes ----
 
     [Fact]
@@ -196,7 +223,7 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
         var result = await SignInAsync(client, new FakeIdentity());
 
         (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -206,8 +233,8 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
         using var client = Anonymous(host);
         var result = await SignInAsync(client, new FakeIdentity());
 
-        (await ExchangeAsync(client, result.Fragment["code"], NewVerifier())).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ExchangeAsync(client, result.Fragment["code"], NewVerifier())).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -218,7 +245,7 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
         var result = await SignInAsync(client, new FakeIdentity());
         Fixture.Factory.Clock.SetUtcNow(DateTimeOffset.UtcNow.AddSeconds(61));
 
-        (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ExchangeAsync(client, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // ---- redirects ----
@@ -277,8 +304,8 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
         var fragment = await CallbackAsync(browser, CallbackQuery(url, _provider.Authorize(url, new FakeIdentity())));
 
         // An identify code is not a sign-in code: the anonymous exchange refuses it (and burns it).
-        (await ExchangeAsync(browser, fragment["code"], verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await IdentifyExchangeAsync(owner, fragment["code"], verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ExchangeAsync(browser, fragment["code"], verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await IdentifyExchangeAsync(owner, fragment["code"], verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         (url, verifier) = await IdentifyStartAsync(owner);
         fragment = await CallbackAsync(browser, CallbackQuery(url, _provider.Authorize(url, new FakeIdentity())));
@@ -300,8 +327,8 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
         using var browser = Anonymous(host);
         var result = await SignInAsync(browser, new FakeIdentity());
 
-        (await IdentifyExchangeAsync(owner, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await ExchangeAsync(browser, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await IdentifyExchangeAsync(owner, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ExchangeAsync(browser, result.Fragment["code"], result.Verifier)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // ---- modes ----
@@ -389,7 +416,7 @@ public sealed class GoogleSignInTests(ApiTestFixture fixture) : IntegrationTestB
             statuses.Add((await ExchangeAsync(client, "unknown-code", NewVerifier())).StatusCode);
         }
 
-        statuses.Should().Equal(HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests);
+        statuses.Should().Equal(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.TooManyRequests);
     }
 
     [Fact]

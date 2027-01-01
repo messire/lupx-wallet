@@ -182,7 +182,8 @@ paths:
       operationId: exchangeGoogleSignInCode
       description: >
         Код одноразовый (≈60 с) и привязан к PKCE вкладки, начавшей вход. Ответ — тот же LoginResponse, токен
-        содержит amr=google.
+        содержит amr=google. Неизвестный, использованный, просроченный код или чужой verifier — 400
+        (invalid-sign-in-code), не 401: это не потеря сессии.
       security: []
       requestBody:
         required: true
@@ -195,7 +196,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LoginResponse" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
@@ -229,6 +230,8 @@ paths:
       tags: [Auth]
       summary: Получить issuer и subject по одноразовому коду (только владелец)
       operationId: exchangeGoogleAccountIdentify
+      description: >
+        Отклонённый код — 400 (invalid-sign-in-code); 401 — только отсутствие или недействительность owner JWT.
       requestBody:
         required: true
         content:
@@ -240,6 +243,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GoogleAccountIdentityResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }

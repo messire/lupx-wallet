@@ -175,8 +175,10 @@ public static class GoogleAuthEndpoints
                 type: "https://lupexwallet/errors/invalid-code-challenge");
     }
 
+    // 400, not 401: a refused one-time code is a bad request, not a lost session — the SPA must not sign the owner out
+    // because an identify code expired (ADR-0033 §4).
     private static IResult InvalidCode() => Results.Problem(
-        statusCode: StatusCodes.Status401Unauthorized,
+        statusCode: StatusCodes.Status400BadRequest,
         title: "Invalid or expired sign-in code",
         type: "https://lupexwallet/errors/invalid-sign-in-code");
 

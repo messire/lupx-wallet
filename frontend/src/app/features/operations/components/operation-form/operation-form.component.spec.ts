@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { OperationFormComponent } from './operation-form.component';
+import { LAST_OPERATION_DATE_KEY } from '../../last-operation-date';
 import { Operation } from '../../../../data-access/operations/operations-api.models';
 import { OperationTypeOption } from '../../operations.models';
 
@@ -18,6 +19,8 @@ describe('OperationFormComponent', () => {
   ];
 
   beforeEach(async () => {
+    // The form prefills an expense from the one created within the last hour (#136): no value left by another spec.
+    localStorage.removeItem(LAST_OPERATION_DATE_KEY);
     await TestBed.configureTestingModule({
       imports: [OperationFormComponent],
     }).compileComponents();

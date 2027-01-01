@@ -20,7 +20,7 @@ test('a form login opens the Dashboard; the root path and old paths with query p
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.getByLabel('Пароль').fill(DEV_PASSWORD);
-  await page.getByRole('button', { name: 'Войти' }).click();
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Главная' })).toBeVisible();

@@ -143,6 +143,21 @@ export const routes: Routes = [
     loadComponent: () => import('./features/login/pages/login-page/login-page.component').then((m) => m.LoginComponent),
   },
   {
+    // Google sign-in return point (ADR-0033 §4); must match Auth:Google:FrontendRedirectUris exactly.
+    path: 'auth/callback',
+    title: 'Вход · LupexWallet',
+    loadComponent: () =>
+      import('./features/login/pages/auth-callback-page/auth-callback-page.component').then((m) => m.AuthCallbackComponent),
+  },
+  {
+    // Owner-only operator page (ADR-0033 §4): shows the Google account subject for the configuration; binds nothing.
+    path: 'auth/google-account',
+    canActivate: [authGuard],
+    title: 'Google-аккаунт · LupexWallet',
+    loadComponent: () =>
+      import('./features/login/pages/google-account-page/google-account-page.component').then((m) => m.GoogleAccountComponent),
+  },
+  {
     path: '',
     canActivate: [authGuard],
     // The business date (ADR-0020 §1): the user's time zone is known before any page computes «today».

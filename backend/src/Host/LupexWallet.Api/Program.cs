@@ -1,6 +1,8 @@
 using System.Text;
 using LupexWallet.Api;
 using LupexWallet.Api.Auth;
+using LupexWallet.Api.Auth.Google;
+using LupexWallet.Api.Auth.Integration;
 using LupexWallet.Api.E2E;
 using LupexWallet.Api.Maintenance;
 using LupexWallet.Audit.Api;
@@ -43,16 +45,11 @@ builder.Services
     .Bind(builder.Configuration.GetSection(AuthOptions.SectionName))
     .ValidateDataAnnotations();
 
+// ---- Auth mode and Google sign-in settings (ADR-0033 §2): fail-closed before anything else is built ----
+AuthConfigurationValidator.EnsureValid(builder.Configuration, builder.Environment.IsDevelopment());
+
 if (!builder.Environment.IsDevelopment())
 {
-    var authSection = builder.Configuration.GetSection(AuthOptions.SectionName);
-    if (string.IsNullOrWhiteSpace(authSection["PasswordHash"]) || string.IsNullOrWhiteSpace(authSection["JwtSigningKey"]))
-    {
-        throw new InvalidOperationException(
-            "Auth:PasswordHash и Auth:JwtSigningKey обязательны вне Development — задайте их через " +
-            "переменные окружения (Auth__PasswordHash, Auth__JwtSigningKey) или secret manager. См. README.md.");
-    }
-
     if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("LupexWallet")))
     {
         throw new InvalidOperationException(
@@ -62,18 +59,25 @@ if (!builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddSingleton<TokenService>();
-builder.Services.AddLupexWalletRateLimiting();
+builder.Services.AddLupexWalletRateLimiting(builder.Configuration);
+// ---- Google sign-in of the owner (ADR-0033): OIDC client, in-memory attempt store, owner policy, GoogleOnly amr check ----
+builder.Services.AddGoogleOwnerSignIn();
 
 var jwtSigningKey = builder.Configuration[$"{AuthOptions.SectionName}:JwtSigningKey"] ?? string.Empty;
 var jwtIssuer = builder.Configuration[$"{AuthOptions.SectionName}:JwtIssuer"] ?? "LupexWallet";
 var jwtAudience = builder.Configuration[$"{AuthOptions.SectionName}:JwtAudience"] ?? "LupexWallet";
 
+// ADR-0034: the default scheme "Bearer" is a policy scheme — `Bearer lwi_…` → integration credentials, anything else →
+// the owner's JWT (scheme OwnerJwt). Integrations are disabled by default (Integrations:Enabled).
+builder.Services.AddIntegrationAccess(builder.Configuration);
 builder.Services
-    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
+    .AddAuthentication(AuthSchemes.Default)
+    .AddIntegrationScheme()
+    .AddJwtBearer(AuthSchemes.OwnerJwt, options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
+            AuthenticationType = AuthSchemes.OwnerJwt,
             ValidateIssuer = true,
             ValidIssuer = jwtIssuer,
             ValidateAudience = true,
@@ -89,7 +93,7 @@ builder.Services
 // clock too. In Production both clocks are the system one — nothing changes. On the e2e stand the clock can be moved
 // (ADR-0020 §1): a token issued under a clock moved back would be expired by the system time, and a token issued before
 // the clock was moved forward — by the application time; a token is accepted while it is alive by either clock.
-builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+builder.Services.AddOptions<JwtBearerOptions>(AuthSchemes.OwnerJwt)
     .Configure<TimeProvider>((options, timeProvider) =>
         options.TokenValidationParameters.LifetimeValidator = (notBefore, expires, _, parameters) =>
         {
@@ -100,7 +104,8 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             return (notBefore is null || notBefore.Value <= latest + parameters.ClockSkew)
                 && expires is not null && expires.Value >= earliest - parameters.ClockSkew;
         });
-builder.Services.AddAuthorization();
+// ADR-0034 §2: policy WalletApi (also the default policy) — owner: everything; integration: allowlist only.
+builder.Services.AddWalletApiAuthorization();
 
 // ---- MediatR + сквозные behaviors (high-level-architecture.md, §4) ----
 builder.Services.AddMediatR(cfg =>
@@ -217,19 +222,25 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
 app.UseCors(FrontendCorsPolicy);
 
-app.UseRateLimiter();
 app.UseAuthentication();
+// ADR-0034 §4: the access log wraps rate limit + authorization (denials are logged too); the rate limiter runs after
+// the authentication, so it partitions integration requests by the integration id.
+app.UseMiddleware<IntegrationAccessLogMiddleware>();
+app.UseRateLimiter();
 app.UseAuthorization();
+app.UseMiddleware<IntegrationRequestMiddleware>();
 
 // Ошибки другого модуля во вложенной команде → тот же ProblemDetails, что у его собственных
 // эндпоинтов, а не 500 (docs/api/api-design.md, «Ошибки вложенных команд»).
 app.UseModuleExceptionMapping();
 
-// /auth/login — единственный анонимный эндпоинт; все остальные требуют Bearer-токен
+// Анонимны только /auth/login, /auth/config и шаги входа через Google (ADR-0033); все остальные требуют Bearer-токен
 // (docs/api/api-design.md, §"Аутентификация").
 app.MapAuthEndpoints();
+app.MapGoogleAuthEndpoints();
 
-var api = app.MapGroup("/api/v1").RequireAuthorization();
+// ADR-0034 §2: WalletApi instead of the bare RequireAuthorization() — deny-by-default for integration principals.
+var api = app.MapGroup("/api/v1").RequireAuthorization(AuthPolicies.WalletApi);
 api.MapWalletsEndpoints();
 api.MapReferenceDataEndpoints();
 api.MapOperationsEndpoints();

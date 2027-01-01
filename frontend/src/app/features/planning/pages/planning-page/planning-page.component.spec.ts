@@ -11,6 +11,7 @@ import { environment } from '../../../../../environments/environment';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { PlanningComponent } from './planning-page.component';
+import { vi } from 'vitest';
 
 const api = environment.apiBaseUrl;
 const page = (data: unknown[], nextCursor: string | null = null) => ({ data, pagination: { nextCursor, hasMore: nextCursor !== null } });
@@ -75,6 +76,7 @@ describe('PlanningComponent calendar', () => {
     // Destroy open dialogs while the native dialog stub is still in place.
     TestBed.resetTestingModule();
     restoreDialog();
+    vi.useRealTimers();
   });
 
   function flushLookups(): void {
@@ -253,6 +255,9 @@ describe('PlanningComponent calendar', () => {
 
   it('opens the destination month after a drop on a day of the next month', async () => {
     // A fixed month whose grid ends with days of the next month (December 2026 ends on a Thursday).
+    // "Today" is pinned into December 2026: the URL omits the current month, so January 2027 must not be it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
     await TestBed.inject(Router).navigateByUrl('/?month=2026-12');
     const fixture = TestBed.createComponent(PlanningComponent);
     const component = fixture.componentInstance;
@@ -499,6 +504,9 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
   const december = { ...occurrence, occurrenceDate: '2026-12-05', effectiveDate: '2026-12-05' };
 
   beforeEach(async () => {
+    // "Today" is pinned into December 2026 — the month of the fixtures (the URL omits the current month).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
     restoreDialog = stubNativeDialog();
     await TestBed.configureTestingModule({
       imports: [PlanningComponent],
@@ -510,6 +518,7 @@ describe('PlanningComponent calendar from the financial plan read model', () => 
   afterEach(() => {
     TestBed.resetTestingModule();
     restoreDialog();
+    vi.useRealTimers();
   });
 
   const planRequests = () => httpMock.match((req) => req.url === `${api}/reporting/financial-plan`);

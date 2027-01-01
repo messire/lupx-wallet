@@ -92,3 +92,5 @@ Topology and rationale — [ADR-0008](../docs/architecture/adr/0008-deployment.m
 `vercel.json` sets the build command to `npm run build:deploy`, which runs `scripts/write-env.mjs` before `ng build` — that script writes `src/environments/environment.ts` from the `API_BASE_URL` environment variable (set per Vercel environment/branch, pointing at the matching Railway backend). Output directory: `dist/lupex-wallet-web/browser`. Client-side routing is handled by a catch-all rewrite to `index.html`.
 
 Required environment variable in Vercel project settings: `API_BASE_URL` (full backend URL, e.g. `https://lupex-wallet-api.up.railway.app/api/v1`) — set separately for Production and Preview/branch environments, since prod and staging point at different Railway deployments.
+
+Google sign-in (ADR-0033) needs no Vercel variables and no secrets in the frontend: the exact URL `https://<frontend domain>/auth/callback` of each environment must be listed in the backend's `Auth__Google__FrontendRedirectUris__*` (see [backend/README.md](../backend/README.md), «Вход через Google»).

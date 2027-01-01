@@ -42,6 +42,7 @@
 - `/health` — анонимный эндпоинт, исключён из HTTPS-редиректа: Railway опрашивает контейнер по HTTP внутри приватной сети.
 - Миграции всех схем применяются при старте — отдельного шага в CI/CD нет.
 - Обязательные переменные вне Development: `ConnectionStrings__LupexWallet`, `Auth__PasswordHash`, `Auth__JwtSigningKey`; без них приложение не стартует.
+- Необязательные `Integrations__*` (issue #167, [ADR-0034](./0034-integration-api-access.md)): учётные данные интеграций, по умолчанию выключены; staging и production — разные клиенты и секреты.
 
 ### Frontend (Vercel)
 

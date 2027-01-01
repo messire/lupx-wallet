@@ -9,9 +9,10 @@ namespace LupexWallet.Api.Auth;
 public sealed record IssuedToken(string Token, DateTimeOffset ExpiresAt);
 
 /// <summary>
-/// Issues a JWT after successful verification of the single password (POST
-/// /api/v1/auth/login, docs/api/openapi.yaml). The token carries no roles/claims — the
-/// application is single-user, so a valid token alone grants full access.
+/// Issues the owner JWT after a successful password login or Google sign-in (docs/api/openapi.yaml). The token carries the
+/// fixed owner subject and <c>amr</c> — how the owner signed in (ADR-0033 §3); no roles — the application is single-user.
+/// A valid owner token (scheme OwnerJwt) grants full access; integration credentials are a separate read-only scheme with
+/// an allowlist (ADR-0034) — "any valid bearer = full access" no longer holds.
 /// </summary>
 /// <remarks>
 /// <c>exp</c> and <c>expiresAt</c> come from the application clock (<see cref="TimeProvider"/>, ADR-0017 §2): in Production it is
@@ -22,7 +23,8 @@ public sealed class TokenService(IOptions<AuthOptions> options, TimeProvider tim
 {
     private readonly AuthOptions _options = options.Value;
 
-    public IssuedToken IssueToken()
+    /// <param name="authenticationMethod"><see cref="OwnerClaims.Password"/> or <see cref="OwnerClaims.Google"/>.</param>
+    public IssuedToken IssueToken(string authenticationMethod)
     {
         var expiresAt = timeProvider.GetUtcNow().Add(_options.TokenLifetime);
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.JwtSigningKey));
@@ -31,7 +33,11 @@ public sealed class TokenService(IOptions<AuthOptions> options, TimeProvider tim
         var token = new JwtSecurityToken(
             issuer: _options.JwtIssuer,
             audience: _options.JwtAudience,
-            claims: [new Claim(JwtRegisteredClaimNames.Sub, "lupex-wallet-user")],
+            claims:
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, OwnerClaims.Subject),
+                new Claim(OwnerClaims.AuthenticationMethod, authenticationMethod),
+            ],
             expires: expiresAt.UtcDateTime,
             signingCredentials: credentials);
 

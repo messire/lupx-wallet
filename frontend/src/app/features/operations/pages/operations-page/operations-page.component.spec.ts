@@ -8,7 +8,7 @@ import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { chooseSelectValue, dateTextInput, selectTrigger, typeDate } from '@shared/testing/form-controls.testing';
 import { MotionEvent, MotionEventsService } from '../../../../core/motion/motion-events.service';
 import { OperationsComponent } from './operations-page.component';
-import { LastOperationDate } from '../../last-operation-date';
+import { LAST_OPERATION_DATE_KEY, LastOperationDate } from '../../last-operation-date';
 import { By } from '@angular/platform-browser';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { OperationFormComponent } from '../../components/operation-form/operation-form.component';
@@ -131,6 +131,8 @@ describe('OperationsComponent', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    // A created operation is remembered in localStorage for an hour (LastOperationDate, #136): start clean.
+    localStorage.removeItem(LAST_OPERATION_DATE_KEY);
     await TestBed.configureTestingModule({
       imports: [OperationsComponent, HttpClientTestingModule],
       providers: [provideRouter([])],
@@ -141,6 +143,8 @@ describe('OperationsComponent', () => {
 
   afterEach(() => {
     httpMock.verify();
+    // Spec files share one jsdom: a remembered expense (wallet-1) would prefill the forms of later spec files.
+    localStorage.removeItem(LAST_OPERATION_DATE_KEY);
   });
 
   function createComponent(operations: Operation[] = [operation1]): ComponentFixture<OperationsComponent> {

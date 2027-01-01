@@ -11,6 +11,8 @@ public sealed record IssuedToken(string Token, DateTimeOffset ExpiresAt);
 /// <summary>
 /// Issues the owner JWT after a successful password login or Google sign-in (docs/api/openapi.yaml). The token carries the
 /// fixed owner subject and <c>amr</c> — how the owner signed in (ADR-0033 §3); no roles — the application is single-user.
+/// A valid owner token (scheme OwnerJwt) grants full access; integration credentials are a separate read-only scheme with
+/// an allowlist (ADR-0034) — "any valid bearer = full access" no longer holds.
 /// </summary>
 /// <remarks>
 /// <c>exp</c> and <c>expiresAt</c> come from the application clock (<see cref="TimeProvider"/>, ADR-0017 §2): in Production it is

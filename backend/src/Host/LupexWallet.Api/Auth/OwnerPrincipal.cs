@@ -14,9 +14,17 @@ public static class OwnerPrincipal
         principal.FindFirst(OwnerClaims.AuthenticationMethod)?.Value
         ?? principal.FindFirst(MappedAuthenticationMethodReferences)?.Value;
 
+    /// <summary>
+    /// The single owner check of the Host (ADR-0033 §3, ADR-0034 §2): an authenticated identity of the
+    /// <see cref="AuthSchemes.OwnerJwt"/> scheme carrying the owner subject; an integration principal is never the owner,
+    /// even if it carried that subject.
+    /// </summary>
     public static bool IsOwner(ClaimsPrincipal principal) =>
-        principal.Identity?.IsAuthenticated == true
-        && (principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value) == OwnerClaims.Subject;
+        !Integration.IntegrationClaims.IsIntegration(principal)
+        && principal.Identities.Any(i =>
+            i.IsAuthenticated
+            && string.Equals(i.AuthenticationType, AuthSchemes.OwnerJwt, StringComparison.Ordinal)
+            && (i.FindFirst("sub")?.Value ?? i.FindFirst(ClaimTypes.NameIdentifier)?.Value) == OwnerClaims.Subject);
 
     /// <summary>
     /// GoogleOnly (ADR-0033 §2): an owner JWT that was not issued by Google sign-in — a password token or a token issued

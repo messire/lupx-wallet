@@ -13,8 +13,9 @@ public static class GoogleSignInServiceCollectionExtensions
         services.AddScoped<GoogleSignInService>();
 
         services.AddAuthorizationBuilder()
+            // The default (policy) scheme, not OwnerJwt alone: an integration principal is authenticated and then
+            // forbidden (403) instead of being challenged; IsOwner accepts only an OwnerJwt identity (ADR-0034 §2).
             .AddPolicy(AuthPolicies.Owner, policy => policy
-                .AddAuthenticationSchemes(AuthSchemes.OwnerJwt)
                 .RequireAuthenticatedUser()
                 .RequireAssertion(context => OwnerPrincipal.IsOwner(context.User)));
 

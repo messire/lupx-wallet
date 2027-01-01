@@ -1,20 +1,23 @@
 namespace LupexWallet.Api.Auth;
 
 /// <summary>
-/// Names of the Host authentication schemes and authorization policies (ADR-0033, shared with #167). The owner JWT is the
-/// existing JwtBearer scheme under its own name, so a policy scheme can later pick between it and other schemes.
+/// Authentication scheme names of the Host (high-level-architecture.md §8, ADR-0033, ADR-0034). The default scheme
+/// <see cref="Default"/> is a policy scheme that forwards every operation (authenticate, challenge, forbid) by the
+/// Authorization header: <c>Bearer lwi_…</c> → <see cref="Integration"/>, anything else → <see cref="OwnerJwt"/>.
 /// </summary>
 public static class AuthSchemes
 {
-    /// <summary>The owner's Wallet JWT (<c>sub</c> = <see cref="OwnerClaims.Subject"/>), issued by /auth/login or Google sign-in.</summary>
-    public const string OwnerJwt = "OwnerJwt";
-}
+    /// <summary>Policy scheme registered as the default one; keeps the historical name "Bearer".</summary>
+    public const string Default = "Bearer";
 
-/// <summary>Authorization policies of the Host auth endpoints (ADR-0033).</summary>
-public static class AuthPolicies
-{
-    /// <summary>Only an owner JWT (scheme <see cref="AuthSchemes.OwnerJwt"/>) — never another credential kind.</summary>
-    public const string Owner = "Owner";
+    /// <summary>
+    /// The owner's Wallet JWT (<c>sub</c> = <see cref="OwnerClaims.Subject"/>), issued by /auth/login or Google sign-in
+    /// (ADR-0033) — the only principal with full access.
+    /// </summary>
+    public const string OwnerJwt = "OwnerJwt";
+
+    /// <summary>Read-only machine credentials of integrations (ADR-0034): allowlisted operations only.</summary>
+    public const string Integration = "Integration";
 }
 
 /// <summary>Claims of the owner JWT (ADR-0033 §3).</summary>

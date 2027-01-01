@@ -93,6 +93,29 @@ node scripts/check-architecture.mjs
 
 Переменные входа через Google — раздел «Вход через Google (ADR-0033)» ниже.
 
+Необязательные переменные интеграций (issue #167, этап 1 — только чтение, [ADR-0034](../docs/architecture/adr/0034-integration-api-access.md)) — без них интеграционный доступ выключен:
+
+| Переменная | Назначение |
+|---|---|
+| `Integrations__Enabled` | `true` включает интеграционный доступ на стенде; `false`/нет — любой токен `lwi_…` → `401` |
+| `Integrations__Clients__<n>__Id` | публичный id клиента (`[A-Za-z0-9-]{1,64}`), часть токена |
+| `Integrations__Clients__<n>__Name` | отображаемое имя для журнала доступа (например, `WalletChatGPT`) |
+| `Integrations__Clients__<n>__SecretSha256` | SHA-256 секрета (hex, 64 символа); сам секрет не хранится |
+| `Integrations__Clients__<n>__ExpiresAt` | обязательный срок действия, ISO-8601 UTC |
+| `Integrations__Clients__<n>__Enabled` | `false` — отзыв клиента без удаления остальных переменных |
+| `Integrations__RateLimit__PermitLimit`, `__WindowSeconds` | лимит запросов на клиента (по умолчанию 60 за 60 с) |
+
+### Интеграции: руководство оператора
+
+Учётные данные — только в переменных окружения Railway (или secret manager), никогда в git, тикетах, логах и промптах. UI и публичного эндпоинта управления нет. Любые учётные данные дают только чтение (allowlist GET-операций, ADR-0034 §3); write-учётных данных нет (запись — отложенный #168).
+
+1. **Выпуск.** `node backend/scripts/new-integration-credential.mjs chatgpt-read 0 2027-07-01T00:00:00Z` — печатает токен один раз и готовые строки переменных. Без Node: `SECRET=$(openssl rand 32 | basenc --base64url | tr -d '=')`, хеш — `printf %s "$SECRET" | sha256sum`, токен — `lwi_<id>_$SECRET`. Токен сразу передаётся в секреты клиента (runtime secret ChatGPT Site, #169); вывод команды не сохраняется.
+2. **Включение.** В Railway → сервис backend → Variables нужного окружения задать `Integrations__Enabled=true` и переменные клиента; Railway перезапустит сервис. Для staging и production — **разные** клиенты и секреты (токен одного окружения не принимается другим).
+3. **Проверка.** `curl -H "Authorization: Bearer $TOKEN" https://<backend>/api/v1/wallets` → `200`; `curl -X POST … /api/v1/operations` → `403`; `curl -H "Authorization: Bearer lwi_wrong" …/api/v1/wallets` → `401`.
+4. **Отзыв.** `Integrations__Clients__<n>__Enabled=false` (или удалить переменные клиента); всё сразу — `Integrations__Enabled=false`. Следующий запрос — `401`.
+5. **Ротация.** Выпустить новый секрет (шаг 1) и заменить `SecretSha256` (и при необходимости `ExpiresAt`); старый токен сразу перестаёт работать. Без простоя — временно второй клиент с другим id, затем отзыв первого. JWT и пароль владельца не меняются.
+6. **Журнал.** Каждый запрос интеграции пишет строку `Integration access: integration <id> (<name>), operation <operationId>, <метод> <шаблон маршрута> → <статус>` с correlation id (для `401` — причина: `Expired`, `ClientDisabled`, `InvalidSecret`, …). Токены и данные запросов не пишутся.
+
 EF Core-миграции всех модулей применяются автоматически при старте — отдельный шаг для CI/CD не нужен. `/health` — анонимный эндпоинт для health-check Railway.
 
 ## Вход через Google (ADR-0033, issue #166)

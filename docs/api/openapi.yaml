@@ -254,6 +254,10 @@ paths:
       tags: [Wallets]
       summary: Список кошельков
       operationId: listWallets
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -261,6 +265,8 @@ paths:
           in: query
           schema: { type: boolean, default: false }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: Страница кошельков, отсортированная по displayOrder
           content:
@@ -305,7 +311,13 @@ paths:
       tags: [Wallets]
       summary: Получить кошелек
       operationId: getWallet
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -502,6 +514,10 @@ paths:
       tags: [BalanceHistory]
       summary: Баланс счёта или кошелька на дату (UC-18, UC-20)
       operationId: getWalletBalance
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Без параметра date возвращает текущий баланс. С accountId — баланс счёта в его валюте:
         для даты раньше даты начала учёта счёта — 0 (решено, Q13). Мягко удаленные
@@ -524,6 +540,8 @@ paths:
           description: Счёт кошелька; без него — баланс кошелька в валюте отображения.
           schema: { type: string, format: uuid }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -538,6 +556,10 @@ paths:
       tags: [BalanceHistory]
       summary: История слепков баланса счетов кошелька за период
       operationId: listWalletBalanceHistory
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Слепки хранятся по счёту (ADR-0012 М13). С accountId — слепки одного счёта; без него —
         слепки всех счетов кошелька (для перенесённого кошелька с одним счётом — прежний
@@ -560,6 +582,8 @@ paths:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -574,6 +598,10 @@ paths:
       tags: [BalanceHistory]
       summary: История баланса кошелька в валюте отображения — один график (ADR-0012 М13, К5)
       operationId: listWalletDisplayBalanceHistory
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Считается при запросе из слепков счетов (ничего не хранит): точка на дату = сумма
         балансов счетов на эту дату, каждый пересчитан в валюту отображения кошелька по курсу
@@ -595,6 +623,8 @@ paths:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -675,6 +705,10 @@ paths:
       tags: [OperationTypes]
       summary: Список типов операций (страницы по имени)
       operationId: listOperationTypes
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: Плоский список с курсором по имени. Для дерева без пагинации — GET /operation-types/tree.
       parameters:
         - $ref: "#/components/parameters/CursorParam"
@@ -687,6 +721,8 @@ paths:
           description: Только типы с этим поведением (ADR-0014 §2).
           schema: { $ref: "#/components/schemas/OperationTypeBehavior" }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -724,6 +760,10 @@ paths:
       tags: [OperationTypes]
       summary: Весь справочник типов операций без пагинации (дерево)
       operationId: getOperationTypeTree
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         ADR-0018: все типы (без лимита 100). Порядок: сначала корни, затем узлы, сгруппированные по parentId;
         внутри группы — по sortOrder. Клиент строит дерево по parentId.
@@ -735,6 +775,8 @@ paths:
           in: query
           schema: { type: boolean, default: false }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -996,10 +1038,16 @@ paths:
       tags: [Currencies]
       summary: Список активных валют
       operationId: listCurrencies
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1064,6 +1112,10 @@ paths:
       tags: [Operations]
       summary: Список транзакций (UC-11, UC-12, UC-16)
       operationId: listOperations
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Транзакции всех видов (kind, ADR-0014): доходы, расходы, корректировки дельтой,
         переводы и корректирующие суммы заявленных балансов. Перевод — одна запись
@@ -1126,6 +1178,8 @@ paths:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1268,12 +1322,18 @@ paths:
       tags: [Operations]
       summary: Получить транзакцию
       operationId: getOperation
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Транзакция любого вида, в том числе перевод. Возвращает и корректирующую сумму, равную
         нулю: в списке она скрыта, но запись существует (ADR-0003, §6, п.7). Id бывшей ноги
         перевода (до issue #46) может быть найден по id проводки — необязательно, для старых
         ссылок (ADR-0014 §5).
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1460,6 +1520,10 @@ paths:
       tags: [Transfers]
       summary: Список переводов
       operationId: listTransfers
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Транзакции вида Transfer (то же, что GET /operations?kind=Transfer, в форме Transfer).
         Мягко удаленные переводы включаются всегда (ADR-0002, §3, §5); признак —
@@ -1477,6 +1541,8 @@ paths:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1561,7 +1627,13 @@ paths:
       tags: [Transfers]
       summary: Получить перевод
       operationId: getTransfer
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1746,6 +1818,10 @@ paths:
       tags: [Reporting]
       summary: Общая сумма — текущая или на дату (UC-19, UC-21)
       operationId: getTotalAmount
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Текущая общая сумма (без date) равна свободным средствам — резервы активных фондов её
         уменьшают (ADR-0010, В9); фактический баланс и резерв возвращаются рядом
@@ -1764,6 +1840,8 @@ paths:
           description: Без параметра — текущая сумма (UC-19); с параметром — историческая (UC-21).
           schema: { type: string, format: date }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1784,6 +1862,10 @@ paths:
       tags: [Reporting]
       summary: Свободные средства по кошелькам и сводка (#12, ADR-0010 §7)
       operationId: getFreeFunds
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         По каждому счёту — фактический баланс, зарезервировано (аллокации активных фондов на
         счёте), свободно = баланс − резерв (может быть отрицательным) и дефицит обеспечения
@@ -1793,6 +1875,8 @@ paths:
         сводки с причиной (excludedAccounts; кошелёк без единого учтённого счёта — ещё и в
         excludedWallets).
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1841,12 +1925,18 @@ paths:
       tags: [Reporting]
       summary: Сводка кредитов в валюте основного кошелька (#8, ADR-0010 §7)
       operationId: getReportingDebtsSummary
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Остаток кредитов — по последнему известному курсу с датой и источником. Отменённые и
         погашенные не входят. Суммы в валюте без курса в итоги не входят и перечислены в
         missingRates. Долги перенесены в фонды (ADR-0010 В13): блока долгов в сводке нет,
         остаток до цели фонда — поле remaining в GET /funds.
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1864,6 +1954,10 @@ paths:
       tags: [Reporting]
       summary: Прогноз денежного потока (#10, ADR-0010 §7)
       operationId: getCashFlowForecast
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Read model, считается при запросе. Старт — фактические балансы счетов кошельков «в общей
         сумме» (ADR-0012, архивные счета включены), пересчитанные по последним известным курсам;
@@ -1881,6 +1975,8 @@ paths:
           description: Горизонт в месяцах — 1, 3, 6 или 12; по умолчанию 3.
           schema: { type: integer, enum: [1, 3, 6, 12], default: 3 }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1899,6 +1995,10 @@ paths:
       tags: [Reporting]
       summary: Сводка финансового плана за период — расписание, факт, прогноз остатка (issue #58, ADR-0017)
       operationId: getFinancialPlan
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Read model FinancialPlanProjection, считается при запросе и не хранится (ADR-0017 §1).
         Три измерения раздельно: расписание (по дате наступления / пункта графика), факт
@@ -1945,6 +2045,8 @@ paths:
           explode: true
           schema: { type: array, items: { type: string, format: uuid }, maxItems: 100 }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -1973,6 +2075,10 @@ paths:
       tags: [Reporting]
       summary: Rolling forecast сохранённого плана — записи, развёрнутые по месяцам на текущих данных (issue #80)
       operationId: getFinancialPlanRollingForecast
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Развёртка записей плана (та же, что была сохранена в ревизиях, утверждённых до #114) на текущих данных и бизнес-дате; план
         применяется ко всем своим месяцам независимо от архива и пересечений (#114): одна проекция
@@ -1986,6 +2092,8 @@ paths:
         итоги месяца null. Income — ожидаемые доходы, assigned — расходы + взносы + лимиты, unallocated = income − assigned
         (может быть отрицательным; не cash/free).
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -2001,6 +2109,10 @@ paths:
       tags: [Reporting]
       summary: Матрица план/факт сохранённого плана против действующей версии (issue #81, #115; ADR-0025 §1–6)
       operationId: getFinancialPlanMatrix
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Все месяцы периода плана (1–12 полных месяцев) в валюте и области плана на бизнес-дату: одна проекция периода с
         назначениями этого плана (та же, что у rolling forecast) — без второй формулы. Сравнение — с действующей версией плана,
@@ -2031,6 +2143,8 @@ paths:
             действующей версии (ревью S3/S4, N1).
           schema: { type: string }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -2053,6 +2167,10 @@ paths:
       tags: [Reporting]
       summary: Ежедневные финансы главной — балансы, траты, остатки до конца месяца, дневной лимит (issue #78, ADR-0020 §3)
       operationId: getDailyFinance
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Read model главной (R2), считается при запросе поверх общей проекции Reporting (ADR-0021/0022) — без второй формулы.
         Валюта — валюта отображения основного кошелька, asOf — бизнес-дата (ADR-0020 §1), область свободных средств и
@@ -2074,6 +2192,8 @@ paths:
             Валюта расчёта (#138). Не задана — валюта отображения основного кошелька. Неизвестная или неактивная валюта — 400.
           schema: { type: string, format: uuid }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -2096,12 +2216,18 @@ paths:
       tags: [Reporting]
       summary: Сводки всех планов расходов (issue #67, ADR-0019)
       operationId: getSpendingPlansSummary
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Read model планов расходов, считается при запросе и не хранится (ADR-0019 §1, §6). Все неудалённые
         планы: сначала Active, затем Future, затем Completed; внутри группы — по endDate. Одна дата asOf
         (бизнес-дата) и один согласованный снимок; журнал операций читается один раз за объединённый период.
         Список «Планы расходов» (виджет главной с R2 заменён ссылкой, ADR-0020 §3). Суммы — строки decimal без округления (ADR-0005).
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -2150,7 +2276,13 @@ paths:
       tags: [Reporting]
       summary: Темп расходования по плану — сводка, ряды по дням, исключения (ADR-0019 §6)
       operationId: getSpendingPlanPacing
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -2457,11 +2589,17 @@ paths:
       tags: [Planning]
       summary: Сохранённые финансовые планы (issue #80, #114; ADR-0024)
       operationId: listSavedFinancialPlans
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Неудалённые планы: сначала открытые (Open), затем архивные; внутри — по началу периода убыв. history в списке пуст;
         overlaps — наследованные (до #114) пересечения открытого плана с другими открытыми планами той же области. Расчётные
         показатели не хранятся — развёртка по месяцам в GET /reporting/financial-plans/{id}/rolling-forecast.
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -2511,7 +2649,13 @@ paths:
       tags: [Planning]
       summary: Финансовый план — шаблон, переопределения месяцев, развёрнутые месяцы и история изменений
       operationId: getSavedFinancialPlan
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3128,6 +3272,10 @@ paths:
       tags: [Loans]
       summary: Список кредитов (по дате создания)
       operationId: listLoans
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -3136,6 +3284,8 @@ paths:
           description: Фильтр по кредитору (issue #140) — сохранённое название без учёта регистра и краевых пробелов.
           schema: { type: string }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3187,7 +3337,13 @@ paths:
       tags: [Loans]
       summary: Кредит с графиком, статусами пунктов, ближайшим платежом и платежами
       operationId: getLoan
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3469,6 +3625,10 @@ paths:
       tags: [ExpenseCategories]
       summary: Список категорий расходов
       operationId: listExpenseCategories
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -3476,6 +3636,8 @@ paths:
           in: query
           schema: { type: boolean, default: false }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK, отсортировано по названию
           content:
@@ -3518,7 +3680,13 @@ paths:
       tags: [ExpenseCategories]
       summary: Категория расходов
       operationId: getExpenseCategory
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3584,6 +3752,10 @@ paths:
       tags: [Budgets]
       summary: Список бюджетов
       operationId: listBudgets
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -3592,6 +3764,8 @@ paths:
           description: Фильтр по месяцу ГГГГ-ММ.
           schema: { type: string, pattern: "^\\d{4}-\\d{2}$", example: "2026-10" }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK, по месяцу по убыванию, затем по времени создания
           content:
@@ -3631,7 +3805,13 @@ paths:
       tags: [Budgets]
       summary: Бюджет с лимитами
       operationId: getBudget
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3696,6 +3876,10 @@ paths:
       tags: [Budgets]
       summary: Исполнение бюджета
       operationId: getBudgetExecution
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Факт по категории — сумма не удаленных расходов (поведение «Расход») ее типов
         операций с датой в месяце, по всем кошелькам; типы категории — выбранные узлы и их потомки по
@@ -3708,6 +3892,8 @@ paths:
         excludedOperations с причиной. Курсы читаются только из БД. Остаток = лимит − факт,
         превышение — отрицательный остаток. Перенос остатка между месяцами не делается.
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3770,6 +3956,10 @@ paths:
       tags: [Funds]
       summary: Список фондов (по времени создания)
       operationId: listFunds
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       parameters:
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -3782,6 +3972,8 @@ paths:
           description: "#125: только фонды этого типа (Unclassified — фонды без выбранного типа); без параметра — все. Иное значение — 400."
           schema: { type: string, enum: [Goal, Debt, Unclassified] }
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -3826,7 +4018,13 @@ paths:
       tags: [Funds]
       summary: Получить фонд
       operationId: getFund
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -4030,12 +4228,18 @@ paths:
       tags: [Funds]
       summary: Резервы по всем кошелькам и их счетам — баланс, зарезервировано, свободно, дефицит
       operationId: listWalletReservations
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       description: >
         Все кошельки, включая архивные (у архивного резерв всегда 0). Суммы кошелька — в
         валюте отображения по текущему курсу (счёт без курса не входит, ratesAsOfDate,
         excludedAccountIds); по счетам — accounts[] в валюте счёта. Без пагинации:
         список кошельков небольшой и нужен целиком (как GET /currencies/available).
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -4051,7 +4255,13 @@ paths:
       tags: [Funds]
       summary: Резервы одного кошелька
       operationId: getWalletReservation
+      x-integration-scope: wallet.read
+      security:
+        - BearerAuth: []
+        - IntegrationBearer: []
       responses:
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "200":
           description: OK
           content:
@@ -7982,7 +8192,9 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
-      description: Отсутствует или неверен токен доступа
+      description: >
+        Отсутствует или неверен токен доступа. Для интеграции — отсутствующие, неверные, отозванные, просроченные,
+        чужого окружения учётные данные или выключенные интеграции (тело без причины и без токена).
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -7997,7 +8209,9 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
-      description: Способ входа выключен режимом Auth:Mode
+      description: >
+        Для входа (ADR-0033): способ входа выключен режимом Auth:Mode. Для интеграции (ADR-0034 §2–§3): действительные
+        учётные данные, но операция не входит в allowlist (x-integration-scope).
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -8007,7 +8221,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     TooManyRequests:
-      description: Слишком много попыток входа
+      description: Слишком много попыток входа; для интеграции — превышен лимит запросов на идентификатор интеграции
       headers:
         Retry-After: { schema: { type: integer } }
       content:
@@ -8019,3 +8233,17 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: JWT владельца (POST /auth/login) — доступ ко всем операциям.
+    IntegrationBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: lwi_<clientId>_<secret>
+      description: >
+        Учётные данные интеграции (ADR-0034, issue #167): непрозрачный токен, выпускается оператором в переменных
+        окружения стенда, выключено по умолчанию, только чтение. Разрешены только GET-операции с расширением
+        x-integration-scope: wallet.read (этап 1; запись — отложенный #168). Всё остальное — 403.
+        Ограничения только для интеграции: limit 1–100, cursor ≤ 512, search ≤ 100 символов, walletIds ≤ 20,
+        строка запроса ≤ 2048, период ≤ 366 дней (listOperations — dateFrom и dateTo обязательны;
+        listWalletBalanceHistory/listWalletDisplayBalanceHistory — from..to), иначе 400
+        type https://lupexwallet/errors/integration-request-limit. Лимит частоты — на идентификатор интеграции (429,
+        Retry-After). Ответы несут заголовок X-Correlation-Id; problem details — traceId.

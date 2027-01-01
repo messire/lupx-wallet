@@ -22,13 +22,13 @@
 ### 2. Схемы и политика
 
 - Схема по умолчанию `Bearer` — policy scheme: `Authorization: Bearer lwi_…` → `Integration`, иначе → `OwnerJwt` (прежний JwtBearer, поведение не изменилось).
-- Группа `/api/v1` — политика `WalletApi` (она же `DefaultPolicy`, поэтому «голый» `RequireAuthorization()` тоже её применяет). По умолчанию она owner-only: владелец (идентичность `OwnerJwt` с `sub=lupex-wallet-user`) — любой маршрут, как раньше; интеграция — только если имя эндпоинта (`WithName` = `operationId`) есть в `Auth/Integration/IntegrationAllowlist.cs`, метод запроса совпадает и есть scope `wallet.read`. Всё остальное — `403` до обработчика, без побочных эффектов.
+- Группа `/api/v1` — политика `WalletApi` (она же `DefaultPolicy`, поэтому «голый» `RequireAuthorization()` тоже её применяет). По умолчанию она owner-only: владелец (идентичность `OwnerJwt` с `sub=lupex-wallet-user`) — любой маршрут, как раньше; интеграция — только если имя эндпоинта (`WithName` = `operationId`) есть в `Auth/Integration/IntegrationAllowlist.cs`, метод запроса совпадает и есть scope `wallet.read`; дополнительно в runtime сверяется шаблон маршрута эндпоинта с маршрутом allowlist (без ограничений параметров и завершающего `/`) — повторное использование имени на другом маршруте ничего не открывает. Всё остальное — `403` до обработчика, без побочных эффектов.
 - Новый или непомеченный эндпоинт (без имени или не в allowlist) доступен только владельцу. `IntegrationRequestMiddleware` дополнительно отвечает интеграции `403` на любой эндпоинт вне allowlist, в том числе анонимный (`/api/v1/auth/*`), — интеграция не может получить JWT/права владельца через auth. Публичные auth-эндпоинты для остальных запросов сохраняют прежние проверки.
 - Используются существующие маршруты, DTO и MediatR-обработчики: интеграция получает тот же JSON, что и владелец. Зеркального API `/integrations/*`, прокси и экспорта нет.
 
 ### 3. Allowlist (согласован с #169)
 
-Только GET; никаких мутаций, auth, настроек, аудита, курсов, `maintenance/prod-copy`, часов e2e. Дублируется в `docs/api/openapi.yaml` расширением `x-integration-scope: wallet.read` (тест `IntegrationAllowlistTests` сверяет).
+Только GET; никаких мутаций, auth, настроек, аудита, курсов, `maintenance/prod-copy`, часов e2e. Дублируется в `docs/api/openapi.yaml`: у каждой из 35 операций `x-integration-scope: wallet.read`, `security` — `BearerAuth` или `IntegrationBearer`, ответы `403`/`429` (глобальный `security` — только `BearerAuth`); тест `IntegrationAllowlistTests` сверяет.
 
 | operationId | Метод и маршрут (`/api/v1`) | Ограничения для интеграции |
 |---|---|---|
@@ -74,10 +74,10 @@ Allowlist ссылается на operationId, а не на DTO: после #156
 
 ### 4. Ограничения, ошибки, журнал
 
-- **Только для интеграции** (`IntegrationRequestGuards`): `limit` 1–100, `cursor` ≤ 512, `search` ≤ 100, `walletIds` ≤ 20, строка запроса ≤ 2048, периоды из таблицы ≤ 366 дней → иначе `400` (`https://lupexwallet/errors/integration-request-limit`). Значение, которое маршрут не разбирает, остаётся маршруту — тот же `400`, что у владельца.
+- **Только для интеграции** (`IntegrationRequestGuards`): `limit` 1–100, `cursor` ≤ 512, `search` ≤ 100, `walletIds` ≤ 20, строка запроса ≤ 2048, периоды из таблицы ≤ 366 дней → иначе `400` (`https://lupexwallet/errors/integration-request-limit`). Даты периода разбираются так же, как binder маршрута (`DateOnly.TryParse`, InvariantCulture): повторённый или неразбираемый параметр периода — тоже `400`, поэтому другой формат даты не обходит ограничение. Прочие неразбираемые значения остаются маршруту — тот же `400`, что у владельца.
 - **Коды:** `401` — нет/неверные/отозванные/просроченные/чужого окружения учётные данные или интеграции выключены (тело без причины и токена, `WWW-Authenticate: Bearer error="invalid_token"`); `403` — вне allowlist; `429` — лимит частоты (`Retry-After`).
 - **Лимит частоты:** фиксированное окно на `lw_integration_id`; владелец и анонимные запросы глобально не ограничиваются (лимит `/auth/login` прежний). `UseRateLimiter` перенесён после `UseAuthentication`.
-- **Журнал доступа** (технический, не аудит и не финансовая операция): id и имя интеграции, operationId, метод, шаблон маршрута, статус, длительность, correlation id (`X-Correlation-Id` = `traceId` problem details), для `401` — причина. Токен, строка запроса, значения пути и тело не пишутся. Метрика `lupexwallet.integration.requests`.
+- **Журнал доступа** (технический, не аудит и не финансовая операция; отклонённые `401`-попытки `lwi_…` — уровень Debug, чтобы невалидные токены не засоряли журнал, метрика их считает): id и имя интеграции, operationId, метод, шаблон маршрута, статус, длительность, correlation id (`X-Correlation-Id` = `traceId` problem details), для `401` — причина. Токен, строка запроса, значения пути и тело не пишутся. Метрика `lupexwallet.integration.requests`.
 - **Аудит не меняется:** `AuditActorAccessor`, схема `audit` и UI аудита не затронуты; чтения аудит не пишут.
 - HTTPS — как у всего API; CORS не расширяется (вызовы server-to-server).
 

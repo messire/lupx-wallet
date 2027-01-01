@@ -50,7 +50,11 @@ public sealed class IntegrationAccessLogMiddleware(RequestDelegate next, ILogger
                 new KeyValuePair<string, object?>("operation", operationId),
                 new KeyValuePair<string, object?>("status", status));
 
-            logger.LogInformation(
+            // A rejected (unauthenticated) lwi_ attempt is logged at Debug so invalid tokens cannot flood the log;
+            // the metric still counts it.
+            var level = IntegrationClaims.IsIntegration(context.User) ? LogLevel.Information : LogLevel.Debug;
+            logger.Log(
+                level,
                 "Integration access: integration {IntegrationId} ({IntegrationName}), operation {OperationId}, {Method} {Route} → {StatusCode}" +
                 "{AuthFailure} in {ElapsedMs:0} ms, correlation {CorrelationId}",
                 integrationId,

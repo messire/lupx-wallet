@@ -54,21 +54,41 @@ public static class IntegrationRequestGuards
 
     private static string? ValidateRange(IQueryCollection query, IntegrationDateRange range)
     {
-        var hasFrom = query.TryGetValue(range.FromParameter, out var fromValue) && !string.IsNullOrEmpty(fromValue.ToString());
-        var hasTo = query.TryGetValue(range.ToParameter, out var toValue) && !string.IsNullOrEmpty(toValue.ToString());
-        if (range.Required && (!hasFrom || !hasTo))
+        // Parsed exactly like the route binder (DateOnly.TryParse, invariant culture), so no accepted format can bypass
+        // the limit; a repeated or unparseable value of a range parameter is rejected for the integration.
+        if (!TryReadDate(query, range.FromParameter, out var from) || !TryReadDate(query, range.ToParameter, out var to))
+        {
+            return $"Параметры {range.FromParameter} и {range.ToParameter} — по одной дате в формате yyyy-MM-dd.";
+        }
+
+        if (range.Required && (from is null || to is null))
         {
             return $"Для интеграции обязателен период: {range.FromParameter} и {range.ToParameter} (не длиннее {range.MaxDays} дней).";
         }
 
-        if (hasFrom && hasTo
-            && DateOnly.TryParseExact(fromValue.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)
-            && DateOnly.TryParseExact(toValue.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to)
-            && to.DayNumber - from.DayNumber + 1 > range.MaxDays)
+        if (from is { } f && to is { } t && t.DayNumber - f.DayNumber + 1 > range.MaxDays)
         {
             return $"Период {range.FromParameter}–{range.ToParameter} — не длиннее {range.MaxDays} дней.";
         }
 
         return null;
+    }
+
+    /// <summary>False for a repeated or unparseable value; true with null when the parameter is absent or empty.</summary>
+    private static bool TryReadDate(IQueryCollection query, string name, out DateOnly? value)
+    {
+        value = null;
+        if (!query.TryGetValue(name, out var values) || values.Count == 0 || (values.Count == 1 && string.IsNullOrEmpty(values[0])))
+        {
+            return true;
+        }
+
+        if (values.Count != 1 || !DateOnly.TryParse(values[0], CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
     }
 }

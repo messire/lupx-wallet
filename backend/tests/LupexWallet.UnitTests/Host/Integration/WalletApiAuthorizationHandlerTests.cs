@@ -25,7 +25,8 @@ public sealed class WalletApiAuthorizationHandlerTests
             ],
             AuthSchemes.Integration));
 
-    private static async Task<bool> AuthorizeAsync(ClaimsPrincipal user, string? endpointName, string endpointMethod = "GET", string requestMethod = "GET")
+    private static async Task<bool> AuthorizeAsync(
+        ClaimsPrincipal user, string? endpointName, string endpointMethod = "GET", string requestMethod = "GET", string? route = null)
     {
         var http = new DefaultHttpContext { User = user };
         http.Request.Method = requestMethod;
@@ -35,7 +36,13 @@ public sealed class WalletApiAuthorizationHandlerTests
             metadata.Add(new EndpointNameMetadata(endpointName));
         }
 
-        http.SetEndpoint(new Endpoint(_ => Task.CompletedTask, new EndpointMetadataCollection(metadata), endpointName));
+        // Real endpoints of the /api/v1 group carry a trailing '/' and route constraints in RawText.
+        var template = route ?? (IntegrationAllowlist.Find(endpointName)?.Route is { } listed
+            ? listed.Replace("{walletId}", "{walletId:guid}") + "/"
+            : "/api/v1/other");
+        http.SetEndpoint(new Microsoft.AspNetCore.Routing.RouteEndpoint(
+            _ => Task.CompletedTask, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse(template), 0,
+            new EndpointMetadataCollection(metadata), endpointName));
         var requirement = new WalletApiRequirement();
         var context = new AuthorizationHandlerContext([requirement], user, http);
         await new WalletApiAuthorizationHandler().HandleAsync(context);
@@ -64,6 +71,13 @@ public sealed class WalletApiAuthorizationHandlerTests
         (await AuthorizeAsync(Integration(IntegrationScopes.Read), null)).Should().BeFalse("an endpoint without a name is owner-only");
         (await AuthorizeAsync(Integration(IntegrationScopes.Read), "listWallets", "POST", "POST")).Should().BeFalse();
         (await AuthorizeAsync(Integration(IntegrationScopes.Read), "listWallets", "GET", "HEAD")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_allowlisted_name_on_another_route_is_denied()
+    {
+        (await AuthorizeAsync(Integration(IntegrationScopes.Read), "listOperations", route: "/api/v1/operations/export")).Should().BeFalse();
+        (await AuthorizeAsync(Integration(IntegrationScopes.Read), "getWallet", route: "/api/v1/wallets/{walletId:guid}")).Should().BeTrue();
     }
 
     [Fact]

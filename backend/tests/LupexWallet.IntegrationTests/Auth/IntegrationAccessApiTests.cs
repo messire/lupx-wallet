@@ -361,6 +361,8 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
         [
             "/api/v1/operations",
             "/api/v1/operations?dateFrom=2020-01-01&dateTo=2026-12-31",
+            "/api/v1/operations?dateFrom=1900-1-1&dateTo=2100-12-31",
+            "/api/v1/operations?dateFrom=2026-01-01&dateFrom=1900-01-01&dateTo=2026-01-31",
             $"/api/v1/wallets/{wallet.Id}/balance-history?from=2020-01-01&to=2026-12-31",
             "/api/v1/wallets?limit=1000",
             "/api/v1/wallets?limit=0",
@@ -414,7 +416,10 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     {
         var sink = new CollectingLoggerProvider();
         await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader], configure: b =>
-            b.ConfigureServices(services => services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(sink)));
+        {
+            b.UseSetting("Logging:LogLevel:LupexWallet.Api.Auth.Integration", "Debug");
+            b.ConfigureServices(services => services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(sink));
+        });
         using var integration = host.ClientWithToken(Reader.Token);
         using var invalid = host.ClientWithToken("lwi_chatgpt-read_" + new string('B', 43));
 
@@ -423,9 +428,10 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
         (await invalid.GetAsync("/api/v1/wallets")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         var access = sink.Messages.Where(m => m.StartsWith("Integration access", StringComparison.Ordinal)).ToList();
-        access.Should().Contain(m => m.Contains("chatgpt-read") && m.Contains("listCurrencies") && m.Contains("→ 200"));
-        access.Should().Contain(m => m.Contains("getUserSettings") && m.Contains("→ 403"));
-        access.Should().Contain(m => m.Contains("(unauthenticated)") && m.Contains("→ 401") && m.Contains("InvalidSecret"));
+        access.Should().Contain(m => m.Contains("chatgpt-read") && m.Contains("listCurrencies") && m.Contains("→ 200") && m.EndsWith(" |Information"));
+        access.Should().Contain(m => m.Contains("getUserSettings") && m.Contains("→ 403") && m.EndsWith(" |Information"));
+        // A rejected lwi_ attempt is Debug only (no log flooding by invalid tokens).
+        access.Should().Contain(m => m.Contains("(unauthenticated)") && m.Contains("→ 401") && m.Contains("InvalidSecret") && m.EndsWith(" |Debug"));
         sink.Messages.Should().NotContain(m => m.Contains("lwi_") || m.Contains(Reader.SecretSha256) || m.Contains("limit=5"));
     }
 
@@ -450,7 +456,7 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
             public void Log<TState>(
                 Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
                 Func<TState, Exception?, string> formatter) =>
-                messages.Enqueue(formatter(state, exception) + (exception is null ? string.Empty : " " + exception));
+                messages.Enqueue(formatter(state, exception) + (exception is null ? string.Empty : " " + exception) + " |" + logLevel);
         }
     }
 

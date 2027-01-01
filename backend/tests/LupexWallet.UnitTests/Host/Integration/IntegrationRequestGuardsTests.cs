@@ -21,7 +21,7 @@ public sealed class IntegrationRequestGuardsTests
     [InlineData("listWallets", "")]
     [InlineData("listWallets", "?limit=1")]
     [InlineData("listTransfers", "?cursor=abc")]
-    [InlineData("listOperations", "?dateFrom=bad&dateTo=2026-01-01")]
+    [InlineData("listOperations", "?dateFrom=2026-1-1&dateTo=2026-1-31")]
     public void Requests_within_the_limits_pass(string operationId, string query) =>
         Validate(operationId, query).Should().BeNull();
 
@@ -30,6 +30,11 @@ public sealed class IntegrationRequestGuardsTests
     [InlineData("listOperations", "?dateFrom=2026-01-01")]
     [InlineData("listOperations", "?dateFrom=2025-01-01&dateTo=2026-01-02")]
     [InlineData("listWalletBalanceHistory", "?from=2020-01-01&to=2026-01-01")]
+    [InlineData("listOperations", "?dateFrom=bad&dateTo=2026-01-01")]
+    [InlineData("listOperations", "?dateFrom=1900-1-1&dateTo=2100-12-31")]
+    [InlineData("listOperations", "?dateFrom=01/01/2000&dateTo=2026-01-01")]
+    [InlineData("listOperations", "?dateFrom=2026-01-01&dateFrom=1900-01-01&dateTo=2026-01-31")]
+    [InlineData("listWalletBalanceHistory", "?from=2000-1-1&to=2026-1-1")]
     [InlineData("listWallets", "?limit=101")]
     [InlineData("listWallets", "?limit=0")]
     [InlineData("listWallets", "?limit=-1")]

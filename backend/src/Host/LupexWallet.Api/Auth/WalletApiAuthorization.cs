@@ -51,6 +51,13 @@ public sealed class WalletApiAuthorizationHandler : AuthorizationHandler<WalletA
             return false;
         }
 
+        // Defense in depth: the route template must be the listed one too, so a second endpoint reusing an allowlisted
+        // name (e.g. a future export) is not opened by the name alone.
+        if (!RouteMatches(endpoint as RouteEndpoint, operation.Route))
+        {
+            return false;
+        }
+
         var methods = endpoint!.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
         if (methods is null || !methods.Any(m => HttpMethods.Equals(m, operation.Method)))
         {
@@ -58,5 +65,23 @@ public sealed class WalletApiAuthorizationHandler : AuthorizationHandler<WalletA
         }
 
         return IntegrationClaims.HasScope(httpContext.User, operation.Scope);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex RouteConstraint =
+        new(@"\{(?<name>[^}:?=]+)[^}]*\}", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Compares the endpoint's route template (constraints and a trailing '/' ignored) with the allowlisted one.</summary>
+    public static bool RouteMatches(RouteEndpoint? endpoint, string route)
+    {
+        var raw = endpoint?.RoutePattern.RawText;
+        if (raw is null)
+        {
+            return false;
+        }
+
+        static string Normalize(string template) =>
+            "/" + RouteConstraint.Replace(template, m => "{" + m.Groups["name"].Value + "}").Trim('/');
+
+        return string.Equals(Normalize(raw), Normalize(route), StringComparison.OrdinalIgnoreCase);
     }
 }

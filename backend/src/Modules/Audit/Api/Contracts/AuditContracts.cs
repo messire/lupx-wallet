@@ -12,7 +12,10 @@ public sealed record AuditEntryResponse(
     DateTimeOffset OccurredAt,
     string ActorKind,
     string? ActorSystemProcess,
-    IReadOnlyList<AuditFieldChangeResponse> Changes);
+    IReadOnlyList<AuditFieldChangeResponse> Changes,
+    string? ActorIntegrationId,
+    string? ActorIntegrationName,
+    string? CorrelationId);
 
 public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 

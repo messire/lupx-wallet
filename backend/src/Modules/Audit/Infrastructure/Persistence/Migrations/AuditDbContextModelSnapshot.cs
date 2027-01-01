@@ -65,7 +65,9 @@ namespace LupexWallet.Audit.Infrastructure.Migrations
 
                     b.ToTable("audit_entries", "audit", t =>
                         {
-                            t.HasCheckConstraint("ck_audit_entries_actor_kind", "actor_kind IN ('User', 'System')");
+                            t.HasCheckConstraint("ck_audit_entries_actor_integration", "(actor_kind = 'Integration') = (actor_integration_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_audit_entries_actor_kind", "actor_kind IN ('User', 'System', 'Integration')");
                         });
                 });
 
@@ -76,6 +78,21 @@ namespace LupexWallet.Audit.Infrastructure.Migrations
                             b1.Property<Guid>("AuditEntryId")
                                 .HasColumnType("uuid")
                                 .HasColumnName("id");
+
+                            b1.Property<string>("CorrelationId")
+                                .HasMaxLength(128)
+                                .HasColumnType("character varying(128)")
+                                .HasColumnName("correlation_id");
+
+                            b1.Property<string>("IntegrationId")
+                                .HasMaxLength(64)
+                                .HasColumnType("character varying(64)")
+                                .HasColumnName("actor_integration_id");
+
+                            b1.Property<string>("IntegrationName")
+                                .HasMaxLength(128)
+                                .HasColumnType("character varying(128)")
+                                .HasColumnName("actor_integration_name");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()

@@ -43,9 +43,13 @@ public sealed class AuditRecorder(
         string entityType, Guid entityId, string action, IReadOnlyList<AuditFieldChange> changes, CancellationToken cancellationToken)
     {
         var actorContext = actorAccessor.Current;
-        var actor = actorContext.IsSystem
-            ? AuditActor.System(actorContext.SystemProcessName ?? "Unknown")
-            : AuditActor.User();
+        var actor = actorContext switch
+        {
+            { IsSystem: true } => AuditActor.System(actorContext.SystemProcessName ?? "Unknown"),
+            { IsIntegration: true } => AuditActor.Integration(
+                actorContext.IntegrationId!, actorContext.IntegrationName, actorContext.CorrelationId),
+            _ => AuditActor.User(),
+        };
 
         var entry = AuditEntry.Create(entityType, entityId, action, actor, changes);
 

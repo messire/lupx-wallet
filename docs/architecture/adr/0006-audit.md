@@ -43,9 +43,11 @@
 
 `ddd-model.md` §6 требует по одной записи на каждый обновлённый слепок — это бизнес-требование, не техническая деталь. Решение — оставить: одна `AuditEntry` на каждое событие слепка, в той же транзакции, что и пересчёт. Смягчение — только на уровне реализации (словарь диффов очищается по мере чтения, одна вставка на событие). Переход к агрегированной записи на прогон потребовал бы изменения бизнес-требования и явного запроса пользователя.
 
-### Механизм актора (User/System)
+### Механизм актора (User/System; Integration — см. дополнение ниже)
 
 `IAuditActorAccessor` (`BuildingBlocks.Infrastructure`, Scoped): по умолчанию `User`. ASP.NET Core создаёт scope на каждый запрос, поэтому пользовательские команды помечены `User` без дополнительного middleware; каскадный пересчёт, вызванный синхронно из запроса, наследует `User`. Фоновые сервисы (`BalanceSnapshotSchedulerHostedService`, `ExchangeRateRefreshBackgroundService`, `StatedBalanceReconciliationHostedService`) первым действием в своём scope вызывают `SetSystemActor(<имя сервиса>)`. Абстракция живёт в `BuildingBlocks.Infrastructure`, а не в `Audit.Application`: её пишут фоновые сервисы других модулей, которые не должны ссылаться на Audit.
+
+**Дополнение 2027-01-01 (issue #167, [ADR-0034](./0034-integration-api-access.md) §7): третий вид актора — `Integration`.** `AuditActorContext` несёт `IntegrationId`, `IntegrationName`, `CorrelationId`; `IAuditActorAccessor.SetIntegrationActor(...)` вызывает Host для аутентифицированной интеграции до эндпоинта, каскады того же scope наследуют источник. В БД — nullable `actor_integration_id`, `actor_integration_name`, `correlation_id` (миграция `AddIntegrationActor`, только добавление), `actor_kind` допускает `Integration`, проверка `ck_audit_entries_actor_integration`. Прежние строки и семантика `User`/`System` не меняются; изменения интеграции не маскируются под `User`/`System`. Фраза выше «по умолчанию `User` … без дополнительного middleware» остаётся верной для владельца; для интеграции актор выставляет middleware Host.
 
 ### Что фиксируется
 

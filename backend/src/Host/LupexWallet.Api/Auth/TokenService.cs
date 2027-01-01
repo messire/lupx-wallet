@@ -11,7 +11,8 @@ public sealed record IssuedToken(string Token, DateTimeOffset ExpiresAt);
 /// <summary>
 /// Issues a JWT after successful verification of the single password (POST
 /// /api/v1/auth/login, docs/api/openapi.yaml). The token carries no roles/claims — the
-/// application is single-user, so a valid token alone grants full access.
+/// application is single-user, so a valid owner token grants full access (scheme OwnerJwt). Integration credentials are a
+/// separate scheme with an allowlist (ADR-0034) — "any valid bearer = full access" no longer holds.
 /// </summary>
 /// <remarks>
 /// <c>exp</c> and <c>expiresAt</c> come from the application clock (<see cref="TimeProvider"/>, ADR-0017 §2): in Production it is

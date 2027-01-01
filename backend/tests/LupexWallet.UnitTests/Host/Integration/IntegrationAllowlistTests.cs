@@ -50,6 +50,26 @@ public sealed class IntegrationAllowlistTests
     public void The_issue_read_slice_is_listed(string operationId) =>
         IntegrationAllowlist.Find(operationId).Should().NotBeNull();
 
+    /// <summary>docs/api/openapi.yaml mirrors the allowlist (x-integration-scope) — the contract #169 maps its tools onto.</summary>
+    [Fact]
+    public void The_openapi_contract_marks_exactly_the_allowlisted_operations()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "docs", "api", "openapi.yaml")))
+        {
+            directory = directory.Parent;
+        }
+
+        directory.Should().NotBeNull("the test runs inside the repository");
+        var yaml = File.ReadAllText(Path.Combine(directory!.FullName, "docs", "api", "openapi.yaml"));
+        var marked = System.Text.RegularExpressions.Regex
+            .Matches(yaml, @"operationId: (?<id>\w+)\s*\n\s*x-integration-scope: (?<scope>[\w.]+)")
+            .Select(m => (m.Groups["id"].Value, m.Groups["scope"].Value))
+            .ToList();
+
+        marked.Should().BeEquivalentTo(IntegrationAllowlist.Operations.Select(o => (o.OperationId, o.Scope)));
+    }
+
     [Fact]
     public void Unbounded_lists_require_a_bounded_period()
     {

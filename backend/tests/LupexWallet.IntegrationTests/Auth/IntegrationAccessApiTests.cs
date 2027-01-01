@@ -226,6 +226,12 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
 
     [Theory]
     [InlineData("POST", "/api/v1/auth/login")]
+    [InlineData("GET", "/api/v1/auth/config")]
+    [InlineData("POST", "/api/v1/auth/google/start")]
+    [InlineData("GET", "/api/v1/auth/google/callback?code=x&state=y")]
+    [InlineData("POST", "/api/v1/auth/google/exchange")]
+    [InlineData("POST", "/api/v1/auth/google/identify/start")]
+    [InlineData("POST", "/api/v1/auth/google/identify/exchange")]
     [InlineData("POST", "/api/v1/maintenance/prod-copy")]
     [InlineData("PUT", "/api/v1/e2e/clock")]
     [InlineData("POST", "/api/v1/operations")]

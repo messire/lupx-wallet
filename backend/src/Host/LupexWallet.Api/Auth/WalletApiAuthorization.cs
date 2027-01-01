@@ -14,11 +14,9 @@ public sealed class WalletApiRequirement : IAuthorizationRequirement;
 /// </summary>
 public sealed class WalletApiAuthorizationHandler : AuthorizationHandler<WalletApiRequirement>
 {
-    public const string OwnerSubject = "lupex-wallet-user";
-
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, WalletApiRequirement requirement)
     {
-        if (IsOwner(context.User))
+        if (OwnerPrincipal.IsOwner(context.User))
         {
             context.Succeed(requirement);
             return Task.CompletedTask;
@@ -32,14 +30,6 @@ public sealed class WalletApiAuthorizationHandler : AuthorizationHandler<WalletA
 
         return Task.CompletedTask;
     }
-
-    /// <summary>The owner's identity: authenticated by the OwnerJwt scheme and carrying the single subject.</summary>
-    public static bool IsOwner(System.Security.Claims.ClaimsPrincipal principal) =>
-        !IntegrationClaims.IsIntegration(principal)
-        && principal.Identities.Any(i =>
-            i.IsAuthenticated
-            && string.Equals(i.AuthenticationType, AuthSchemes.OwnerJwt, StringComparison.Ordinal)
-            && i.Claims.Any(c => (c.Type == "sub" || c.Type == System.Security.Claims.ClaimTypes.NameIdentifier) && c.Value == OwnerSubject));
 
     /// <summary>Allowlist check of the current endpoint for an integration principal.</summary>
     public static bool IsAllowedForIntegration(HttpContext httpContext)

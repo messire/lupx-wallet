@@ -27,17 +27,23 @@
 | `/creditors` | Debts | справочник кредиторов модуля для кредитов (ADR-0010 §3) |
 | `/loans`, `/loans/{id}/schedule`, `/loans/{id}/schedule/{position}/amount`, `/loans/{id}/payments` | Debts | агрегат `Loan` (график и платежи — его сущности; пункт графика — по `position`, ADR-0026) |
 | `/funds`, `/funds/{id}/reserve`, `/funds/{id}/release`, `/funds/{id}/spendings` | Funds | агрегат `Fund` (аллокации, расходы, планы резервирования и записи исполнения взносов — его сущности); расход — команда, создающая операцию расхода (ADR-0010, В4, В13); взносы — R3, ADR-0023 |
-| `/auth/login` | Host (сквозная забота) | не доменный ресурс |
+| `/auth/login`, `/auth/config`, `/auth/google/*` | Host (сквозная забота) | не доменный ресурс |
 
 Один REST-ресурс = один агрегат (кроме `/reporting/*`, которое намеренно нарушает это правило, так как Reporting — чисто читающая композиция, не агрегат — см. `ddd-model.md`). `POST /operations` создает только доход, расход и корректировку дельтой (заявленный баланс вводится отдельным `PUT /wallets/{id}/accounts/{accountId}/stated-balances/{date}`), для перевода — отдельный `POST /transfers` (своя форма и свои правила). С 0.9.0 перевод — не самостоятельный агрегат, а транзакция вида `Transfer` того же агрегата `Operation` ([ADR-0014](../architecture/adr/0014-unified-transaction-with-postings.md) §3): `/transfers` — тонкие эндпоинты над ней, а `GET /operations` показывает перевод одной строкой (`ddd-model.md` §2.5).
 
 ## Аутентификация
 
-Решено на этапе высокоуровневой архитектуры: единый пароль без регистрации/ролей (см. `high-level-architecture.md` §8).
+Единственный владелец без регистрации/ролей (`high-level-architecture.md` §8). С #166 основной вход — Google-аккаунт владельца ([ADR-0033](../architecture/adr/0033-google-owner-sign-in.md)); правило «только единый пароль» устарело.
 
-1. `POST /api/v1/auth/login { password }` → `{ token, expiresAt }` (JWT).
-2. Все остальные эндпоинты требуют `Authorization: Bearer <token>` (схема `BearerAuth` в OpenAPI).
-3. `429 Too Many Requests` на `/auth/login` — защита от подбора пароля (лимит попыток на уровне `Host`, деталь реализации).
+1. `GET /api/v1/auth/config` (анонимно) → `{ passwordEnabled, googleEnabled }` — какие способы включены режимом `Auth:Mode` (`Password` / `Transition` / `GoogleOnly`).
+2. `POST /api/v1/auth/login { password }` → `{ token, expiresAt }` (JWT, `amr=pwd`) — только в `Password` и `Transition`; в `GoogleOnly` — `403` (`password-sign-in-disabled`), токен не выдаётся.
+3. Вход через Google (анонимно, authorization code + PKCE):
+   - `POST /api/v1/auth/google/start { returnUri, codeChallenge }` → `{ authorizationUrl }`; `returnUri` — точное совпадение с `Auth:Google:FrontendRedirectUris` (иначе `400`), `codeChallenge` — base64url SHA-256 (43 символа); `403` — Google выключен; `503` — провайдер недоступен.
+   - `GET /api/v1/auth/google/callback?state&code|error` — адрес, зарегистрированный в Google; `302` на `returnUri#code=<одноразовый код>` или `returnUri#error=<код>` (`cancelled`, `not_owner`, `not_bound`, `invalid_state`, `invalid_token`, `provider_rejected`, `provider_unavailable`, `busy`). Токенов в URL нет.
+   - `POST /api/v1/auth/google/exchange { code, codeVerifier }` → `{ token, expiresAt }` (тот же `LoginResponse`, `amr=google`); код одноразовый, ≈60 с, привязан к PKCE вкладки; иначе `400` (`invalid-sign-in-code`) — не `401`, чтобы отказ в коде не выглядел как потеря сессии.
+4. Получение subject владельцем (только owner JWT, ничего не привязывает и токен не выдаёт): `POST /api/v1/auth/google/identify/start` (тело как у `start`) и `POST /api/v1/auth/google/identify/exchange { code, codeVerifier }` → `{ issuer, subject, email }`; отклонённый код — `400`.
+5. Все остальные эндпоинты требуют `Authorization: Bearer <token>` (схема `BearerAuth` в OpenAPI). В `GoogleOnly` токен без `amr=google` — `401`.
+6. `429 Too Many Requests` — на `/auth/login` (защита от подбора пароля) и на каждом `/auth/google/*` (окно `Auth:Google:RateLimitPerMinute`).
 
 ### Интеграционный доступ (issue #167, ADR-0034)
 
@@ -243,7 +249,7 @@
 | `403` | Только для интеграционных учётных данных: операция вне allowlist (ADR-0034 §2–§3) |
 | `404` | Сущность с указанным Id не найдена |
 | `409` | Нарушение доменного инварианта (список — в описании конкретных ответов `openapi.yaml`). Например: удалить кошелек, у которого есть операции (включая мягко удаленные), или основной кошелек; архивировать основной кошелек; добавить счёт валюты, которая в кошельке уже есть; удалить счёт с операциями; удалить или архивировать последний неархивный счёт или счёт с резервом; удалить элемент справочника, используемый кошельком или операцией (включая удаленные), либо убрать из активных используемую валюту; добавить в активные уже активную валюту; редактировать перевод; повторно удалить удаленную запись или восстановить не удаленную; редактировать удаленную операцию; редактировать, удалять или восстанавливать корректирующую сумму заявленного баланса (системная запись); параллельное изменение записи, в том числе гонка двух заявлений баланса на одну дату |
-| `429` | На `/auth/login` — превышен лимит попыток; для интеграции — лимит запросов на её идентификатор (ADR-0034 §4) |
+| `429` | На `/auth/login` и `/auth/google/*` — превышен лимит попыток; для интеграции — лимит запросов на её идентификатор (ADR-0034 §4) |
 | `502` | Только `/exchange-rates/refresh` — Frankfurter недоступен либо не удалось обновить курсы пар или список доступных валют (при этом возвращается 200 с последним известным курсом для планового автообновления; 502 — только когда пользователь явно запросил обновление и хочет знать, что оно не удалось) |
 
 ### Ошибки вложенных команд
@@ -260,7 +266,7 @@
 
 `type` — `https://lupexwallet/errors/<код>`. Сопоставление одно на модуль (`*ProblemDetails` в `*.Api`) и используется и эндпоинтами модуля, и Host (`ModuleExceptionMapping`). Ошибки «не найдено» других модулей (в том числе «кошелёк или счёт не найден» из Wallets) и прочие исключения так не сопоставляются (`500`): вызывающий модуль проверяет свои ссылки сам. Внутри вложенной команды Wallets не различает `account-has-history`/`account-is-last`/`account-has-reservations` — это `wallet-conflict`; эти коды отдают только эндпоинты счетов.
 
-Rate limiting за пределами `/auth/login` не предусмотрен — однопользовательское приложение без публичного мультитенантного API, ограничивать по нагрузке нечего; это осознанное отступление от чек-листа skill'а `api-designer` («не забывай про rate limiting»), а не упущение.
+Rate limiting за пределами `/auth/login` и `/auth/google/*` не предусмотрен — однопользовательское приложение без публичного мультитенантного API, ограничивать по нагрузке нечего; это осознанное отступление от чек-листа skill'а `api-designer` («не забывай про rate limiting»), а не упущение.
 
 ## Копирование данных прода на стенд (ADR-0016)
 

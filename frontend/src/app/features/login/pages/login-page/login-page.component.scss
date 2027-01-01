@@ -73,6 +73,39 @@
   margin-top: var(--lw-space-2);
 }
 
+// Google sign-in (ADR-0033): the primary action; the password form below it only where the server enables it.
+.login-google {
+  margin-top: var(--lw-space-4);
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--lw-space-3);
+  margin: var(--lw-space-5) 0 var(--lw-space-4);
+  color: var(--lw-text-muted);
+  font-size: var(--lw-type-small);
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--lw-surface-border);
+  }
+}
+
+.login-error {
+  margin: var(--lw-space-3) 0 0;
+  color: var(--lw-danger);
+  font-size: var(--lw-type-small);
+}
+
+.login-loading {
+  margin: var(--lw-space-4) 0 0;
+  color: var(--lw-text-secondary);
+  font-size: var(--lw-type-body);
+}
+
 .login-note {
   margin: var(--lw-space-4) 0 0;
   color: var(--lw-text-muted);

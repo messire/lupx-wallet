@@ -93,7 +93,7 @@ public sealed class WalletApiAuthorizationHandlerTests
         var user = Integration(IntegrationScopes.Read);
         ((ClaimsIdentity)user.Identity!).AddClaim(new Claim(ClaimTypes.NameIdentifier, "lupex-wallet-user"));
 
-        WalletApiAuthorizationHandler.IsOwner(user).Should().BeFalse();
+        OwnerPrincipal.IsOwner(user).Should().BeFalse();
         (await AuthorizeAsync(user, "getUserSettings")).Should().BeFalse();
     }
 }

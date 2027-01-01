@@ -46,6 +46,29 @@ A spec that uses the clock runs serially (`test.describe.configure({ mode: 'seri
 Login is limited to 5 requests/minute and every test logs in: run spec files one at a time with a pause
 of about a minute between them.
 
+### Вход через Google (#166, ADR-0033)
+
+Настоящий Google в e2e не используется. `google-sign-in.spec.ts` подменяет ответы `/auth/config`, `/auth/google/start`
+и `/auth/google/exchange` в браузере и работает на любом стенде. Полная цепочка SPA → backend → провайдер → backend → SPA
+проверяется против локального фейкового OIDC-провайдера `e2e/support/fake-oidc-server.mjs` (порт `FAKE_OIDC_PORT`,
+по умолчанию 5966; subject `FAKE_OIDC_SUBJECT`, по умолчанию `e2e-owner-subject`):
+
+```bash
+node e2e/support/fake-oidc-server.mjs &
+ASPNETCORE_ENVIRONMENT=Development E2E__ControllableClock=true \
+  Auth__Mode=Transition Auth__Google__Authority=http://localhost:5966 Auth__Google__RequireHttpsMetadata=false \
+  Auth__Google__ClientId=e2e-client Auth__Google__ClientSecret=e2e-secret \
+  Auth__Google__CallbackUri=http://localhost:5086/api/v1/auth/google/callback \
+  Auth__Google__FrontendRedirectUris__0=http://localhost:4200/auth/callback \
+  Auth__Google__OwnerSubject=e2e-owner-subject \
+  dotnet run --project backend/src/Host/LupexWallet.Api --urls http://localhost:5086
+E2E_FAKE_OIDC_URL=http://localhost:5966 npx playwright test e2e/google-sign-in.fake-provider.spec.ts
+```
+
+`google-identify.fake-provider.spec.ts` (получение subject владельцем, ничего не привязывается) требует тот же backend,
+но **без** `Auth__Google__OwnerSubject`, и запускается с `E2E_FAKE_OIDC_IDENTIFY=1`. Без этих переменных оба
+fake-provider-спека пропускаются.
+
 ## What each file covers
 
 - `wallets.spec.ts` — the four scenarios required by the architecture audit

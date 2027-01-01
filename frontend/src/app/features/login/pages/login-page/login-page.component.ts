@@ -1,18 +1,18 @@
-import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
-import { AuthService } from '../../../../core/auth/auth.service';
-import { extractErrorMessage } from '../../../../core/http/problem-details';
+import { ActivatedRoute, Router } from '@angular/router';
+import { AuthConfig, AuthService } from '../../../../core/auth/auth.service';
+import { googleSignInErrorMessage, loginErrorMessage } from '../../../../core/auth/auth-error-messages';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FieldComponent } from '@shared/ui/field/field.component';
 import { FieldControlDirective } from '@shared/ui/field/field-control.directive';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 
 /**
- * Login by the single application password (docs/api/api-design.md «Authentication»). The theme is already applied
- * before the first paint (index.html, ThemeService) — this page uses the same `--lw-*` tokens as the app.
- * Auth storage, the guard and the rate limit (5 attempts/min, 429) are unchanged; the page only explains them.
+ * Owner sign-in (docs/api/api-design.md «Authentication», ADR-0033): «Войти через Google» is the primary action; the
+ * password form is shown only when the server enables it (GET /auth/config). The theme is already applied before the
+ * first paint (index.html, ThemeService) — this page uses the same `--lw-*` tokens as the app. A failed Google callback
+ * comes back here as `?error=<code>`.
  */
 @Component({
   selector: 'app-login',
@@ -22,17 +22,53 @@ import { IconComponent } from '@shared/ui/icon/icon.component';
   styleUrl: './login-page.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
+  readonly config = signal<AuthConfig | null>(null);
+  readonly configError = signal<string | null>(null);
   readonly errorMessage = signal<string | null>(null);
+  readonly googleError = signal<string | null>(null);
   readonly isSubmitting = signal(false);
+  readonly isRedirecting = signal(false);
 
   readonly form = this.formBuilder.nonNullable.group({
     password: ['', Validators.required],
   });
+
+  ngOnInit(): void {
+    const callbackError = this.route.snapshot.queryParamMap.get('error');
+    if (callbackError) {
+      this.googleError.set(googleSignInErrorMessage(callbackError));
+    }
+    this.loadConfig();
+  }
+
+  loadConfig(): void {
+    this.configError.set(null);
+    this.authService.getConfig().subscribe({
+      next: (config) => this.config.set(config),
+      error: (error: unknown) => this.configError.set(loginErrorMessage(error)),
+    });
+  }
+
+  signInWithGoogle(): void {
+    if (this.isRedirecting()) {
+      return;
+    }
+    this.googleError.set(null);
+    this.isRedirecting.set(true);
+    this.authService.startGoogleSignIn().subscribe({
+      // On success the browser leaves for Google; the button stays busy until then.
+      error: (error: unknown) => {
+        this.isRedirecting.set(false);
+        this.googleError.set(loginErrorMessage(error));
+      },
+    });
+  }
 
   submit(): void {
     if (this.form.invalid || this.isSubmitting()) {
@@ -55,21 +91,4 @@ export class LoginComponent {
   }
 }
 
-/** 401 — wrong password; 429 — the login rate limit (with Retry-After when the browser can read it); 0 — no server. */
-export function loginErrorMessage(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    if (error.status === 401) {
-      return 'Неверный пароль. Попробуйте ещё раз.';
-    }
-    if (error.status === 429) {
-      const retryAfter = Number(error.headers?.get('Retry-After'));
-      return Number.isFinite(retryAfter) && retryAfter > 0
-        ? `Слишком много попыток входа. Повторите через ${Math.ceil(retryAfter)} с.`
-        : 'Слишком много попыток входа. Подождите минуту и попробуйте снова.';
-    }
-    if (error.status === 0) {
-      return 'Сервер недоступен. Проверьте подключение и попробуйте снова.';
-    }
-  }
-  return extractErrorMessage(error, 'Не удалось войти. Попробуйте ещё раз.');
-}
+export { googleSignInErrorMessage, loginErrorMessage };

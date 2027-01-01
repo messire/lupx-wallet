@@ -1,6 +1,7 @@
 using System.Text;
 using LupexWallet.Api;
 using LupexWallet.Api.Auth;
+using LupexWallet.Api.Auth.Google;
 using LupexWallet.Api.Auth.Integration;
 using LupexWallet.Api.E2E;
 using LupexWallet.Api.Maintenance;
@@ -44,16 +45,11 @@ builder.Services
     .Bind(builder.Configuration.GetSection(AuthOptions.SectionName))
     .ValidateDataAnnotations();
 
+// ---- Auth mode and Google sign-in settings (ADR-0033 §2): fail-closed before anything else is built ----
+AuthConfigurationValidator.EnsureValid(builder.Configuration, builder.Environment.IsDevelopment());
+
 if (!builder.Environment.IsDevelopment())
 {
-    var authSection = builder.Configuration.GetSection(AuthOptions.SectionName);
-    if (string.IsNullOrWhiteSpace(authSection["PasswordHash"]) || string.IsNullOrWhiteSpace(authSection["JwtSigningKey"]))
-    {
-        throw new InvalidOperationException(
-            "Auth:PasswordHash и Auth:JwtSigningKey обязательны вне Development — задайте их через " +
-            "переменные окружения (Auth__PasswordHash, Auth__JwtSigningKey) или secret manager. См. README.md.");
-    }
-
     if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("LupexWallet")))
     {
         throw new InvalidOperationException(
@@ -63,7 +59,9 @@ if (!builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddSingleton<TokenService>();
-builder.Services.AddLupexWalletRateLimiting();
+builder.Services.AddLupexWalletRateLimiting(builder.Configuration);
+// ---- Google sign-in of the owner (ADR-0033): OIDC client, in-memory attempt store, owner policy, GoogleOnly amr check ----
+builder.Services.AddGoogleOwnerSignIn();
 
 var jwtSigningKey = builder.Configuration[$"{AuthOptions.SectionName}:JwtSigningKey"] ?? string.Empty;
 var jwtIssuer = builder.Configuration[$"{AuthOptions.SectionName}:JwtIssuer"] ?? "LupexWallet";
@@ -236,9 +234,10 @@ app.UseMiddleware<IntegrationRequestMiddleware>();
 // эндпоинтов, а не 500 (docs/api/api-design.md, «Ошибки вложенных команд»).
 app.UseModuleExceptionMapping();
 
-// /auth/login — единственный анонимный эндпоинт; все остальные требуют Bearer-токен
+// Анонимны только /auth/login, /auth/config и шаги входа через Google (ADR-0033); все остальные требуют Bearer-токен
 // (docs/api/api-design.md, §"Аутентификация").
 app.MapAuthEndpoints();
+app.MapGoogleAuthEndpoints();
 
 // ADR-0034 §2: WalletApi instead of the bare RequireAuthorization() — deny-by-default for integration principals.
 var api = app.MapGroup("/api/v1").RequireAuthorization(AuthPolicies.WalletApi);

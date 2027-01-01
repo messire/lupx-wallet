@@ -6,7 +6,7 @@ using Xunit;
 
 namespace LupexWallet.UnitTests.Host.Integration;
 
-/// <summary>ADR-0034 §2: global switch, known client, secret, per-client switch, expiry by both clocks, scopes.</summary>
+/// <summary>ADR-0034 §1: global switch, known client, secret, per-client switch, expiry by both clocks.</summary>
 public sealed class IntegrationCredentialValidatorTests
 {
     private static readonly (string Token, string Hash) Credential = IntegrationToken.Generate("chatgpt");

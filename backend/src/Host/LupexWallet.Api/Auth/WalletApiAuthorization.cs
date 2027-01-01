@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace LupexWallet.Api.Auth;
 
-/// <summary>Requirement of the <see cref="AuthPolicies.WalletApi"/> policy (ADR-0034 §4).</summary>
+/// <summary>Requirement of the <see cref="AuthPolicies.WalletApi"/> policy (ADR-0034 §2–§3).</summary>
 public sealed class WalletApiRequirement : IAuthorizationRequirement;
 
 /// <summary>

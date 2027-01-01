@@ -7,7 +7,7 @@ namespace LupexWallet.Api.Auth;
 
 /// <summary>
 /// Limits the rate of login attempts (docs/api/api-design.md: 429 on /auth/login,
-/// protection against password brute-forcing) and of integration requests (ADR-0034 §6: a fixed window per integration
+/// protection against password brute-forcing) and of integration requests (ADR-0034 §4: a fixed window per integration
 /// id, Integrations:RateLimit). Uses the built-in Microsoft.AspNetCore.RateLimiting — no additional packages.
 /// The middleware runs after the authentication, so the integration partition is the authenticated integration id.
 /// </summary>

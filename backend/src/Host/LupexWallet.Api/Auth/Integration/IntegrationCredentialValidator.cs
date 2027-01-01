@@ -19,7 +19,7 @@ public sealed record IntegrationCredentialResult(IntegrationClientOptions? Clien
 }
 
 /// <summary>
-/// Checks an integration token against the configuration (ADR-0034 §2): global switch, format, known client,
+/// Checks an integration token against the configuration (ADR-0034 §1): global switch, format, known client,
 /// constant-time secret hash, per-client switch, mandatory expiry. The expiry is checked
 /// against both the system clock and the application clock (ADR-0017 §2): a clock moved on the e2e stand cannot revive an
 /// expired credential.

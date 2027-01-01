@@ -6100,19 +6100,11 @@ components:
         entityId: { type: string, format: uuid }
         action: { type: string }
         occurredAt: { type: string, format: date-time }
-        actorKind:
-          type: string
-          enum: [User, System, Integration]
-          description: >
-            Источник изменения. Integration (ADR-0034 §7) — машинный клиент (например, WalletChatGPT), не пользователь;
-            записи до расширения остаются User/System.
+        actorKind: { type: string, enum: [User, System] }
         actorSystemProcess: { type: [string, "null"] }
         changes:
           type: array
           items: { $ref: "#/components/schemas/AuditFieldChange" }
-        actorIntegrationId: { type: [string, "null"], description: "Только для Integration: идентификатор интеграции." }
-        actorIntegrationName: { type: [string, "null"], description: "Только для Integration: отображаемое имя (например, WalletChatGPT)." }
-        correlationId: { type: [string, "null"], description: "Только для Integration: идентификатор корреляции запроса (с #168 — черновика)." }
     AuditEntryPage:
       type: object
       required: [data, pagination]
@@ -7872,8 +7864,8 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
       description: >
-        Только для интеграции (ADR-0034 §4): действительные учётные данные, но операция не входит в allowlist
-        (x-integration-scope) или у учётных данных нет нужного scope.
+        Только для интеграции (ADR-0034 §2–§3): действительные учётные данные, но операция не входит в allowlist
+        (x-integration-scope).
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -7897,8 +7889,8 @@ components:
       bearerFormat: lwi_<clientId>_<secret>
       description: >
         Учётные данные интеграции (ADR-0034, issue #167): непрозрачный токен, выпускается оператором в переменных
-        окружения стенда, выключено по умолчанию. Разрешены только операции с расширением x-integration-scope и
-        соответствующим scope (wallet.read; wallet.write — пока ни одной операции, #168). Всё остальное — 403.
+        окружения стенда, выключено по умолчанию, только чтение. Разрешены только GET-операции с расширением
+        x-integration-scope: wallet.read (этап 1; запись — отложенный #168). Всё остальное — 403.
         Ограничения только для интеграции: limit 1–100, cursor ≤ 512, search ≤ 100 символов, walletIds ≤ 20,
         строка запроса ≤ 2048, период ≤ 366 дней (listOperations — dateFrom и dateTo обязательны;
         listWalletBalanceHistory/listWalletDisplayBalanceHistory — from..to), иначе 400

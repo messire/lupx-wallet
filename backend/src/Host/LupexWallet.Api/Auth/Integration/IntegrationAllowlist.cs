@@ -7,7 +7,7 @@ public sealed record IntegrationDateRange(string FromParameter, string ToParamet
 public sealed record IntegrationOperation(string OperationId, string Method, string Route, string Scope, IntegrationDateRange? DateRange = null);
 
 /// <summary>
-/// Central deny-by-default allowlist of operations available to integration principals (ADR-0034 §4). An endpoint is
+/// Central deny-by-default allowlist of operations available to integration principals (ADR-0034 §2–§3). An endpoint is
 /// reachable by an integration only if its name (the OpenAPI operationId, <c>WithName</c>) is listed here, the request
 /// method equals the listed one and the principal has the listed scope. Every other endpoint — including any endpoint
 /// added later — is owner-only. The list is mirrored in docs/api/openapi.yaml (<c>x-integration-scope</c>) and ADR-0034;

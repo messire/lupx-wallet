@@ -5,7 +5,7 @@ using Xunit;
 
 namespace LupexWallet.UnitTests.Host.Integration;
 
-/// <summary>ADR-0034 §5: integration-only request limits.</summary>
+/// <summary>ADR-0034 §4: integration-only request limits.</summary>
 public sealed class IntegrationRequestGuardsTests
 {
     private static string? Validate(string operationId, string query)

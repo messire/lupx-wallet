@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace LupexWallet.Api.Auth.Integration;
 
 /// <summary>
-/// Opaque integration token <c>lwi_&lt;clientId&gt;_&lt;secret&gt;</c> (ADR-0034 §2): a public client id and a secret of at
+/// Opaque integration token <c>lwi_&lt;clientId&gt;_&lt;secret&gt;</c> (ADR-0034 §1): a public client id and a secret of at
 /// least 32 random bytes in base64url. Only the SHA-256 of the secret is configured; the token itself is shown once to
 /// the operator (backend/scripts/new-integration-credential.mjs) and never logged.
 /// </summary>

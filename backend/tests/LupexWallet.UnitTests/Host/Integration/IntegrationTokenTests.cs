@@ -4,7 +4,7 @@ using Xunit;
 
 namespace LupexWallet.UnitTests.Host.Integration;
 
-/// <summary>ADR-0034 §2: token format lwi_&lt;id&gt;_&lt;secret&gt;, SHA-256 of the secret, constant-time comparison.</summary>
+/// <summary>ADR-0034 §1: token format lwi_&lt;id&gt;_&lt;secret&gt;, SHA-256 of the secret, constant-time comparison.</summary>
 public sealed class IntegrationTokenTests
 {
     [Fact]

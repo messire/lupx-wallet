@@ -9,7 +9,7 @@ using Xunit;
 
 namespace LupexWallet.UnitTests.Host.Integration;
 
-/// <summary>ADR-0034 §4: owner — every endpoint; integration — allowlisted operation, method and scope only.</summary>
+/// <summary>ADR-0034 §2–§3: owner — every endpoint; integration — allowlisted operation, method and scope only.</summary>
 public sealed class WalletApiAuthorizationHandlerTests
 {
     private static ClaimsPrincipal Owner(string authenticationType = AuthSchemes.OwnerJwt, string subject = "lupex-wallet-user") =>

@@ -2,7 +2,7 @@ using System.Security.Claims;
 
 namespace LupexWallet.Api.Auth.Integration;
 
-/// <summary>Claims of an integration principal (ADR-0034 §2) and helpers to recognise it.</summary>
+/// <summary>Claims of an integration principal (ADR-0034 §1) and helpers to recognise it.</summary>
 public static class IntegrationClaims
 {
     public const string Subject = "sub";

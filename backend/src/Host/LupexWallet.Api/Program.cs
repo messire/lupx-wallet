@@ -106,7 +106,7 @@ builder.Services.AddOptions<JwtBearerOptions>(AuthSchemes.OwnerJwt)
             return (notBefore is null || notBefore.Value <= latest + parameters.ClockSkew)
                 && expires is not null && expires.Value >= earliest - parameters.ClockSkew;
         });
-// ADR-0034 §4: policy WalletApi (also the default policy) — owner: everything; integration: allowlist only.
+// ADR-0034 §2: policy WalletApi (also the default policy) — owner: everything; integration: allowlist only.
 builder.Services.AddWalletApiAuthorization();
 
 // ---- MediatR + сквозные behaviors (high-level-architecture.md, §4) ----
@@ -225,7 +225,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.UseCors(FrontendCorsPolicy);
 
 app.UseAuthentication();
-// ADR-0034 §5–§6: the access log wraps rate limit + authorization (denials are logged too); the rate limiter runs after
+// ADR-0034 §4: the access log wraps rate limit + authorization (denials are logged too); the rate limiter runs after
 // the authentication, so it partitions integration requests by the integration id.
 app.UseMiddleware<IntegrationAccessLogMiddleware>();
 app.UseRateLimiter();
@@ -240,7 +240,7 @@ app.UseModuleExceptionMapping();
 // (docs/api/api-design.md, §"Аутентификация").
 app.MapAuthEndpoints();
 
-// ADR-0034 §4: WalletApi instead of the bare RequireAuthorization() — deny-by-default for integration principals.
+// ADR-0034 §2: WalletApi instead of the bare RequireAuthorization() — deny-by-default for integration principals.
 var api = app.MapGroup("/api/v1").RequireAuthorization(AuthPolicies.WalletApi);
 api.MapWalletsEndpoints();
 api.MapReferenceDataEndpoints();

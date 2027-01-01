@@ -3,7 +3,7 @@ using System.Globalization;
 namespace LupexWallet.Api.Auth.Integration;
 
 /// <summary>
-/// Integration-only request limits (ADR-0034 §5): an integration cannot ask for an unbounded export. Checked after the
+/// Integration-only request limits (ADR-0034 §4): an integration cannot ask for an unbounded export. Checked after the
 /// authorization and before the endpoint; an owner request is never affected. A value the route itself cannot parse
 /// is left to the route, so the integration gets the same 400 as the owner.
 /// </summary>

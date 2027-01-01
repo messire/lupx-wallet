@@ -5,7 +5,7 @@ using Xunit;
 
 namespace LupexWallet.UnitTests.Host.Integration;
 
-/// <summary>ADR-0034 §4: the allowlist is read-only, unique, scoped, and excludes owner/maintenance/mutating operations.</summary>
+/// <summary>ADR-0034 §2–§3: the allowlist is read-only, unique, scoped, and excludes owner/maintenance/mutating operations.</summary>
 public sealed class IntegrationAllowlistTests
 {
     [Fact]

@@ -39,7 +39,7 @@ public sealed class IntegrationClientOptions
     public bool Enabled { get; init; } = true;
 }
 
-/// <summary>Fixed-window limit per integration id (ADR-0034 §6).</summary>
+/// <summary>Fixed-window limit per integration id (ADR-0034 §4).</summary>
 public sealed class IntegrationRateLimitOptions
 {
     public int PermitLimit { get; init; } = 60;

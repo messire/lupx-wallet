@@ -4,7 +4,7 @@ using System.Diagnostics.Metrics;
 namespace LupexWallet.Api.Auth.Integration;
 
 /// <summary>
-/// Access log, metrics and correlation id of integration requests (ADR-0034 §5). Runs right after the authentication,
+/// Access log, metrics and correlation id of integration requests (ADR-0034 §4). Runs right after the authentication,
 /// wraps the rest of the pipeline (rate limit, authorization, endpoint), so denied requests (401/403/429/400) are logged
 /// too. Logs the integration id/name, operationId, method, route template, status, duration and correlation id — never
 /// the token, the query string, the path values or the body.

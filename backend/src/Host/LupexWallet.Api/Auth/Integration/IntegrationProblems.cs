@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LupexWallet.Api.Auth.Integration;
 
 /// <summary>
-/// Safe problem details of the integration access layer (ADR-0034 §5): a fixed title/detail, the correlation id
+/// Safe problem details of the integration access layer (ADR-0034 §4): a fixed title/detail, the correlation id
 /// (<c>traceId</c>, the same as in the logs and the <c>X-Correlation-Id</c> header), never the token, the reason of a
 /// rejection or the request payload.
 /// </summary>

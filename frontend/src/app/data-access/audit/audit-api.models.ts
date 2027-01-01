@@ -26,7 +26,8 @@ export const AUDIT_ENTITY_TYPES = [
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
-export type AuditActorKind = 'User' | 'System';
+/** ADR-0034 §7: Integration — a machine client (e.g. WalletChatGPT), not a user. */
+export type AuditActorKind = 'User' | 'System' | 'Integration';
 
 export interface AuditFieldChange {
   field: string;
@@ -43,6 +44,10 @@ export interface AuditEntry {
   actorKind: AuditActorKind;
   actorSystemProcess: string | null;
   changes: AuditFieldChange[];
+  /** ADR-0034 §7: set only for actorKind=Integration; absent/null in entries written before the extension. */
+  actorIntegrationId?: string | null;
+  actorIntegrationName?: string | null;
+  correlationId?: string | null;
 }
 
 export type AuditEntryPage = CursorPage<AuditEntry>;

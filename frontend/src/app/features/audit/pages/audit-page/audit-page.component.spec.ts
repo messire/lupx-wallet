@@ -195,4 +195,57 @@ describe('AuditComponent', () => {
 
     expect(component.loadError()).toBe('Не удалось получить историю.');
   });
+  it('shows the source of every entry: user, system and integration (ADR-0034 §7)', () => {
+    const fixture = TestBed.createComponent(AuditComponent);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    component.form.setValue({ entityType: 'Operation', entityId: 'operation-1' });
+    component.search();
+
+    const base = { entityType: 'Operation', entityId: 'operation-1', occurredAt: '2026-01-01T10:00:00Z', changes: [] };
+    httpMock
+      .expectOne((r) => r.url === `${environment.apiBaseUrl}/audit-entries`)
+      .flush({
+        data: [
+          {
+            ...base,
+            id: 'e1',
+            action: 'Created',
+            actorKind: 'Integration',
+            actorSystemProcess: null,
+            actorIntegrationId: 'chatgpt-write',
+            actorIntegrationName: 'WalletChatGPT',
+            correlationId: 'draft-1',
+          },
+          { ...base, id: 'e2', action: 'Updated', actorKind: 'User', actorSystemProcess: null },
+          { ...base, id: 'e3', action: 'Recalculated', actorKind: 'System', actorSystemProcess: 'Reconciliation' },
+        ],
+        pagination: { nextCursor: null, hasMore: false },
+      });
+    fixture.detectChanges();
+
+    const text: string = fixture.nativeElement.textContent;
+    expect(text).toContain('Интеграция: WalletChatGPT (chatgpt-write)');
+    expect(text).toContain('Пользователь');
+    expect(text).toContain('Система (Reconciliation)');
+  });
+
+  it('labels an integration entry without a name by its id and never as the user', () => {
+    const fixture = TestBed.createComponent(AuditComponent);
+    const component = fixture.componentInstance;
+    const entry = {
+      id: 'e',
+      entityType: 'Operation',
+      entityId: 'o',
+      action: 'Created',
+      occurredAt: '2026-01-01T10:00:00Z',
+      actorKind: 'Integration' as const,
+      actorSystemProcess: null,
+      changes: [],
+    };
+
+    expect(component.actorLabel({ ...entry, actorIntegrationId: 'chatgpt', actorIntegrationName: null })).toBe('Интеграция: chatgpt');
+    expect(component.actorLabel(entry)).toBe('Интеграция');
+  });
 });

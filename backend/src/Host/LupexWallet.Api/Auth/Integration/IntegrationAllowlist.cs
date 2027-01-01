@@ -11,7 +11,7 @@ public sealed record IntegrationOperation(string OperationId, string Method, str
 /// reachable by an integration only if its name (the OpenAPI operationId, <c>WithName</c>) is listed here, the request
 /// method equals the listed one and the principal has the listed scope. Every other endpoint — including any endpoint
 /// added later — is owner-only. The list is mirrored in docs/api/openapi.yaml (<c>x-integration-scope</c>) and ADR-0034;
-/// the adapter of #169 maps its tools onto it. Writes (<see cref="IntegrationScopes.Write"/>) are not listed until #168.
+/// the adapter of #169 maps its tools onto it. Only GET operations with the read scope: no mutation, auth, maintenance/prod-copy, e2e clock or settings.
 /// </summary>
 public static class IntegrationAllowlist
 {

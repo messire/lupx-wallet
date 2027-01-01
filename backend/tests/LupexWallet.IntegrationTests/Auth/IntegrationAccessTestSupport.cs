@@ -9,15 +9,15 @@ using Npgsql;
 
 namespace LupexWallet.IntegrationTests.Auth;
 
-/// <summary>One configured integration credential of a test host; <see cref="Token"/> is what the client sends.</summary>
+/// <summary>One configured (read-only) integration credential of a test host; <see cref="Token"/> is what the client sends.</summary>
 public sealed record TestIntegrationClient(
-    string Id, string Name, string Token, string SecretSha256, string[] Scopes, DateTimeOffset ExpiresAt, bool Enabled = true)
+    string Id, string Name, string Token, string SecretSha256, DateTimeOffset ExpiresAt, bool Enabled = true)
 {
     public static TestIntegrationClient Create(
-        string id, string[] scopes, string name = "WalletChatGPT", DateTimeOffset? expiresAt = null, bool enabled = true)
+        string id, string name = "WalletChatGPT", DateTimeOffset? expiresAt = null, bool enabled = true)
     {
         var (token, hash) = IntegrationToken.Generate(id);
-        return new TestIntegrationClient(id, name, token, hash, scopes, expiresAt ?? new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), enabled);
+        return new TestIntegrationClient(id, name, token, hash, expiresAt ?? new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero), enabled);
     }
 }
 
@@ -43,10 +43,6 @@ public static class IntegrationAccessTestSupport
                 builder.UseSetting(prefix + "SecretSha256", client.SecretSha256);
                 builder.UseSetting(prefix + "ExpiresAt", client.ExpiresAt.ToString("O", CultureInfo.InvariantCulture));
                 builder.UseSetting(prefix + "Enabled", client.Enabled ? "true" : "false");
-                for (var s = 0; s < client.Scopes.Length; s++)
-                {
-                    builder.UseSetting(prefix + $"Scopes:{s}", client.Scopes[s]);
-                }
             }
 
             builder.UseSetting("Integrations:RateLimit:PermitLimit", (permitLimit ?? 10_000).ToString(CultureInfo.InvariantCulture));

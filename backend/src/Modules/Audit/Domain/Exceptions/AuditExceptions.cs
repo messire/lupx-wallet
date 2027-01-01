@@ -8,6 +8,3 @@ public sealed class AuditActionRequiredException() : AuditDomainException("Actio
 
 public sealed class AuditSystemProcessNameRequiredException()
     : AuditDomainException("SystemProcessName обязателен для актора System (AuditActor.System).");
-
-public sealed class AuditIntegrationIdRequiredException()
-    : AuditDomainException("IntegrationId обязателен для актора Integration (AuditActor.Integration).");

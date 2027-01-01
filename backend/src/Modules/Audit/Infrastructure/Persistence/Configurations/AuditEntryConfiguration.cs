@@ -16,11 +16,7 @@ public sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntr
     {
         builder.ToTable("audit_entries", table =>
         {
-            table.HasCheckConstraint("ck_audit_entries_actor_kind", "actor_kind IN ('User', 'System', 'Integration')");
-            // ADR-0034 §7: an integration row always names its integration; User/System rows never do.
-            table.HasCheckConstraint(
-                "ck_audit_entries_actor_integration",
-                "(actor_kind = 'Integration') = (actor_integration_id IS NOT NULL)");
+            table.HasCheckConstraint("ck_audit_entries_actor_kind", "actor_kind IN ('User', 'System')");
         });
 
         builder.HasKey(x => x.Id);
@@ -45,11 +41,6 @@ public sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntr
                 .IsRequired();
 
             actor.Property(a => a.SystemProcessName).HasColumnName("actor_system_process").HasMaxLength(128);
-
-            // ADR-0034 §7: add-only nullable columns; rows written before the extension keep null.
-            actor.Property(a => a.IntegrationId).HasColumnName("actor_integration_id").HasMaxLength(AuditActor.IntegrationIdMaxLength);
-            actor.Property(a => a.IntegrationName).HasColumnName("actor_integration_name").HasMaxLength(AuditActor.IntegrationNameMaxLength);
-            actor.Property(a => a.CorrelationId).HasColumnName("correlation_id").HasMaxLength(AuditActor.CorrelationIdMaxLength);
         });
         builder.Navigation(x => x.Actor).IsRequired();
 

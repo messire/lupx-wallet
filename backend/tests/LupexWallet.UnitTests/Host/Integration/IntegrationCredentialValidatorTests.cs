@@ -25,12 +25,11 @@ public sealed class IntegrationCredentialValidatorTests
     }
 
     private static IntegrationClientOptions Client(
-        bool enabled = true, DateTimeOffset? expiresAt = null, string[]? scopes = null, string? hash = null, string id = "chatgpt") => new()
+        bool enabled = true, DateTimeOffset? expiresAt = null, string? hash = null, string id = "chatgpt") => new()
         {
             Id = id,
             Name = "WalletChatGPT",
             SecretSha256 = hash ?? Credential.Hash,
-            Scopes = [.. scopes ?? [IntegrationScopes.Read]],
             ExpiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddDays(30),
             Enabled = enabled,
         };
@@ -87,13 +86,9 @@ public sealed class IntegrationCredentialValidatorTests
     {
         var client = new IntegrationClientOptions
         {
-            Id = "chatgpt", SecretSha256 = Credential.Hash, Scopes = [IntegrationScopes.Read], ExpiresAt = null,
+            Id = "chatgpt", SecretSha256 = Credential.Hash, ExpiresAt = null,
         };
 
         Validate(Credential.Token, client: client).Failure.Should().Be(IntegrationCredentialFailure.Expired);
     }
-
-    [Fact]
-    public void A_credential_without_known_scopes_fails() =>
-        Validate(Credential.Token, client: Client(scopes: ["admin", "owner"])).Failure.Should().Be(IntegrationCredentialFailure.NoScopes);
 }

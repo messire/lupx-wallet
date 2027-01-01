@@ -17,10 +17,7 @@ public sealed record AuditEntryDto(
     DateTimeOffset OccurredAt,
     AuditActorKind ActorKind,
     string? ActorSystemProcess,
-    IReadOnlyList<AuditFieldChangeDto> Changes,
-    string? ActorIntegrationId = null,
-    string? ActorIntegrationName = null,
-    string? CorrelationId = null)
+    IReadOnlyList<AuditFieldChangeDto> Changes)
 {
     public static AuditEntryDto FromDomain(AuditEntry entry) => new(
         entry.Id.Value,
@@ -30,10 +27,7 @@ public sealed record AuditEntryDto(
         entry.OccurredAt,
         entry.Actor.Kind,
         entry.Actor.SystemProcessName,
-        entry.Changes.Select(AuditFieldChangeDto.FromDomain).ToList(),
-        entry.Actor.IntegrationId,
-        entry.Actor.IntegrationName,
-        entry.Actor.CorrelationId);
+        entry.Changes.Select(AuditFieldChangeDto.FromDomain).ToList());
 }
 
 public sealed record AuditEntryPageDto(IReadOnlyList<AuditEntryDto> Data, string? NextCursor, bool HasMore);

@@ -8,7 +8,7 @@ namespace LupexWallet.Api.Auth.Integration;
 /// <summary>
 /// Authentication of integration credentials (ADR-0034 §2). Reached only through the policy scheme
 /// <see cref="AuthSchemes.Default"/> for <c>Authorization: Bearer lwi_…</c>. A valid token gives a technical principal
-/// (<c>sub=integration:&lt;id&gt;</c>, id, name, scopes) — never the owner. Any failure — 401 with a generic problem body
+/// (<c>sub=integration:&lt;id&gt;</c>, id, name, scope <c>wallet.read</c>) — never the owner. Any failure — 401 with a generic problem body
 /// (no reason, no token); a forbidden operation — 403.
 /// </summary>
 public sealed class IntegrationAuthenticationHandler(
@@ -42,9 +42,9 @@ public sealed class IntegrationAuthenticationHandler(
             new(IntegrationClaims.Subject, IntegrationClaims.SubjectPrefix + client.Id),
             new(IntegrationClaims.IntegrationId, client.Id),
             new(IntegrationClaims.IntegrationName, string.IsNullOrWhiteSpace(client.Name) ? client.Id : client.Name),
+            // Stage 1: every integration credential is read-only (ADR-0034 §3).
+            new(IntegrationClaims.Scope, IntegrationScopes.Read),
         };
-        claims.AddRange(client.Scopes.Where(IntegrationScopes.All.Contains).Distinct(StringComparer.Ordinal)
-            .Select(scope => new Claim(IntegrationClaims.Scope, scope)));
 
         var identity = new ClaimsIdentity(claims, AuthSchemes.Integration, IntegrationClaims.IntegrationName, roleType: null);
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name);

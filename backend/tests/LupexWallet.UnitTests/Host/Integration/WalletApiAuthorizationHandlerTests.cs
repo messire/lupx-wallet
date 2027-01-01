@@ -67,10 +67,10 @@ public sealed class WalletApiAuthorizationHandlerTests
     }
 
     [Fact]
-    public async Task A_write_integration_gets_neither_reads_nor_owner_routes()
+    public async Task An_integration_without_the_read_scope_gets_neither_reads_nor_owner_routes()
     {
-        (await AuthorizeAsync(Integration(IntegrationScopes.Write), "listWallets")).Should().BeFalse();
-        (await AuthorizeAsync(Integration(IntegrationScopes.Write), "createOperation", "POST", "POST")).Should().BeFalse();
+        (await AuthorizeAsync(Integration("other"), "listWallets")).Should().BeFalse();
+        (await AuthorizeAsync(Integration("other"), "createOperation", "POST", "POST")).Should().BeFalse();
     }
 
     [Fact]

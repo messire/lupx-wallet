@@ -16,10 +16,6 @@ public sealed class IntegrationAllowlistTests
         IntegrationAllowlist.Operations.Should().OnlyContain(o => o.Route.StartsWith("/api/v1/", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void No_write_operation_is_listed_before_issue_168() =>
-        IntegrationAllowlist.Operations.Should().NotContain(o => o.Scope == IntegrationScopes.Write);
-
     [Theory]
     [InlineData("login")]
     [InlineData("getProdCopyStatus")]

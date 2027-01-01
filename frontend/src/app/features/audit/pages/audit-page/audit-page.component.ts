@@ -205,20 +205,8 @@ export class AuditComponent implements OnInit {
     return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU');
   }
 
-  /**
-   * actorKind=User → "Пользователь"; System → "Система (имя процесса)"; Integration (ADR-0034 §7) →
-   * "Интеграция: имя (id)" — the source of the change is always visible.
-   */
+  /** actorKind=User → "Пользователь"; System → "Система (имя процесса)". */
   actorLabel(entry: AuditEntry): string {
-    if (entry.actorKind === 'Integration') {
-      const name = entry.actorIntegrationName || entry.actorIntegrationId;
-      if (!name) {
-        return 'Интеграция';
-      }
-      return entry.actorIntegrationId && entry.actorIntegrationId !== name
-        ? `Интеграция: ${name} (${entry.actorIntegrationId})`
-        : `Интеграция: ${name}`;
-    }
     if (entry.actorKind !== 'System') {
       return 'Пользователь';
     }

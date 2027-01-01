@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using LupexWallet.BuildingBlocks.Infrastructure;
 
 namespace LupexWallet.Api.Auth.Integration;
 
@@ -69,12 +68,12 @@ public sealed class IntegrationAccessLogMiddleware(RequestDelegate next, ILogger
 
 /// <summary>
 /// After the authorization: for an integration principal — deny any endpoint outside the allowlist even if it is
-/// anonymous (e.g. /api/v1/auth/*), apply <see cref="IntegrationRequestGuards"/>, and mark the DI scope with the audit
-/// actor Integration (ADR-0034 §7) so that every cascade of the request inherits it.
+/// anonymous (e.g. /api/v1/auth/*) and apply <see cref="IntegrationRequestGuards"/>. The audit actor is not touched:
+/// reads are logged technically only (access log), audit of changes belongs to the deferred #168.
 /// </summary>
 public sealed class IntegrationRequestMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, IAuditActorAccessor auditActor)
+    public async Task InvokeAsync(HttpContext context)
     {
         if (!IntegrationClaims.IsIntegration(context.User))
         {
@@ -105,11 +104,6 @@ public sealed class IntegrationRequestMiddleware(RequestDelegate next)
                 "https://lupexwallet/errors/integration-request-limit");
             return;
         }
-
-        auditActor.SetIntegrationActor(
-            IntegrationClaims.GetIntegrationId(context.User)!,
-            IntegrationClaims.GetIntegrationName(context.User) ?? string.Empty,
-            IntegrationProblems.CorrelationId(context));
 
         await next(context);
     }

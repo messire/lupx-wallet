@@ -491,14 +491,9 @@ CREATE TABLE audit.audit_entries (
     entity_id             uuid        NOT NULL,
     action                 varchar(32) NOT NULL,   -- 'Created' | 'Updated' | 'Deleted' | 'Restored' | 'Archived' | 'Deactivated' | 'SnapshotCreated' | 'SnapshotUpdated' | 'SnapshotDeleted' | 'RatesUpdated' | 'RateUpdateFailed' | 'HistoryLoaded' | 'Closed' | 'Reserved' | 'Released' | 'SpendingRecorded' (Fund) | 'Cancelled' | 'PaymentRecorded' (Loan) | ...
     occurred_at             timestamptz NOT NULL DEFAULT now(),
-    actor_kind               varchar(16) NOT NULL CHECK (actor_kind IN ('User', 'System', 'Integration')),  -- Integration: ADR-0034 §7
+    actor_kind               varchar(16) NOT NULL CHECK (actor_kind IN ('User', 'System')),
     actor_system_process     varchar(128),
-    changes                   jsonb       NOT NULL DEFAULT '[]'::jsonb,  -- [{ "field": "...", "oldValue": "...", "newValue": "..." }, ...]
-    -- ADR-0034 §7 (миграция AddIntegrationActor, только добавление): заполнены только у actor_kind = 'Integration'.
-    actor_integration_id     varchar(64),
-    actor_integration_name   varchar(128),
-    correlation_id           varchar(128),
-    CONSTRAINT ck_audit_entries_actor_integration CHECK ((actor_kind = 'Integration') = (actor_integration_id IS NOT NULL))
+    changes                   jsonb       NOT NULL DEFAULT '[]'::jsonb  -- [{ "field": "...", "oldValue": "...", "newValue": "..." }, ...]
 );
 
 CREATE INDEX ix_audit_entries_entity ON audit.audit_entries (entity_type, entity_id, occurred_at DESC);

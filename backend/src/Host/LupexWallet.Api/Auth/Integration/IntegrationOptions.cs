@@ -17,20 +17,20 @@ public sealed class IntegrationOptions
     public IntegrationRateLimitOptions RateLimit { get; init; } = new();
 }
 
-/// <summary>One credential: technical identity of a client (e.g. WalletChatGPT), not a user of the application.</summary>
+/// <summary>
+/// One read-only credential (scope <see cref="IntegrationScopes.Read"/> only): technical identity of a client
+/// (e.g. WalletChatGPT), not a user of the application.
+/// </summary>
 public sealed class IntegrationClientOptions
 {
     /// <summary>Public id — part of the token <c>lwi_&lt;Id&gt;_&lt;secret&gt;</c>; letters, digits and '-', up to 64.</summary>
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>Display name for the audit and the logs (e.g. WalletChatGPT).</summary>
+    /// <summary>Display name for the access log (e.g. WalletChatGPT).</summary>
     public string Name { get; init; } = string.Empty;
 
     /// <summary>SHA-256 of the secret part of the token, hex (64 characters). The secret itself is never stored.</summary>
     public string SecretSha256 { get; init; } = string.Empty;
-
-    /// <summary>Granted scopes: <c>wallet.read</c>, <c>wallet.write</c> (ADR-0034 §3).</summary>
-    public List<string> Scopes { get; init; } = [];
 
     /// <summary>Mandatory expiry (UTC): a credential without it is rejected.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }

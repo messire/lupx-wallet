@@ -22,20 +22,17 @@ namespace LupexWallet.IntegrationTests.Auth;
 
 /// <summary>
 /// Issue #167, ADR-0034: integration credentials over the full HTTP pipeline (real Host, real PostgreSQL). The owner
-/// keeps every route; a read credential reaches only allowlisted GET operations and gets the same JSON as the owner; a
-/// write credential gets nothing of the owner; every other endpoint — including prod-copy, the e2e clock and
+/// keeps every route; the (read-only) credential reaches only allowlisted GET operations and gets the same JSON as the
+/// owner; every other endpoint — including prod-copy, the e2e clock and
 /// destructive routes — is 403 before its handler; invalid/revoked/expired/foreign credentials are 401; the limit is 429.
 /// </summary>
 public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
     private static readonly TestIntegrationClient Reader =
-        TestIntegrationClient.Create("chatgpt-read", [IntegrationScopes.Read]);
-
-    private static readonly TestIntegrationClient Writer =
-        TestIntegrationClient.Create("chatgpt-write", [IntegrationScopes.Write]);
+        TestIntegrationClient.Create("chatgpt-read");
 
     private WebApplicationFactory<Program> StandardHost() =>
-        IntegrationAccessTestSupport.HostWith(Fixture, [Reader, Writer]);
+        IntegrationAccessTestSupport.HostWith(Fixture, [Reader]);
 
     // ---- owner ----
 
@@ -146,7 +143,7 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     }
 
     [Fact]
-    public async Task Integration_reads_do_not_change_any_data_or_write_audit()
+    public async Task Integration_reads_do_not_change_any_data_or_audit()
     {
         await AuthenticateAsync();
         var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
@@ -174,13 +171,13 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     // ---- deny-by-default over every endpoint of the application ----
 
     [Fact]
-    public async Task Every_endpoint_outside_the_allowlist_is_403_for_read_and_write_credentials_without_running_the_handler()
+    public async Task Every_endpoint_outside_the_allowlist_is_403_without_running_the_handler()
     {
         await AuthenticateAsync();
         var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
         await world.CreateWalletAsync("Основной", (world.Eur, 100m));
         // The stand with every optional surface: e2e clock and prod-copy (with a source that would fail if ever used).
-        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader, Writer], configure: b =>
+        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader], configure: b =>
         {
             b.UseSetting(E2EClock.FlagKey, "true");
             b.UseSetting("ProdCopy:Enabled", "true");
@@ -188,7 +185,6 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
             b.UseSetting("RAILWAY_ENVIRONMENT_NAME", "staging");
         });
         using var reader = host.ClientWithToken(Reader.Token);
-        using var writer = host.ClientWithToken(Writer.Token);
         var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => (Endpoint: e, Method: m)))
             .Where(x => x.Endpoint.RoutePattern.RawText != "/health")
@@ -205,10 +201,6 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
             var name = endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;
             var url = Concrete(endpoint.RoutePattern.RawText!);
             var allowlisted = IntegrationAllowlist.Find(name) is { } op && HttpMethods.Equals(op.Method, method);
-
-            var writerResponse = await SendAsync(writer, method, url);
-            writerResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden, $"write credential: {method} {url} ({name})");
-            await AssertSafeProblemAsync(writerResponse);
 
             var readerResponse = await SendAsync(reader, method, url);
             if (allowlisted)
@@ -245,7 +237,7 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     [InlineData("DELETE", "/api/v1/wallets/00000000-0000-0000-0000-000000000001")]
     public async Task Attacks_on_owner_auth_maintenance_clock_and_destructive_routes_are_403(string method, string url)
     {
-        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader, Writer], configure: b =>
+        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader], configure: b =>
         {
             b.UseSetting(E2EClock.FlagKey, "true");
             b.UseSetting("ProdCopy:Enabled", "true");
@@ -253,7 +245,7 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
             b.UseSetting("RAILWAY_ENVIRONMENT_NAME", "staging");
         });
 
-        foreach (var token in new[] { Reader.Token, Writer.Token })
+        foreach (var token in new[] { Reader.Token })
         {
             using var client = host.ClientWithToken(token);
             var response = await SendAsync(client, method, url, """{"password":"ChangeMe123!","utcNow":"2030-01-01T00:00:00Z"}""");
@@ -267,16 +259,15 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     [Fact]
     public async Task Revoked_disabled_expired_unknown_malformed_and_wrong_secret_credentials_are_401_with_a_safe_body()
     {
-        var revoked = TestIntegrationClient.Create("revoked", [IntegrationScopes.Read], enabled: false);
-        var expired = TestIntegrationClient.Create("expired", [IntegrationScopes.Read], expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
-        var noScopes = TestIntegrationClient.Create("no-scopes", ["admin"]);
-        var unknown = TestIntegrationClient.Create("unknown", [IntegrationScopes.Read]);
-        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader, revoked, expired, noScopes]);
+        var revoked = TestIntegrationClient.Create("revoked", enabled: false);
+        var expired = TestIntegrationClient.Create("expired", expiresAt: DateTimeOffset.UtcNow.AddMinutes(-1));
+        var unknown = TestIntegrationClient.Create("unknown");
+        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader, revoked, expired]);
         var wrongSecret = "lwi_chatgpt-read_" + new string('A', 43);
 
         foreach (var token in new[]
                  {
-                     revoked.Token, expired.Token, noScopes.Token, unknown.Token, wrongSecret, "lwi_", "lwi_chatgpt-read", "lwi_chatgpt-read_short",
+                     revoked.Token, expired.Token, unknown.Token, wrongSecret, "lwi_", "lwi_chatgpt-read", "lwi_chatgpt-read_short",
                      "lwi__" + new string('A', 43), "lwi_bad id_" + new string('A', 43), "lwi_chatgpt-read_" + new string('!', 43),
                  })
         {
@@ -292,7 +283,7 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     [Fact]
     public async Task A_credential_expired_by_the_application_clock_is_401()
     {
-        var soon = TestIntegrationClient.Create("soon", [IntegrationScopes.Read], expiresAt: DateTimeOffset.UtcNow.AddDays(1));
+        var soon = TestIntegrationClient.Create("soon", expiresAt: DateTimeOffset.UtcNow.AddDays(1));
         await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [soon]);
         using var client = host.ClientWithToken(soon.Token);
         (await client.GetAsync("/api/v1/wallets")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -320,8 +311,8 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     [Fact]
     public async Task Staging_and_production_credentials_are_isolated()
     {
-        var staging = TestIntegrationClient.Create("chatgpt", [IntegrationScopes.Read]);
-        var production = TestIntegrationClient.Create("chatgpt", [IntegrationScopes.Read]);
+        var staging = TestIntegrationClient.Create("chatgpt");
+        var production = TestIntegrationClient.Create("chatgpt");
         await using var stagingHost = IntegrationAccessTestSupport.HostWith(Fixture, [staging]);
         await using var productionHost = IntegrationAccessTestSupport.HostWith(Fixture, [production]);
 
@@ -334,8 +325,8 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     [Fact]
     public async Task Rotation_accepts_only_the_new_secret()
     {
-        var old = TestIntegrationClient.Create("chatgpt", [IntegrationScopes.Read]);
-        var rotated = TestIntegrationClient.Create("chatgpt", [IntegrationScopes.Read]);
+        var old = TestIntegrationClient.Create("chatgpt");
+        var rotated = TestIntegrationClient.Create("chatgpt");
         await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [rotated]);
 
         (await host.ClientWithToken(old.Token).GetAsync("/api/v1/wallets")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -394,7 +385,7 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     [Fact]
     public async Task Rate_limit_is_per_integration_and_answers_429_with_retry_after()
     {
-        var other = TestIntegrationClient.Create("other", [IntegrationScopes.Read]);
+        var other = TestIntegrationClient.Create("other");
         await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Reader, other], permitLimit: 3);
         using var integration = host.ClientWithToken(Reader.Token);
         using var second = host.ClientWithToken(other.Token);
@@ -463,60 +454,6 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
         }
     }
 
-    // ---- audit actor ----
-
-    [Fact]
-    public async Task A_command_under_the_integration_actor_is_audited_as_the_integration_with_cascades_and_old_kinds_unchanged()
-    {
-        await AuthenticateAsync();
-        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
-        var wallet = await world.CreateWalletAsync("Основной", (world.Eur, 100m));
-
-        await using (var scope = Fixture.Factory.Services.CreateAsyncScope())
-        {
-            scope.ServiceProvider.GetRequiredService<IAuditActorAccessor>().SetIntegrationActor("chatgpt-write", "WalletChatGPT", "draft-42");
-            var recorder = scope.ServiceProvider.GetRequiredService<LupexWallet.Operations.Application.IOperationRecorder>();
-            await recorder.RecordAsync(new LupexWallet.Operations.Application.OperationRecordRequest(
-                new LupexWallet.SharedKernel.WalletId(wallet.Id), new LupexWallet.SharedKernel.OperationTypeId(world.ExpenseTypeId),
-                new LupexWallet.SharedKernel.CurrencyId(world.Eur), 7m, MultiCurrencyWorld.Today, Parts: null), CancellationToken.None);
-        }
-
-        var operations = await Client.GetFromJsonAsync<JsonElement>(
-            $"/api/v1/operations?walletId={wallet.Id}&kind=Expense");
-        var operationId = operations.GetProperty("data")[0].GetProperty("id").GetGuid();
-        var operationAudit = await Client.GetFromJsonAsync<JsonElement>($"/api/v1/audit-entries?entityType=Operation&entityId={operationId}");
-        var created = operationAudit.GetProperty("data")[0];
-        created.GetProperty("actorKind").GetString().Should().Be("Integration");
-        created.GetProperty("actorIntegrationId").GetString().Should().Be("chatgpt-write");
-        created.GetProperty("actorIntegrationName").GetString().Should().Be("WalletChatGPT");
-        created.GetProperty("correlationId").GetString().Should().Be("draft-42");
-
-        // The cascade of the same scope (balance history of the wallet) inherits the integration.
-        var walletAudit = await Client.GetFromJsonAsync<JsonElement>($"/api/v1/audit-entries?entityType=BalanceSnapshot&entityId={wallet.Id}&limit=100");
-        var cascade = walletAudit.GetProperty("data").EnumerateArray().Where(e => e.GetProperty("actorKind").GetString() == "Integration").ToList();
-        cascade.Should().NotBeEmpty();
-        cascade.Should().OnlyContain(e => e.GetProperty("actorIntegrationId").GetString() == "chatgpt-write");
-
-        // Owner entries stay User with the new fields null.
-        var walletCreated = await Client.GetFromJsonAsync<JsonElement>($"/api/v1/audit-entries?entityType=Wallet&entityId={wallet.Id}");
-        var userEntry = walletCreated.GetProperty("data").EnumerateArray().Last();
-        userEntry.GetProperty("actorKind").GetString().Should().Be("User");
-        userEntry.GetProperty("actorIntegrationId").ValueKind.Should().Be(JsonValueKind.Null);
-        userEntry.GetProperty("correlationId").ValueKind.Should().Be(JsonValueKind.Null);
-    }
-
-    [Fact]
-    public async Task The_database_keeps_integration_rows_consistent_and_append_only()
-    {
-        await using var connection = await Fixture.OpenConnectionAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText =
-            "INSERT INTO audit.audit_entries (id, entity_type, entity_id, action, occurred_at, actor_kind) " +
-            "VALUES (gen_random_uuid(), 'Wallet', gen_random_uuid(), 'Created', now(), 'Integration')";
-        var act = async () => await command.ExecuteNonQueryAsync();
-        await act.Should().ThrowAsync<Npgsql.PostgresException>().Where(e => e.ConstraintName == "ck_audit_entries_actor_integration");
-    }
-
     // ---- helpers ----
 
     private static readonly Regex RouteParameter = new(@"\{(?<name>[^}:]+)(:(?<constraint>[^}]+))?\}", RegexOptions.Compiled);
@@ -549,6 +486,6 @@ public sealed class IntegrationAccessApiTests(ApiTestFixture fixture) : Integrat
     private static async Task AssertSafeProblemAsync(HttpResponseMessage response)
     {
         var body = await response.Content.ReadAsStringAsync();
-        body.Should().NotContain("lwi_").And.NotContain(Reader.SecretSha256).And.NotContain(Writer.SecretSha256);
+        body.Should().NotContain("lwi_").And.NotContain(Reader.SecretSha256);
     }
 }

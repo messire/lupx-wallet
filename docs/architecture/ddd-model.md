@@ -159,7 +159,7 @@ Wallets, ReferenceData, Operations, BalanceHistory, ExchangeRates ──собы
 
 ### 2.8 AuditEntry (контекст Audit)
 
-Неизменяемая запись (с issue #46 — не агрегат: `sealed class` с `Id: AuditEntryId`, равенство по `Id`, без доменных событий и методов изменения; прежнее наследование `AggregateRoot` было только ради равенства, Р12), представляющая одну запись аудита: что изменилось, когда, какая запись затронута, значение до/после, инициатор (User/System/Integration — ADR-0034 §7). Создается один раз и никогда не изменяется и не удаляется (append-only).
+Неизменяемая запись (с issue #46 — не агрегат: `sealed class` с `Id: AuditEntryId`, равенство по `Id`, без доменных событий и методов изменения; прежнее наследование `AggregateRoot` было только ради равенства, Р12), представляющая одну запись аудита: что изменилось, когда, какая запись затронута, значение до/после, инициатор (User/System). Создается один раз и никогда не изменяется и не удаляется (append-only).
 
 **Граница агрегата:** одна запись аудита. `AuditEntry` не ссылается на другие агрегаты напрямую типами других контекстов — только по паре `(EntityType: string, EntityId: Guid)`, чтобы Audit оставался независимым и не создавал обратных зависимостей от Wallets/Operations/BalanceHistory/ExchangeRates/ReferenceData.
 
@@ -226,7 +226,7 @@ Wallets, ReferenceData, Operations, BalanceHistory, ExchangeRates ──собы
 | `Money` | `Amount: decimal` (произвольная точность, см. ADR-0005) + `CurrencyId: CurrencyId` (ссылка на элемент справочника `Currency`) | `Account.CurrentBalance`, `Account.InitialBalance`, `Operation.Amount`, `Operation.StatedBalance`, `BalanceSnapshot.Balance` (суммы проводок — `decimal` в валюте счёта проводки) | Неделимая пара «сумма + валюта»; арифметика (сложение/вычитание) допустима только между `Money` с одинаковым `CurrencyId` — попытка смешать валюты запрещена на уровне типа. |
 | `ExchangeRateValue` | `decimal` (точность как у Frankfurter, без округления) | `ExchangeRateQuote.Rate` | Отдельный VO, а не `decimal` напрямую — чтобы явно запретить случайную арифметику курса как обычного числа без единиц измерения. |
 | `AdjustmentInput` | `Mode: Delta` + `Value: Money` | Ввод корректировки дельтой (только тип с поведением `DeltaAdjustment`; с issue #46 режим не хранится — он следует из вида транзакции) | Формализует корректировку дельтой (ADR-0003 §6, п.9; решение Q3): пользователь сам вводит сумму изменения (+/−), она фиксирована и не пересчитывается. **Режима `Absolute` больше нет:** новое значение баланса задается не операцией, а заявленным балансом (`Operation.StatedBalance`, вид `StatedBalanceCorrection`) — см. §2.4 и «Решения при формализации», п. 4. Значение `Absolute` в запросе отклоняется (400). |
-| `AuditActor` | `Kind: User \| System \| Integration` (+ `SystemProcessName` для System; `IntegrationId`, `IntegrationName`, `CorrelationId` для Integration, ADR-0034 §7) | `AuditEntry.Actor` | Кто инициировал изменение — пользователь, фоновый процесс или интеграция (машинный клиент, не пользователь). |
+| `AuditActor` | `Kind: User \| System` (+ опционально `SystemProcessName` для System) | `AuditEntry.Actor` | Кто инициировал изменение — пользователь или фоновый процесс. |
 | `AuditFieldChange` | `FieldName: string` + `OldValue: string?` + `NewValue: string?` | `AuditEntry.Changes` (коллекция VO) | Представление одного измененного поля записи для журнала аудита. |
 | `DisplayOrder` | `int` (порядковое значение) | `Wallet.DisplayOrder` | Простая обертка для ручного порядка отображения; не требует уникальности между кошельками. |
 

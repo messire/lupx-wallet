@@ -35,10 +35,7 @@ public static class AuditEndpointsExtensions
         dto.OccurredAt,
         dto.ActorKind.ToString(),
         dto.ActorSystemProcess,
-        dto.Changes.Select(c => new AuditFieldChangeResponse(c.Field, c.OldValue, c.NewValue)).ToList(),
-        dto.ActorIntegrationId,
-        dto.ActorIntegrationName,
-        dto.CorrelationId);
+        dto.Changes.Select(c => new AuditFieldChangeResponse(c.Field, c.OldValue, c.NewValue)).ToList());
 
     private static AuditEntryPageResponse ToResponse(AuditEntryPageDto page) =>
         new(page.Data.Select(ToResponse).ToList(), new CursorPageMeta(page.NextCursor, page.HasMore));

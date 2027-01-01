@@ -28,7 +28,7 @@ dotnet run --project src/Host/LupexWallet.Api
 Пароль: ChangeMe123!
 ```
 
-Не использовать в production. Для production `Auth:PasswordHash` и `Auth:JwtSigningKey` обязательны и задаются через переменные окружения (`Auth__PasswordHash`, `Auth__JwtSigningKey`) или secret manager — при пустых значениях приложение не запустится вне Development (см. `src/Host/LupexWallet.Api/Program.cs`). Хеш пароля генерируется через `LupexWallet.Api.Auth.PasswordHasher.Hash(...)` (PBKDF2-HMACSHA256).
+Не использовать в production. Для production `Auth:JwtSigningKey` обязателен, `Auth:PasswordHash` — во всех режимах, кроме `GoogleOnly` (вход через Google — раздел «Вход через Google» ниже). Они задаются через переменные окружения (`Auth__PasswordHash`, `Auth__JwtSigningKey`) или secret manager — при пустых значениях приложение не запустится вне Development (см. `src/Host/LupexWallet.Api/Auth/AuthConfigurationValidator.cs`). Хеш пароля генерируется через `LupexWallet.Api.Auth.PasswordHasher.Hash(...)` (PBKDF2-HMACSHA256).
 
 ## PostgreSQL для локальной разработки
 
@@ -86,9 +86,63 @@ node scripts/check-architecture.mjs
 |---|---|
 | `ConnectionStrings__LupexWallet` | строка подключения к Postgres (Railway подставляет автоматически при линковке Postgres-плагина через `${{Postgres.DATABASE_URL}}`-подобные ссылки — сверить формат под Npgsql: `Host=...;Port=...;Database=...;Username=...;Password=...`) |
 | `ProdCopy__Enabled`, `ProdCopy__SourceConnectionString` | **только staging**: включают «Скопировать с прода» (ADR-0016); источник — пользователь прод-БД только с `SELECT` (`lupx_staging_reader`). В production не задавать |
-| `Auth__PasswordHash` | хеш пароля для входа (генерируется `LupexWallet.Api.Auth.PasswordHasher.Hash(...)`, не тот же, что в dev) |
+| `Auth__PasswordHash` | хеш пароля для входа (генерируется `LupexWallet.Api.Auth.PasswordHasher.Hash(...)`, не тот же, что в dev); не нужен в `Auth__Mode=GoogleOnly` |
 | `Auth__JwtSigningKey` | ключ подписи JWT, случайная строка ≥32 байт |
 | `Cors__AllowedOrigins__0` (и `__1`, `__2`, ...) | origin'ы фронтенда, которым разрешены кросс-origin запросы (например `https://lupex-wallet.vercel.app`) |
 | `PORT` | задаётся Railway автоматически, вручную не указывать |
 
+Переменные входа через Google — раздел «Вход через Google (ADR-0033)» ниже.
+
 EF Core-миграции всех модулей применяются автоматически при старте — отдельный шаг для CI/CD не нужен. `/health` — анонимный эндпоинт для health-check Railway.
+
+## Вход через Google (ADR-0033, issue #166)
+
+Входить может только один Google-аккаунт владельца: issuer + subject из переменных окружения. Таблиц, регистрации и привязки по email нет. Режим — `Auth__Mode`: `Password` (по умолчанию, dev/e2e), `Transition` (пароль и Google), `GoogleOnly` (только Google; `/auth/login` отвечает 403). Конфигурация проверяется при старте: при ошибке сервис не запускается и пишет причину в лог.
+
+### 1. OAuth-клиент Google (отдельный для staging и production)
+
+Google Cloud Console → APIs & Services:
+
+1. **OAuth consent screen**: тип External (или Internal для Workspace), имя приложения, e-mail поддержки; scopes — только `openid` и `email`. Пока приложение в статусе Testing, добавить аккаунт владельца в **Test users**.
+2. **Credentials → Create credentials → OAuth client ID**, тип **Web application**, по клиенту на окружение:
+   - staging — **Authorized redirect URIs**: `https://lupx-wallet-staging.up.railway.app/api/v1/auth/google/callback`;
+   - production — `https://lupx-wallet-production.up.railway.app/api/v1/auth/google/callback`.
+   «Authorized JavaScript origins» не нужны: браузер к Google API не обращается.
+3. Сохранить Client ID и Client secret — secret только в переменные Railway, не в git и не во frontend.
+
+### 2. Переменные Railway (сервис backend, своё окружение)
+
+| Переменная | Значение |
+|---|---|
+| `Auth__Mode` | `Transition` на время настройки, после проверки — `GoogleOnly` |
+| `Auth__Google__ClientId` | Client ID клиента этого окружения |
+| `Auth__Google__ClientSecret` | Client secret (секрет) |
+| `Auth__Google__CallbackUri` | точно тот же redirect URI, что в Google (см. выше) |
+| `Auth__Google__FrontendRedirectUris__0` | адрес страницы возврата SPA: `https://<домен фронтенда этого окружения>/auth/callback` (точное совпадение; при нескольких доменах — `__1`, `__2`) |
+| `Auth__Google__OwnerSubject` | subject владельца (шаг 3); обязателен в `GoogleOnly` |
+| `Auth__Google__OwnerIssuer` | необязательно; по умолчанию `https://accounts.google.com` из discovery |
+| `Auth__Google__RateLimitPerMinute` | необязательно; по умолчанию 20 запросов в минуту на каждый Google-эндпоинт |
+
+Домен фронтенда должен быть и в `Cors__AllowedOrigins__*`. `Auth__JwtSigningKey` и срок токена не меняются.
+
+### 3. Как владелец получает свой subject (один раз на окружение)
+
+1. Задать переменные шага 2 без `OwnerSubject`, `Auth__Mode=Transition`, задеплоить.
+2. Войти в приложение **паролем**, открыть `https://<фронтенд>/auth/google-account`, нажать «Проверить Google-аккаунт» и выбрать свой аккаунт.
+3. Страница покажет Issuer и Subject проверенного аккаунта. Ничего не сохраняется и не привязывается.
+4. Внести Subject в `Auth__Google__OwnerSubject` (и Issuer в `Auth__Google__OwnerIssuer`, если он не `https://accounts.google.com`), задеплоить.
+5. Выйти и проверить «Войти через Google», в том числе на телефоне/PWA. Чужой аккаунт получает «Этот Google-аккаунт не может входить в приложение.»
+
+Subject у Google одинаков для всех OAuth-клиентов, поэтому для production можно использовать subject, полученный на staging, после проверки входа на staging.
+
+### 4. Переключение на GoogleOnly и откат
+
+- Переключение: `Auth__Mode=GoogleOnly` (при заданном `OwnerSubject`), деплой. Все парольные сессии перестают действовать сразу; `Auth__PasswordHash` можно оставить для отката или удалить.
+- Откат: `Auth__Mode=Transition` (нужен `Auth__PasswordHash`) или `Password`, деплой — вход паролем возвращается. Данные не затрагиваются: схема БД при #166 не менялась.
+- Смена аккаунта владельца — только заменой `Auth__Google__OwnerSubject` оператором.
+
+### 5. Ограничения
+
+Попытки входа (до 10 минут) и одноразовые коды (до 60 секунд) хранятся в памяти процесса: перезапуск во время входа — владелец нажимает «Войти через Google» ещё раз. Схема рассчитана на один экземпляр сервиса.
+
+Локально и в e2e вместо Google используется `frontend/e2e/support/fake-oidc-server.mjs` (см. `frontend/e2e/README.md`).

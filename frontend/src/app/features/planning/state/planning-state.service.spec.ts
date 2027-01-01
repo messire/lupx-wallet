@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { environment } from '../../../../environments/environment';
 import { DataMutationsService } from '../../../core/http/data-mutations';
 import { decemberFinancialPlan } from '../../../data-access/reporting/financial-plan.testing';
@@ -15,12 +15,18 @@ describe('PlanningStateService', () => {
   let router: Router;
 
   beforeEach(() => {
+    // "Today" is pinned into December 2026 — the month of the fixtures: the URL omits the current month (the default).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), PlanningStateService],
     });
   });
 
-  afterEach(() => httpMock.verify());
+  afterEach(() => {
+    vi.useRealTimers();
+    httpMock.verify();
+  });
 
   async function start(link: string): Promise<PlanningStateService> {
     httpMock = TestBed.inject(HttpTestingController);

@@ -18,7 +18,9 @@ security:
 
 tags:
   - name: Auth
-    description: Вход по единому паролю приложения (без регистрации/ролей).
+    description: >
+      Вход единственного владельца (без регистрации/ролей): Google-аккаунт владельца, заданный оператором
+      (issuer + subject), и пароль приложения там, где его включает режим Auth:Mode (ADR-0033).
   - name: Wallets
     description: >
       Управление кошельками и их счетами (счёт — часть кошелька в одной валюте, ADR-0012 §1),
@@ -94,8 +96,11 @@ paths:
   /auth/login:
     post:
       tags: [Auth]
-      summary: Вход по единому паролю приложения
+      summary: Вход по паролю приложения (режимы Password и Transition)
       operationId: login
+      description: >
+        В режиме GoogleOnly возвращает 403 (password-sign-in-disabled) при любом пароле и токен не выдаёт
+        (ADR-0033 §2). Токен содержит amr=pwd.
       security: []   # эндпоинт логина не требует токена
       requestBody:
         required: true
@@ -109,6 +114,138 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LoginResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/config:
+    get:
+      tags: [Auth]
+      summary: Включённые способы входа
+      operationId: getAuthConfig
+      security: []
+      responses:
+        "200":
+          description: Способы входа, включённые режимом Auth:Mode
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthConfigResponse" }
+
+  /auth/google/start:
+    post:
+      tags: [Auth]
+      summary: Начать вход через Google
+      operationId: startGoogleSignIn
+      description: >
+        returnUri должен точно совпасть с одним из Auth:Google:FrontendRedirectUris; codeChallenge — base64url
+        SHA-256 PKCE-verifier вкладки (43 символа). Ответ — адрес страницы Google (ADR-0033 §4).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoogleSignInStartRequest" }
+      responses:
+        "200":
+          description: Адрес авторизации Google
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleSignInStartResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /auth/google/callback:
+    get:
+      tags: [Auth]
+      summary: Возврат от Google (зарегистрированный redirect URI)
+      operationId: googleSignInCallback
+      description: >
+        Состояние попытки используется один раз. Перенаправляет на разрешённый returnUri с фрагментом
+        #code=<одноразовый код> либо #error=<код> (cancelled, not_owner, not_bound, invalid_state, invalid_token,
+        provider_rejected, provider_unavailable, busy). Токенов в URL нет; Cache-Control no-store.
+      security: []
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "302":
+          description: Перенаправление в SPA
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/google/exchange:
+    post:
+      tags: [Auth]
+      summary: Обменять одноразовый код на Wallet JWT
+      operationId: exchangeGoogleSignInCode
+      description: >
+        Код одноразовый (≈60 с) и привязан к PKCE вкладки, начавшей вход. Ответ — тот же LoginResponse, токен
+        содержит amr=google. Неизвестный, использованный, просроченный код или чужой verifier — 400
+        (invalid-sign-in-code), не 401: это не потеря сессии.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoogleSignInExchangeRequest" }
+      responses:
+        "200":
+          description: Успешный вход
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/google/identify/start:
+    post:
+      tags: [Auth]
+      summary: Узнать subject Google-аккаунта (только владелец)
+      operationId: startGoogleAccountIdentify
+      description: >
+        Тот же поток, что и вход, но только для owner JWT: показывает issuer и subject выбранного аккаунта для
+        конфигурации оператора (Auth:Google:OwnerSubject). Ничего не привязывает и токен не выдаёт (ADR-0033 §5).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoogleSignInStartRequest" }
+      responses:
+        "200":
+          description: Адрес авторизации Google
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleSignInStartResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /auth/google/identify/exchange:
+    post:
+      tags: [Auth]
+      summary: Получить issuer и subject по одноразовому коду (только владелец)
+      operationId: exchangeGoogleAccountIdentify
+      description: >
+        Отклонённый код — 400 (invalid-sign-in-code); 401 — только отсутствие или недействительность owner JWT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoogleSignInExchangeRequest" }
+      responses:
+        "200":
+          description: Проверенная личность выбранного Google-аккаунта
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleAccountIdentityResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
   # ---------- Wallets ----------
@@ -4064,6 +4201,41 @@ components:
         token: { type: string }
         expiresAt: { type: string, format: date-time }
 
+    AuthConfigResponse:
+      type: object
+      required: [passwordEnabled, googleEnabled]
+      properties:
+        passwordEnabled: { type: boolean }
+        googleEnabled: { type: boolean }
+
+    GoogleSignInStartRequest:
+      type: object
+      required: [returnUri, codeChallenge]
+      properties:
+        returnUri: { type: string, format: uri }
+        codeChallenge: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+
+    GoogleSignInStartResponse:
+      type: object
+      required: [authorizationUrl]
+      properties:
+        authorizationUrl: { type: string, format: uri }
+
+    GoogleSignInExchangeRequest:
+      type: object
+      required: [code, codeVerifier]
+      properties:
+        code: { type: string }
+        codeVerifier: { type: string, minLength: 43, maxLength: 128 }
+
+    GoogleAccountIdentityResponse:
+      type: object
+      required: [issuer, subject]
+      properties:
+        issuer: { type: string }
+        subject: { type: string }
+        email: { type: string, nullable: true }
+
     # ---- Wallets ----
     Wallet:
       type: object
@@ -7821,6 +7993,16 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     Conflict:
       description: Конфликт с текущим состоянием (нарушение инварианта)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Способ входа выключен режимом Auth:Mode
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ServiceUnavailable:
+      description: Провайдер входа недоступен
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }

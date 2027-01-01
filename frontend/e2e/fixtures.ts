@@ -162,7 +162,8 @@ export async function login(page: Page): Promise<void> {
   }
 
   await page.getByLabel('Пароль').fill(DEV_PASSWORD);
-  await page.getByRole('button', { name: 'Войти' }).click();
+  // `exact`: with Google sign-in enabled the page also has «Войти через Google» (ADR-0033).
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
   // UI v2: after login the app opens the Dashboard (docs/design/v2/07, A01).
   await expect(page).toHaveURL(/\/dashboard$/);
   // Scenarios start on Wallets (like the cached-session path above), as they did before v2.

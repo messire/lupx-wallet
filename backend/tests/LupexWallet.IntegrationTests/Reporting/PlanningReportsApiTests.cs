@@ -259,7 +259,10 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         D(report.OverdueAmount).Should().Be(100m);
         D((await GetOkAsync<TotalAmount>("/api/v1/reporting/total-amount")).Amount).Should().Be(1000m, "upcoming payments are not subtracted");
 
-        (await GetOkAsync<UpcomingPayments>("/api/v1/reporting/upcoming-payments?days=60")).Items.Should().HaveCount(5);
+        // 45 days (not 60): Today+1 plus two calendar months can be ≤ 60 days when the span covers February
+        // (e.g. 2027-01-02 → 2027-03-02), which would pull in a third monthly occurrence. Within 45 days there are
+        // always exactly two monthly occurrences (+1 day and +1 month) and all three loan items.
+        (await GetOkAsync<UpcomingPayments>("/api/v1/reporting/upcoming-payments?days=45")).Items.Should().HaveCount(5);
         (await Client.GetAsync("/api/v1/reporting/upcoming-payments?days=0")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 

@@ -171,7 +171,9 @@ public sealed class SqlCommandBaselineTests(ApiTestFixture fixture, ITestOutputH
         AssertMeasured(counts, minTotal: 10, minReads: 5, minWrites: 4, minRates: 1, minLocks: 1);
         // v0.21.0 (61160e4): 72 = 48 reads + 17 writes + 7 locks, 2 rate queries.
         // R1 (#174): 71 = 47 + 17 + 7, 2 rate queries.
-        AssertNotAbove(counts, total: 71, reads: 47, writes: 17, rates: 2, locks: 7);
+        // #159 GPT_FIX 0201: 72 = 48 + 17 + 7 — one read of the processed payment facts (funds.payment_release_facts; the insert
+        // goes in the same save batch).
+        AssertNotAbove(counts, total: 72, reads: 48, writes: 17, rates: 2, locks: 7);
     }
 
     // ---- S3: GET /reporting/daily-finance on the same data ----
@@ -265,6 +267,8 @@ public sealed class SqlCommandBaselineTests(ApiTestFixture fixture, ITestOutputH
         AssertMeasured(restore, minTotal: 10, minReads: 5, minWrites: 3, minRates: 0, minLocks: 1);
         // Measured on v0.21.0 (61160e4): delete 59 = 38 reads + 16 writes + 5 locks; restore 62 = 41 + 16 + 5; no rate queries.
         AssertNotAbove(delete, total: 59, reads: 38, writes: 16, rates: 0, locks: 5);
-        AssertNotAbove(restore, total: 62, reads: 41, writes: 16, rates: 0, locks: 5);
+        // #159 GPT_FIX 0201: one read of the processed payment facts each — delete 59 = 38 + 16 + 5 (58 on #159 before the fix),
+        // restore 63 = 42 + 16 + 5.
+        AssertNotAbove(restore, total: 63, reads: 42, writes: 16, rates: 0, locks: 5);
     }
 }

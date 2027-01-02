@@ -229,7 +229,6 @@ public sealed class FundTests
         fund.Reserve(WalletA, Usd, 30m);
 
         fund.ReleaseForPayment(WalletB, OperationId.New(), 10m).Should().Be(0m);
-        fund.ReleaseForPayment(WalletA, AccountId.New(), OperationId.New(), 10m).Should().Be(0m, "another account of the same wallet");
 
         fund.Close();
         fund.ReleaseForPayment(WalletA, OperationId.New(), 10m).Should().Be(0m);

@@ -18,15 +18,30 @@ internal static class FundTestExtensions
 
     public static decimal AllocatedOn(this Fund fund, WalletId walletId) => fund.AllocatedOn(walletId.Account());
 
-    public static decimal ReleaseForPayment(
-        this Fund fund, WalletId walletId, OperationId operationId, decimal amount, decimal? paymentAmount = null) =>
-        fund.ReleaseForPayment(walletId, walletId.Account(), operationId, amount, paymentAmount);
+    /// <summary>
+    /// A payment of <paramref name="amount"/> from the wallet's account releasing its addressed position in the account currency
+    /// (one line, no rate; #159 — the distribution of PaymentReleaseService in the simplest case). Replaces the operation's lines.
+    /// Returns the released amount (0 — no position or a closed fund).
+    /// </summary>
+    public static decimal ReleaseForPayment(this Fund fund, WalletId walletId, OperationId operationId, decimal amount)
+    {
+        var position = fund.Allocations.FirstOrDefault(a => a.AccountId == walletId.Account());
+        var released = Math.Min(amount, (position?.Amount ?? 0m) + fund.ReleasedBy(operationId, walletId));
+        if (position is null || released <= 0m || !fund.IsActive)
+        {
+            return 0m;
+        }
 
+        fund.ReleaseForPayment(operationId, [SameCurrencyLine(position.Id, walletId.Account(), released)]);
+        return released;
+    }
+
+    public static PaymentReleaseLine SameCurrencyLine(Guid allocationId, AccountId sourceAccountId, decimal amount) =>
+        new(allocationId, sourceAccountId, amount, amount, null, ReleaseRateKind.Same, null);
+
+    /// <summary>What the operation keeps released now from the positions on the wallet's account.</summary>
     public static decimal ReleasedBy(this Fund fund, OperationId operationId, WalletId walletId) =>
-        fund.ReleasedBy(operationId, walletId.Account());
-
-    public static decimal RestoreLinkedRelease(this Fund fund, OperationId operationId, WalletId walletId, decimal maxAmount) =>
-        fund.RestoreLinkedRelease(operationId, walletId.Account(), maxAmount);
+        fund.LinkedReleases.Where(r => r.OperationId == operationId && r.AccountId == walletId.Account()).Sum(r => r.Amount);
 
     /// <summary>A spending in the fund currency (converted amount = amount).</summary>
     public static FundSpending RecordSpending(

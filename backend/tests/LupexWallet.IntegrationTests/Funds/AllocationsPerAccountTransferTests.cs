@@ -83,7 +83,8 @@ public sealed class AllocationsPerAccountTransferTests(ApiTestFixture fixture) :
             ALTER TABLE funds.fund_allocations DROP CONSTRAINT pk_fund_allocations;
             ALTER TABLE funds.fund_linked_releases DROP CONSTRAINT pk_fund_linked_releases;
             ALTER TABLE funds.fund_allocations ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN currency_id DROP NOT NULL;
-            ALTER TABLE funds.fund_linked_releases ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN allocation_id DROP NOT NULL;
+            ALTER TABLE funds.fund_linked_releases ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN allocation_id DROP NOT NULL,
+                ALTER COLUMN source_account_id DROP NOT NULL, ALTER COLUMN source_amount DROP NOT NULL, ALTER COLUMN rate_kind DROP NOT NULL;
             ALTER TABLE funds.fund_spendings ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN currency_id DROP NOT NULL;
             """);
         await InsertFundAsync(connection, transaction, fundId, currencyId);

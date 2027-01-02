@@ -86,6 +86,40 @@ public sealed class FundReleaseExceedsAllocationException(decimal allocated)
     public decimal Allocated { get; } = allocated;
 }
 
+/// <summary>A payment release line names a position that is not of this fund (ADR-0032 §4, #159).</summary>
+public sealed class FundReleasePositionNotFoundException(Guid allocationId)
+    : FundConflictException($"Позиция резерва {allocationId} не принадлежит фонду.")
+{
+    public Guid AllocationId { get; } = allocationId;
+}
+
+/// <summary>
+/// ADR-0032 §4 (#159): the release of a linked payment needs a rate (the payment rate, the manual rate of the spending or the
+/// rate on the operation date) that is not known — nothing is written (no partial write): the operation, its release lines and
+/// the journal roll back together. The pairs (currency codes) and the amounts of the paying parts are named.
+/// </summary>
+public sealed class FundReleaseRateMissingException(IReadOnlyList<(string From, string To, decimal Amount)> pairs)
+    : FundConflictException(
+        "Нет курса для освобождения резерва связанным платежом, операция не записана: "
+        + string.Join("; ", pairs.Select(p => $"{p.From}→{p.To} ({p.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)} {p.From})"))
+        + ".")
+{
+    public IReadOnlyList<(string From, string To, decimal Amount)> Pairs { get; } = pairs;
+}
+
+/// <summary>
+/// ADR-0032 §4 (#159, clarification 1 of #174): the cancellation of a linked payment must restore every line of it, but part of
+/// the lines are on a position of an archived account or wallet (no reserve can come back there). Restoring only the rest would
+/// silently skip part of the operation — the whole change is refused instead (nothing is written).
+/// </summary>
+public sealed class FundPaymentRestoreBlockedException(IReadOnlyList<Guid> allocationIds)
+    : FundConflictException(
+        "Нельзя отменить освобождение резерва этой операцией: часть позиций на архивном счёте или в архивном кошельке ("
+        + string.Join(", ", allocationIds) + "). Верните счёт или кошелёк из архива.")
+{
+    public IReadOnlyList<Guid> AllocationIds { get; } = allocationIds;
+}
+
 public sealed class FundClosedException() : FundConflictException("Фонд закрыт — изменить его нельзя.");
 
 public sealed class FundCurrencyChangeNotAllowedException()

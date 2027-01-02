@@ -27,6 +27,52 @@ internal sealed class ReferenceSiteAdapter(HttpClient http, JsonObject mapping)
         return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
     }
 
+    /// <summary>
+    /// A tool result counts as HTTP success evidence of a Site → Wallet call only if it is not a sample, names an
+    /// operationId and carries HTTP 200 with a correlation id (the key of the Railway access-log line). A mock never does.
+    /// </summary>
+    public static bool IsHttpSuccessEvidence(JsonObject result) =>
+        result["sample"]?.GetValue<bool>() == false
+        && !string.IsNullOrEmpty((string?)result["operationId"])
+        && result["httpStatus"]?.GetValue<int>() == 200
+        && !string.IsNullOrEmpty((string?)result["correlationId"])
+        && result["error"] is null;
+
+    /// <summary>
+    /// Emulates a tool of the observed Site interface (observedSite in the mapping): the mock connection test answers a
+    /// sample without any request; a read sends its parameters as query to the candidate route and returns the raw body.
+    /// Test-only: it shows which Wallet call such a tool would leave in the log, not what the real Site does.
+    /// </summary>
+    public async Task<JsonObject> CallObservedAsync(string toolName, IReadOnlyList<KeyValuePair<string, string>>? input = null)
+    {
+        var tool = mapping["observedSite"]!["tools"]!.AsArray().Select(t => t!.AsObject()).Single(t => (string)t["name"]! == toolName);
+        if ((string?)tool["kind"] == "mock")
+        {
+            return new JsonObject
+            {
+                ["tool"] = toolName, ["operationId"] = null, ["httpStatus"] = null, ["correlationId"] = null, ["sample"] = true,
+                ["data"] = new JsonObject { ["message"] = "sample" },
+            };
+        }
+
+        var query = (input ?? []).Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}").ToList();
+        using var response = await http.GetAsync((string)tool["candidateRoute"]! + (query.Count == 0 ? string.Empty : "?" + string.Join('&', query)));
+        var body = await response.Content.ReadAsStringAsync();
+        return new JsonObject
+        {
+            ["tool"] = toolName,
+            ["operationId"] = (string)tool["candidateOperationId"]!,
+            ["httpStatus"] = (int)response.StatusCode,
+            ["correlationId"] = response.Headers.TryGetValues(IntegrationProblems.CorrelationHeader, out var ids) ? ids.Single() : null,
+            ["sample"] = false,
+            ["data"] = response.StatusCode == HttpStatusCode.OK ? JsonNode.Parse(body) : null,
+        };
+    }
+
+    /// <summary>The value at a reference output pointer of <paramref name="referenceTool"/> inside a raw Wallet response.</summary>
+    public JsonNode? ReferenceOutput(string referenceTool, string field, JsonNode? response) =>
+        Resolve(response, (string)Tool(referenceTool)["output"]![field]!);
+
     public JsonObject Tool(string name) =>
         mapping["tools"]!.AsArray().Select(t => t!.AsObject()).Single(t => (string)t["name"]! == name);
 
@@ -165,6 +211,7 @@ internal sealed class ReferenceSiteAdapter(HttpClient http, JsonObject mapping)
         {
             var valid = (string?)properties[key]!["format"] switch
             {
+                _ when (string?)properties[key]!["type"] == "integer" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _),
                 "date" => DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _),
                 "uuid" => Guid.TryParseExact(value, "D", out _),
                 _ => true,

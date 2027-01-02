@@ -1,6 +1,6 @@
 {
-  "$comment": "Эталонное сопоставление инструментов read-only адаптера ChatGPT Site (#169) с разрешёнными операциями Wallet API (ADR-0034, allowlist = x-integration-scope в docs/api/openapi.yaml). Единственный источник для сверки Site владельца: docs/integrations/chatgpt-site/verify.md. Проверяется тестами ChatGptSiteToolMappingTests (unit) и ChatGptSiteAdapterMappingTests (integration). Секретов здесь нет и быть не должно.",
-  "version": 1,
+  "$comment": "Два раздела. tools — ПРЕДЛАГАЕМЫЙ ЭТАЛОН read-only адаптера ChatGPT Site (#169): инструмент → разрешённая операция Wallet API (ADR-0034, allowlist = x-integration-scope в docs/api/openapi.yaml). observedSite — НАБЛЮДАЕМЫЙ интерфейс подключённого Site владельца (имена и параметры, как их показал ChatGPT); операции, маршруты и стенд там — кандидаты, не подтверждены до сверки по журналу Railway (verify.md). Проверяется тестами ChatGptSiteToolMappingTests (unit) и ChatGptSiteAdapterMappingTests (integration). Секретов здесь нет и быть не должно.",
+  "version": 2,
   "issue": 169,
   "adr": "docs/architecture/adr/0034-integration-api-access.md",
   "contract": "docs/api/openapi.yaml",
@@ -14,18 +14,145 @@
     "noRecalculation": "Поле вывода — копия значения ответа по JSON Pointer (RFC 6901) без арифметики, округления, конвертации, переформатирования сумм и подстановки значений по умолчанию. null, Partial, RateMissing, exclusions и reasons передаются как есть.",
     "noArbitraryUrl": "URL = baseUrl + route; query собирается только из перечисленных параметров; ввод пользователя не попадает в путь или хост.",
     "passThroughNote": "Поле из passThrough копируется, только если оно есть в теле problem details (traceId есть у ответов интеграционного слоя 401/403/429 и лимитов; у 400/404 самих маршрутов его может не быть — тогда связь с журналом даёт correlationId из заголовка).",
-    "envelope": "Успех: { tool, operationId, httpStatus, correlationId, sample: false, data: { <поля output> } }. Ошибка: { tool, operationId, httpStatus, correlationId, sample: false, error: { code, ... } }. correlationId — заголовок ответа X-Correlation-Id."
+    "envelope": "Успех: { tool, operationId, httpStatus, correlationId, sample: false, data: { <поля output> } }. Ошибка: { tool, operationId, httpStatus, correlationId, sample: false, error: { code, ... } }. correlationId — заголовок ответа X-Correlation-Id.",
+    "legacyReportCoverage": "Если в Site появится инструмент прогноза (getCashFlowForecast, в allowlist) — coverage (ReportCoverage) там узкий: Partial только при паре Pending «план ↔ кредит» (#95, ADR-0020 §2). Исключения по курсу передаются только excludedWallets[]/missingRates[]. Прогноз считается неполным, если coverage.status = Partial ИЛИ excludedWallets/missingRates не пусты; reason передаётся как есть. getUpcomingPayments в allowlist не входит."
+  },
+  "observedSite": {
+    "status": "unconfirmed",
+    "observedAt": "2027-01-02T17:20:04Z",
+    "source": "Вызов wallet_connection_test и список инструментов подключённого Site в ChatGPT (GPT_FIX 0201 к #169). Site, ключи и разрешения при этом не менялись.",
+    "rule": "Имена и параметры — как их показал Site. candidateOperationId/candidateRoute — предположение по совпадению параметров с docs/api/openapi.yaml; фактические маршрут, окружение (staging/production) и клиент считаются неподтверждёнными, пока строка журнала Railway «Integration access» с этим operationId и → 200 не совпала по времени с вызовом (verify.md, раздел 3).",
+    "tools": [
+      {
+        "name": "wallet_connection_test",
+        "kind": "mock",
+        "status": "observed",
+        "params": [],
+        "sample": true,
+        "callsWallet": false,
+        "operationId": null,
+        "httpEvidence": false,
+        "note": "Возвращает sample=true, в описании Site сказано, что Wallet не вызывается. Не доказывает связь со стендом и не засчитывается как HTTP-успех; соседние по времени строки журнала источник не устанавливают."
+      },
+      {
+        "name": "wallet_currencies",
+        "kind": "read",
+        "status": "unconfirmed",
+        "params": [
+          {
+            "name": "cursor",
+            "optional": true
+          },
+          {
+            "name": "limit",
+            "optional": true
+          }
+        ],
+        "candidateOperationId": "listCurrencies",
+        "candidateRoute": "/api/v1/currencies",
+        "httpEvidence": true,
+        "referenceTools": [
+          "wallet_currencies"
+        ]
+      },
+      {
+        "name": "wallet_daily_finance",
+        "kind": "read",
+        "status": "unconfirmed",
+        "params": [
+          {
+            "name": "currencyId",
+            "optional": true
+          }
+        ],
+        "candidateOperationId": "getDailyFinance",
+        "candidateRoute": "/api/v1/reporting/daily-finance",
+        "httpEvidence": true,
+        "referenceTools": [
+          "wallet_get_balance",
+          "wallet_get_daily_limit"
+        ],
+        "note": "Баланс и дневной лимит: один реальный инструмент закрывает два чтения эталона."
+      },
+      {
+        "name": "wallet_financial_plan",
+        "kind": "read",
+        "status": "unconfirmed",
+        "params": [
+          {
+            "name": "from",
+            "optional": true
+          },
+          {
+            "name": "to",
+            "optional": true
+          },
+          {
+            "name": "scope",
+            "optional": true
+          },
+          {
+            "name": "currencyId",
+            "optional": true
+          },
+          {
+            "name": "walletIds",
+            "optional": true
+          }
+        ],
+        "candidateOperationId": "getFinancialPlan",
+        "candidateRoute": "/api/v1/reporting/financial-plan",
+        "httpEvidence": true,
+        "referenceTools": [
+          "wallet_get_expenses",
+          "wallet_get_plan"
+        ],
+        "reconciliation": {
+          "scope": "SpendableIncluded",
+          "dates": "Одинаковые from и to в вызове Site и в UI «Финансовый план» того же стенда; walletIds не задаётся (допустим только при scope=Wallets)."
+        },
+        "note": "Расходы и план: один реальный инструмент закрывает два чтения эталона. Расходы — totals.actual.expenseHistorical, не сумма операций."
+      }
+    ]
   },
   "tools": [
     {
-      "name": "wallet_connection_test",
-      "purpose": "Проверка связи Site → Wallet API стенда реальным запросом (не sample). Финансовых данных не отдаёт.",
+      "name": "wallet_currencies",
+      "purpose": "Список активных валют (страница). Эталон для проверки связи реальным запросом: в отличие от mock wallet_connection_test вызывает Wallet и оставляет строку журнала.",
       "operationId": "listCurrencies",
       "method": "GET",
       "route": "/api/v1/currencies",
-      "input": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
-      "query": [],
-      "output": {}
+      "input": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "query": [
+        {
+          "name": "cursor",
+          "fromInput": "cursor",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "fromInput": "limit",
+          "optional": true
+        }
+      ],
+      "output": {
+        "currencies": "/data",
+        "pagination": "/pagination"
+      }
     },
     {
       "name": "wallet_get_balance",
@@ -35,11 +162,22 @@
       "route": "/api/v1/reporting/daily-finance",
       "input": {
         "type": "object",
-        "properties": { "currencyId": { "type": "string", "format": "uuid" } },
+        "properties": {
+          "currencyId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
-      "query": [ { "name": "currencyId", "fromInput": "currencyId", "optional": true } ],
+      "query": [
+        {
+          "name": "currencyId",
+          "fromInput": "currencyId",
+          "optional": true
+        }
+      ],
       "output": {
         "asOf": "/asOf",
         "currencyId": "/currencyId",
@@ -62,11 +200,22 @@
       "route": "/api/v1/reporting/daily-finance",
       "input": {
         "type": "object",
-        "properties": { "currencyId": { "type": "string", "format": "uuid" } },
+        "properties": {
+          "currencyId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
-      "query": [ { "name": "currencyId", "fromInput": "currencyId", "optional": true } ],
+      "query": [
+        {
+          "name": "currencyId",
+          "fromInput": "currencyId",
+          "optional": true
+        }
+      ],
       "output": {
         "asOf": "/asOf",
         "currencyId": "/currencyId",
@@ -91,18 +240,43 @@
       "input": {
         "type": "object",
         "properties": {
-          "from": { "type": "string", "format": "date" },
-          "to": { "type": "string", "format": "date" },
-          "currencyId": { "type": "string", "format": "uuid" }
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "currencyId": {
+            "type": "string",
+            "format": "uuid"
+          }
         },
-        "required": ["from", "to"],
+        "required": [
+          "from",
+          "to"
+        ],
         "additionalProperties": false
       },
       "query": [
-        { "name": "from", "fromInput": "from" },
-        { "name": "to", "fromInput": "to" },
-        { "name": "scope", "value": "SpendableIncluded" },
-        { "name": "currencyId", "fromInput": "currencyId", "optional": true }
+        {
+          "name": "from",
+          "fromInput": "from"
+        },
+        {
+          "name": "to",
+          "fromInput": "to"
+        },
+        {
+          "name": "scope",
+          "value": "SpendableIncluded"
+        },
+        {
+          "name": "currencyId",
+          "fromInput": "currencyId",
+          "optional": true
+        }
       ],
       "output": {
         "from": "/from",
@@ -123,13 +297,25 @@
       "route": "/api/v1/reporting/financial-plan",
       "input": {
         "type": "object",
-        "properties": { "currencyId": { "type": "string", "format": "uuid" } },
+        "properties": {
+          "currencyId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
         "required": [],
         "additionalProperties": false
       },
       "query": [
-        { "name": "scope", "value": "SpendableIncluded" },
-        { "name": "currencyId", "fromInput": "currencyId", "optional": true }
+        {
+          "name": "scope",
+          "value": "SpendableIncluded"
+        },
+        {
+          "name": "currencyId",
+          "fromInput": "currencyId",
+          "optional": true
+        }
       ],
       "output": {
         "from": "/from",
@@ -145,12 +331,60 @@
     }
   ],
   "errors": [
-    { "httpStatus": 400, "code": "invalid_request", "passThrough": ["type", "detail", "traceId"], "meaning": "Некорректные параметры: период длиннее 366 дней, задан только один из from/to, лимиты интеграции (integration-request-limit)." },
-    { "httpStatus": 401, "code": "unauthorized", "passThrough": [], "meaning": "Read-credential отсутствует, неверна, отозвана, просрочена, чужого стенда или интеграции выключены. Причина сервером не раскрывается." },
-    { "httpStatus": 403, "code": "operation_not_allowed", "passThrough": ["traceId"], "meaning": "Операция вне allowlist (ADR-0034 §3). Для инструментов этой таблицы не ожидается — признак расхождения адаптера." },
-    { "httpStatus": 404, "code": "not_found", "passThrough": ["detail", "traceId"], "meaning": "Нет основного кошелька (отчёты главной и плана). Нули не подставляются." },
-    { "httpStatus": 429, "code": "rate_limited", "passThrough": ["Retry-After"], "meaning": "Лимит частоты интеграции; повтор не раньше Retry-After секунд." },
-    { "httpStatus": "5xx", "code": "upstream_error", "passThrough": ["traceId"], "meaning": "Ошибка Wallet API; данные не подставляются." },
-    { "httpStatus": null, "code": "timeout", "passThrough": [], "meaning": "Нет ответа за отведённое время; данные не подставляются, повтор — решение пользователя." }
+    {
+      "httpStatus": 400,
+      "code": "invalid_request",
+      "passThrough": [
+        "type",
+        "detail",
+        "traceId"
+      ],
+      "meaning": "Некорректные параметры: период длиннее 366 дней, задан только один из from/to, лимиты интеграции (integration-request-limit)."
+    },
+    {
+      "httpStatus": 401,
+      "code": "unauthorized",
+      "passThrough": [],
+      "meaning": "Read-credential отсутствует, неверна, отозвана, просрочена, чужого стенда или интеграции выключены. Причина сервером не раскрывается."
+    },
+    {
+      "httpStatus": 403,
+      "code": "operation_not_allowed",
+      "passThrough": [
+        "traceId"
+      ],
+      "meaning": "Операция вне allowlist (ADR-0034 §3). Для инструментов этой таблицы не ожидается — признак расхождения адаптера."
+    },
+    {
+      "httpStatus": 404,
+      "code": "not_found",
+      "passThrough": [
+        "detail",
+        "traceId"
+      ],
+      "meaning": "Нет основного кошелька (отчёты главной и плана). Нули не подставляются."
+    },
+    {
+      "httpStatus": 429,
+      "code": "rate_limited",
+      "passThrough": [
+        "Retry-After"
+      ],
+      "meaning": "Лимит частоты интеграции; повтор не раньше Retry-After секунд."
+    },
+    {
+      "httpStatus": "5xx",
+      "code": "upstream_error",
+      "passThrough": [
+        "traceId"
+      ],
+      "meaning": "Ошибка Wallet API; данные не подставляются."
+    },
+    {
+      "httpStatus": null,
+      "code": "timeout",
+      "passThrough": [],
+      "meaning": "Нет ответа за отведённое время; данные не подставляются, повтор — решение пользователя."
+    }
   ]
 }

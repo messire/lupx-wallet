@@ -386,11 +386,12 @@ test.describe('mouse: save, misses, click and menu (1440 px)', () => {
       await page.mouse.up();
       await expectNoDragLeft(page);
 
-      // A plain click still opens the wallet detail.
+      // A plain click still selects the wallet: its detail is in the panel beside the list (#163), no dialog.
       await page.mouse.click(from.x, from.y);
       await expect(page).toHaveURL(new RegExp(`[?&]wallet=${data.eur.id}`));
-      await page.keyboard.press('Escape');
-      await expect(page).not.toHaveURL(/[?&]wallet=/);
+      await expect(card(page, data.eur.id)).toHaveClass(/--selected/);
+      await expect(page.locator('[data-wallet-panel] .detail__name')).toHaveText(data.eur.name);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
 
       // Right click: the wallet context menu (#65), no drag.
       await page.mouse.click(from.x, from.y, { button: 'right' });

@@ -119,7 +119,8 @@ async function operationTypeId(page: Page, name: string): Promise<string> {
 /** Opens the wallet detail drawer (bound to ?wallet=<id>) and returns it. */
 async function openWalletDetail(page: Page, walletId: string, walletName: string): Promise<Locator> {
   await page.goto(`/wallets?wallet=${walletId}`);
-  const drawer = page.getByRole('dialog', { name: walletName });
+  // #163: the detail is the panel beside the list on a wide screen, the drawer over it on a narrow one.
+  const drawer = page.locator('[data-wallet-panel]').or(page.getByRole('dialog', { name: walletName }));
   await expect(drawer).toBeVisible();
   await expect(drawer.locator('.account-list')).toBeVisible();
   return drawer;
@@ -181,10 +182,11 @@ test('adds an account in the wallet detail; the owner example −150 EUR spills 
   await expect(accountDialog).toBeHidden();
   await expect(accountRow(drawer, 'EUR')).toContainText(/100(\.0+)?\s*EUR/);
   await expect(accountRow(drawer, 'USD')).toContainText(/100(\.0+)?\s*USD/);
-  // Two accounts — the wallet card lists both in their own currencies.
+  // Two accounts — the detail lists both in their own currencies (above); the compact row (#163) shows the balance only.
   await page.keyboard.press('Escape');
   const card = page.locator('.wallet-card', { hasText: walletName });
-  await expect(card.locator('.wallet-card__account')).toHaveCount(2);
+  await expect(card.locator('.wallet-card__balance')).toBeVisible();
+  await expect(card.locator('.wallet-card__account')).toHaveCount(0);
 
   await ensureRate(page, 'EUR', 'USD');
 
@@ -413,7 +415,6 @@ test('changing the primary account shows the wallet balance in its currency at t
   expect(Math.abs(Number(wallet.currentBalance.amount) - 100 * rate)).toBeLessThan(0.01);
   // The account keeps its EUR money; the card shows the converted balance in USD.
   expect(Number(wallet.accounts[0].currentBalance.amount)).toBe(100);
-  await expect(card.locator('.wallet-card__currency')).toHaveText('USD');
   await expect(card.locator('.wallet-card__balance')).toContainText('USD');
   const shown = (await card.locator('.wallet-card__balance').innerText()).replace(/[^\d.,-]/g, '').replace(',', '.');
   expect(Math.abs(Number(shown) - 100 * rate)).toBeLessThan(0.01);

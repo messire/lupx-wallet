@@ -114,6 +114,14 @@ fake-provider-спека пропускаются.
   «Взносы» tab; `GET /reporting/fund-contributions`, `/funds/contribution-executions`, `/funds/{id}/reserve-plans` answer 404;
   the reserve is released without a plan (`reserved` = 0). Closes the fund at the end. One `login()`. (Replaces
   `fund-strategies.spec.ts` of R3, removed with the contribution schedules.)
+- `wallets-layout.spec.ts` — issue #163, the list + detail panel of «Кошельки». Serial; seeds wallets through the API (1000 USD,
+  340 USD, a long name with a large EUR amount, …) and a Goal fund in EUR with a whole-wallet reserve of 300 EUR on two of them,
+  sets EUR → USD by hand (`PUT /exchange-rates/manual`). Panel numbers: «Свободно» 670 → 655 USD at 1.10 → 1.15 and a deficit of
+  5 USD at 340 USD, the position's nominal/equivalent/uncovered part, reconciled with `GET /reporting/free-funds`. Selection:
+  the first row on entry, click and ArrowDown without a dialog, reload and a theme switch keep it. Layout per theme of
+  `E2E_THEMES` (comma-separated, default `indigo-glass,cyberpunk,ronin`) at 1440/768/390 × 900: split at 1440, the narrow
+  drawer returns focus to its row, no horizontal scroll, no clipped amounts, nothing under the bottom bar; screenshots to
+  `E2E_SCREENSHOT_DIR` when set. Archives the wallets and closes the fund at the end. One `login()`.
 - `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, rates entered by hand
   (`PUT /exchange-rates/manual`, EUR → USD, latest and of today; the file runs serially, each scenario sets its rate; works with
   either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at «Весь кошелёк» (the

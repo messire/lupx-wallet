@@ -365,6 +365,54 @@ public sealed class ReserveCoverageApiTests(ApiTestFixture fixture) : Integratio
         (await FundAsync(fund)).Allocations.Single().Amount.Value.Should().Be(60m);
     }
 
+    /// <summary>
+    /// External critic on PR #190: on one account a valued addressed USD position and an addressed EUR one without a rate — the
+    /// valued one is not reported as proven covered, the account's free part is not proven, an increase on that account is
+    /// refused (409 fund-conflict) until the rate exists, then allowed.
+    /// </summary>
+    [Fact]
+    public async Task UnvaluedNeighbour_OnTheSameAccount_NoFalseProof_IncreaseRefusedUntilTheRateExists()
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var usdAccount = wallet.Account(world.Usd).Id;
+        var known = await NewFundAsync(world.Usd, "Известная");
+        var neighbour = await NewFundAsync(world.Eur, "Соседняя");
+        (await PostReserveAsync(known, usdAccount, 100m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ReserveAsync(neighbour, wallet.Id, usdAccount, world.Eur, 50m);
+
+        await using (var connection = await Fixture.OpenConnectionAsync())
+        {
+            await using var delete = new NpgsqlCommand("DELETE FROM exchange_rates.latest_exchange_rates", connection);
+            await delete.ExecuteNonQueryAsync();
+        }
+
+        var position = (await FundAsync(known)).Allocations.Single();
+        position.MissingRates.Should().ContainSingle(m => m.FromCurrencyId == world.Eur && m.ToCurrencyId == world.Usd && m.Amount.Value == 50m);
+        position.Coverage.Should().BeEmpty("no covered part is claimed as proven");
+        position.Deficit.Value.Should().Be(100m, "an upper bound");
+        var view = await ReservationsAsync(wallet.Id);
+        view.MissingRates.Should().ContainSingle(m => m.FromCurrencyId == world.Eur && m.Amount.Value == 50m);
+
+        var journal = await JournalRowsAsync();
+        var refused = await PostReserveAsync(known, usdAccount, 1m);
+        var problem = await MultiCurrencyWorld.ProblemAsync(refused, HttpStatusCode.Conflict);
+        problem.Type.Should().Be("https://lupexwallet/errors/fund-conflict");
+        var viaCommand = () => ReserveAsync(known, wallet.Id, usdAccount, world.Usd, 1m);
+        await viaCommand.Should().ThrowAsync<FundReserveRateMissingException>();
+        (await JournalRowsAsync()).Should().Be(journal);
+
+        await world.SetLatestRateAsync(world.Eur, world.Usd, 1.10m);
+
+        (await PostReserveAsync(known, usdAccount, 1m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var proven = (await FundAsync(known)).Allocations.Single();
+        proven.Amount.Value.Should().Be(101m);
+        proven.MissingRates.Should().BeEmpty();
+        proven.Deficit.Value.Should().Be(0m);
+        proven.Coverage.Should().ContainSingle(p => p.AccountId == usdAccount && p.Amount.Value == 101m);
+        (await ReservationsAsync(wallet.Id)).Account(world.Usd).Free.Value.Should().Be(844m, "1000 − 101 − 55 (50 EUR × 1.10)");
+    }
+
     // ---- consumers: spill, Reporting ----
 
     [Fact]

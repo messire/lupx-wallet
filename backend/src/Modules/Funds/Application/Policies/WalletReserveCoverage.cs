@@ -74,6 +74,12 @@ public sealed record AccountCoverageResult(
     public decimal Free => ReservationCoverage.Free(Balance, Reserved);
 
     public decimal Deficit => ReservationCoverage.WalletDeficit(Balance, Reserved);
+
+    /// <summary>
+    /// True when an addressed position on this account has no rate to its currency: Addressed leaves it out, the free part
+    /// after the addressed positions is unknown. A missing rate of a general position alone does not set it.
+    /// </summary>
+    public bool AddressedIsUnknown { get; init; }
 }
 
 /// <summary>Result of <see cref="ReservationCoverage.ForWallet"/>.</summary>
@@ -112,7 +118,9 @@ public static partial class ReservationCoverage
     /// available = Σ balance − full value of all reserves, subtracted once. A missing rate is never taken as 0 or 1:1 — the
     /// pair and the amount are reported, the affected account's free part is unproven. An account with an addressed position
     /// that cannot be valued has an unknown free part: it covers no general positions (they go to the other accounts), and
-    /// an uncovered rest of a general position that it might have covered is unproven (the blocking pair is named on it).
+    /// an uncovered rest of a general position that it might have covered is unproven (the blocking pair is named on it); a valued
+    /// addressed position on it is not proven covered either (the shared account shortage is unknown: its deficit is the upper
+    /// bound — the whole position — unless the valued positions alone already leave it uncovered).
     /// </summary>
     public static WalletCoverage ForWallet(WalletCoverageInput input, CoverageRates rates)
     {
@@ -169,6 +177,16 @@ public static partial class ReservationCoverage
         {
             var accountDeficit = WalletDeficit(account.Balance, addressedValue[account.AccountId]);
             var deficit = Math.Min(value, accountDeficit);
+            if (deficit < value && unvalued.TryGetValue(account.AccountId, out var neighbours))
+            {
+                // A neighbour addressed position on the same account has no value: the account shortage it shares is unknown, so
+                // the coverage of this valued position is not proven — its deficit is an upper bound (the full position) and the
+                // blocking pairs are named on it (counted once in the wallet's MissingRates). Proven only when the known
+                // positions alone already leave this one fully uncovered (external critic on PR #190).
+                results.Add(new PositionCoverage(position, [], position.Amount, neighbours));
+                continue;
+            }
+
             var covered = value - deficit;
             var coveredInPosition = deficit == 0m
                 ? position.Amount
@@ -297,7 +315,10 @@ public static partial class ReservationCoverage
             input.WalletCurrencyId,
             input.Accounts
                 .Select(a => new AccountCoverageResult(
-                    a.AccountId, a.CurrencyId, a.Balance, reserved[a.AccountId], addressedValue[a.AccountId], !unproven.Contains(a.AccountId)))
+                    a.AccountId, a.CurrencyId, a.Balance, reserved[a.AccountId], addressedValue[a.AccountId], !unproven.Contains(a.AccountId))
+                    {
+                        AddressedIsUnknown = unvalued.ContainsKey(a.AccountId),
+                    })
                 .ToList(),
             results,
             generalDeficit,
@@ -315,7 +336,7 @@ public static partial class ReservationCoverage
     /// for an account — its free part after its addressed positions, within the free parts of the whole wallet; for the
     /// whole wallet — the free parts of all active accounts. In <paramref name="currencyId"/> (the currency of the position),
     /// rounded down; free parts
-    /// without a rate to it do not count (unproven).
+    /// without a rate to it do not count (unproven); an account target with an unvalued addressed position — 0.
     /// </summary>
     public static decimal Available(WalletCoverage coverage, AccountId? accountId, CurrencyId currencyId, IReadOnlyCollection<AccountId> activeAccounts)
     {
@@ -334,6 +355,13 @@ public static partial class ReservationCoverage
         if (accountId is not { } id || coverage.Account(id) is not { } target)
         {
             return slack;
+        }
+
+        if (target.AddressedIsUnknown)
+        {
+            // An addressed position on the target has no value: its free part after the addressed positions is unknown, nothing
+            // more may be reserved on it (ADR-0032 §3 «запретить увеличение там, где доступность нельзя доказать»).
+            return 0m;
         }
 
         // The free part of the account after its addressed positions only (the general parts on it may move elsewhere).

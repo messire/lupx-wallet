@@ -353,6 +353,83 @@ public sealed class WalletReserveCoverageTests
         coverage.Account(UsdAccount)!.Free.Should().Be(50m);
     }
 
+    // ---- External critic on PR #190: a valued addressed position next to an unvalued one on the same account ----
+
+    [Fact]
+    public void UnvaluedNeighbour_TheValuedAddressedPositionIsNotProvenCovered_AndNothingMayBeAddedOnTheAccount()
+    {
+        // USD 1000 (primary) with an addressed USD 100 (valued) and an addressed GBP 50 without a GBP rate; EUR 5000 free.
+        var known = Addressed(UsdAccount, Usd, 100m);
+        var unknown = Addressed(UsdAccount, Gbp, 50m);
+        var accounts = new[] { Account(UsdAccount, Usd, 1000m), Account(EurAccount, Eur, 5000m) };
+        var active = new[] { UsdAccount, EurAccount };
+
+        var coverage = Cover(Rates(), accounts, known, unknown);
+
+        var position = coverage.Position(known.Id)!;
+        position.IsProven.Should().BeFalse("the account shortage it shares with the GBP neighbour is unknown");
+        position.Parts.Should().BeEmpty("no covered part is claimed as proven");
+        position.Deficit.Should().Be(100m, "an upper bound");
+        position.MissingRates.Should().Equal(new MissingCoverageRate(Gbp, Usd, 50m));
+        coverage.MissingRates.Should().Equal(new[] { new MissingCoverageRate(Gbp, Usd, 50m) }, "the pair is counted once per wallet");
+        var usd = coverage.Account(UsdAccount)!;
+        usd.FreeIsProven.Should().BeFalse();
+        usd.AddressedIsUnknown.Should().BeTrue();
+        ReservationCoverage.Available(coverage, UsdAccount, Usd, active).Should().Be(0m, "the free part of the account is unknown");
+        ReservationCoverage.Available(coverage, UsdAccount, Eur, active).Should().Be(0m);
+        ReservationCoverage.Available(coverage, null, Usd, active).Should().Be(5500m, "only the proven EUR free part counts for the wallet");
+        ReservationCoverage.Available(coverage, EurAccount, Eur, active).Should().Be(5000m, "the other account is not affected");
+    }
+
+    [Fact]
+    public void UnvaluedNeighbour_WithTheRate_TheValuedPositionIsProvenCovered_AndTheAccountHasAProvenFreePart()
+    {
+        var known = Addressed(UsdAccount, Usd, 100m);
+        var unknown = Addressed(UsdAccount, Gbp, 50m);
+        var accounts = new[] { Account(UsdAccount, Usd, 1000m), Account(EurAccount, Eur, 5000m) };
+
+        var coverage = Cover(Rates(gbpUsd: 1.25m), accounts, known, unknown);
+
+        var position = coverage.Position(known.Id)!;
+        position.IsProven.Should().BeTrue();
+        position.Deficit.Should().Be(0m);
+        position.Parts.Should().Equal(new CoveragePart(UsdAccount, Usd, 100m, 100m));
+        coverage.Account(UsdAccount)!.AddressedIsUnknown.Should().BeFalse();
+        coverage.Account(UsdAccount)!.Free.Should().Be(837.5m);
+        ReservationCoverage.Available(coverage, UsdAccount, Usd, [UsdAccount, EurAccount]).Should().Be(837.5m);
+    }
+
+    [Fact]
+    public void UnvaluedNeighbour_KnownPositionsAloneLeaveTheValuedOneUncovered_ItsFullDeficitIsProven()
+    {
+        // Balance 0: the valued 100 USD is uncovered whatever the GBP neighbour is worth.
+        var known = Addressed(UsdAccount, Usd, 100m);
+
+        var coverage = Cover(Rates(), [Account(UsdAccount, Usd, 0m)], known, Addressed(UsdAccount, Gbp, 50m));
+
+        coverage.Position(known.Id)!.Deficit.Should().Be(100m);
+        coverage.Position(known.Id)!.IsProven.Should().BeTrue();
+    }
+
+    [Fact]
+    public void MissingRate_OfAGeneralPositionAlone_DoesNotExcludeTheAccountFromLaterPasses()
+    {
+        // USD 0 (primary), EUR 100; a general GBP 50 without a GBP rate fails on the EUR account in the third pass (GBP before USD),
+        // the general USD 50 that follows in the same pass is still covered by the EUR account.
+        var gbp = General(Gbp, 50m);
+        var usd = General(Usd, 50m);
+
+        var coverage = Cover(Rates(eurUsd: 1.25m), [Account(UsdAccount, Usd, 0m), Account(EurAccount, Eur, 100m)], gbp, usd);
+
+        var covered = coverage.Position(usd.Id)!;
+        covered.Parts.Should().Equal(new CoveragePart(EurAccount, Eur, 40m, 50m));
+        covered.Deficit.Should().Be(0m);
+        covered.IsProven.Should().BeTrue();
+        coverage.Position(gbp.Id)!.IsProven.Should().BeFalse();
+        coverage.Account(EurAccount)!.AddressedIsUnknown.Should().BeFalse("a general missing rate does not make the addressed part unknown");
+        coverage.Account(EurAccount)!.FreeIsProven.Should().BeFalse("the GBP reserve might have taken its free part");
+    }
+
     // ---- addressed + general mix, partial release, archived accounts ----
 
     [Fact]

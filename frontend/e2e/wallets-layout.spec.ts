@@ -61,12 +61,40 @@ async function currencyIds(page: Page): Promise<Record<string, string>> {
   return Object.fromEntries((body?.data ?? []).map((currency) => [currency.code, currency.id]));
 }
 
+const RATES_QUIET_MS = 3000;
+const RATE_ENTRY_ATTEMPTS = 8;
+
+async function storedRates(page: Page): Promise<string> {
+  const { status, body } = await apiRequest(page, 'GET', '/exchange-rates/latest');
+  expect(status).toBe(200);
+  return JSON.stringify(body);
+}
+
+/**
+ * The EUR → USD rate, latest and of today (ADR-0031), entered again while a background refresh replaces it — the same
+ * rule as `wallet-reserves.spec.ts`: a wallet/account/currency change signals a refresh whose answer replaces a manual
+ * rate, so the rate is re-entered until the stored rates stay unchanged for {@link RATES_QUIET_MS}.
+ */
 async function setEurUsdRate(page: Page, rate: string): Promise<void> {
   const ids = await currencyIds(page);
-  for (const date of [isoDateDaysAgo(0), null]) {
-    const answer = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: ids['EUR'], toCurrencyId: ids['USD'], rate, date });
-    expect(answer.status, `PUT /exchange-rates/manual ${rate}: ${JSON.stringify(answer.body)}`).toBe(200);
+  let seen: number | null = null;
+  for (let attempt = 1; attempt <= RATE_ENTRY_ATTEMPTS; attempt++) {
+    for (const date of [isoDateDaysAgo(0), null]) {
+      const answer = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: ids['EUR'], toCurrencyId: ids['USD'], rate, date });
+      expect(answer.status, `PUT /exchange-rates/manual ${rate}: ${JSON.stringify(answer.body)}`).toBe(200);
+    }
+    const snapshot = await storedRates(page);
+    const deadline = Date.now() + RATES_QUIET_MS;
+    let quiet = true;
+    while (quiet && Date.now() < deadline) {
+      await page.waitForTimeout(500);
+      const { status, body } = await apiRequest<{ rate: string }>(page, 'GET', `/exchange-rates/rate?from=${ids['EUR']}&to=${ids['USD']}`);
+      seen = status === 200 ? Number(body?.rate) : null;
+      quiet = seen !== null && Math.abs(seen - Number(rate)) < 1e-9 && (await storedRates(page)) === snapshot;
+    }
+    if (quiet) return;
   }
+  throw new Error(`EUR → USD ${rate} did not hold for ${RATES_QUIET_MS} ms after ${RATE_ENTRY_ATTEMPTS} entries (last seen ${seen})`);
 }
 
 async function reportWallet(page: Page, walletId: string): Promise<{ free: number; reserved: number; deficit: number }> {

@@ -136,7 +136,8 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
 
         // #157 (ReservePositions, applied after this migration): positions are keyed by their stable id.
         (await PrimaryKeyAsync(connection, "funds.fund_allocations")).Should().Be("id");
-        (await PrimaryKeyAsync(connection, "funds.fund_linked_releases")).Should().Be("fund_id,operation_id,allocation_id");
+        // #159 (PaymentReleaseLines): a release line is also keyed by its paying account.
+        (await PrimaryKeyAsync(connection, "funds.fund_linked_releases")).Should().Be("fund_id,operation_id,allocation_id,source_account_id");
         (await PrimaryKeyAsync(connection, "funds.fund_spendings")).Should().Be("operation_id");
         (await ScalarAsync(connection, "SELECT manual_rate_currency_id FROM funds.fund_spendings WHERE operation_id = @id", ("id", manualOperation)))
             .Should().Be(eur, "the manual rate belongs to the currency the spending was recorded in");
@@ -213,8 +214,9 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
             """
             INSERT INTO funds.fund_allocations (id, fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at)
             VALUES (@position, @fund, @wallet, @account, @c, 40, @t, @t);
-            INSERT INTO funds.fund_linked_releases (fund_id, allocation_id, wallet_id, account_id, operation_id, amount, created_at, updated_at)
-            VALUES (@fund, @position, @wallet, @account, gen_random_uuid(), 10, @t, @t);
+            INSERT INTO funds.fund_linked_releases (fund_id, allocation_id, wallet_id, account_id, operation_id, amount, created_at, updated_at,
+                                                    source_account_id, source_amount, rate_kind)
+            VALUES (@fund, @position, @wallet, @account, gen_random_uuid(), 10, @t, @t, @account, 10, 'Same');
             """,
             ("fund", fundId), ("c", currency), ("t", T0), ("position", Guid.NewGuid()), ("wallet", Guid.NewGuid()), ("account", Guid.NewGuid()));
         await InsertCurrentLoanAsync(connection, loanId, currency);

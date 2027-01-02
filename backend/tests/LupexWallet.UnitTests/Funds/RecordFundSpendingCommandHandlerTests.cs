@@ -82,7 +82,8 @@ public sealed class RecordFundSpendingCommandHandlerTests
                 _unitOfWork,
                 reader,
                 new FundSpendingRecorder(_types, _currencies, _wallets, _recorder, TestBusinessDate.Utc),
-                new CurrentRateConverter(_rates, TestBusinessDate.Utc)),
+                new CurrentRateConverter(_rates, TestBusinessDate.Utc),
+                FundsTestDoubles.ReleaseService(_funds, _unitOfWork, _rates, _currencies, _wallets)),
             new FundViewBuilder(FundsTestDoubles.Coverage(_funds, _walletTotals, _rates), _walletTotals, reader, _rates, TestBusinessDate.Utc));
     }
 
@@ -307,8 +308,42 @@ public sealed class RecordFundSpendingCommandHandlerTests
         _fund.AllocatedOn(_walletId).Should().Be(0m, "60 taken from account C, the reserve was 50");
         _fund.AllocatedOn(eurAccount).Should().Be(0m, "36 EUR taken from the EUR account, the reserve was 30");
         _fund.ReleasedBy(operationId, _walletId).Should().Be(50m);
-        _fund.ReleasedBy(operationId, eurAccount).Should().Be(30m);
+        _fund.LinkedReleases.Where(r => r.OperationId == operationId && r.AccountId == eurAccount).Sum(r => r.Amount).Should().Be(30m);
         dto.SpentAmount.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task ManualRate_ReleasesAGeneralPositionInTheFundCurrency_I6()
+    {
+        // Contract I6 (unit level): a spending of 40 EUR with the manual rate EUR→USD 1.25 releases 50 USD of a general position
+        // by the manual rate (kind Manual), not by a looked-up one.
+        var eurAccount = AccountId.New();
+        GivenAccount(eurAccount, Eur);
+        var general = _fund.Reserve(_walletId, null, Usd, 80m);
+        _rates = FundsTestDoubles.Rates((Eur, Usd, 1.1m));
+
+        var dto = await Handler().Handle(EurCommand(40m, manualRate: 1.25m), CancellationToken.None);
+
+        var line = _fund.LinkedReleases.Should().ContainSingle().Subject;
+        (line.AllocationId, line.SourceAccountId, line.SourceAmount, line.Amount, line.Rate, line.RateKind).Should()
+            .Be((general.Id, eurAccount, 40m, 50m, (decimal?)1.25m, ReleaseRateKind.Manual));
+        general.Amount.Should().Be(30m);
+        dto.Spendings.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task MissingRate_RefusesTheWholeSpendingBeforeSaving_I5()
+    {
+        // Contract I5 (unit level): a general GBP position, no rate USD→GBP on the date — 409 with the pair and the amount; the
+        // caller's transaction rolls back the recorded operation (nothing is saved here).
+        var gbp = new CurrencyId(Guid.NewGuid());
+        _fund.Reserve(_walletId, null, gbp, 50m);
+        _currencies.GetAllAsync(Arg.Any<CancellationToken>()).Returns([new CurrencyLookupResult(Usd, "USD"), new CurrencyLookupResult(gbp, "GBP")]);
+
+        var act = () => Handler().Handle(Command(10m), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<FundReleaseRateMissingException>()).Which.Pairs.Should().Equal(("USD", "GBP", 10m));
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

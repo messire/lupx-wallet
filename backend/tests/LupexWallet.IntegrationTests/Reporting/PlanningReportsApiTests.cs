@@ -148,7 +148,7 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
     }
 
     [Fact]
-    public async Task DeletingLoanPayment_RestoresReserveOnlyWithinTheWalletFreeFunds()
+    public async Task DeletingLoanPayment_RestoresTheWholeNominal_EvenBeyondTheWalletFreeFunds()
     {
         await AuthenticateAsync();
         var eur = await Client.CreateCurrencyAsync("EUR");
@@ -169,9 +169,16 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
 
         (await Client.DeleteAsync($"/api/v1/operations/{paid.Payments.Single().OperationId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        // Balance 800 − reserved 700 = free 100: only that much of the 300 comes back.
-        (await FundReservedAsync(linked.Id)).Should().Be(100m);
+        // Former R8 scenario (ADR-0010 §4: back only within the free 100). ADR-0032 §4 and §5 example 3 replace it:
+        // the whole released nominal comes back exactly once, and the shortfall is shown as a deficit (800 − 1000).
+        (await FundReservedAsync(linked.Id)).Should().Be(300m);
         (await FundReservedAsync(other.Id)).Should().Be(700m);
+
+        // The observable deficit (critic GPT_FIX 0201 of #174): balance 800 against the reserves 1000.
+        var report = await GetOkAsync<FreeFunds>("/api/v1/reporting/free-funds");
+        var row = report.Wallets.Single(w => w.WalletId == wallet.Id);
+        (D(row.Balance), D(row.Reserved), D(row.Deficit)).Should().Be((800m, 1000m, 200m));
+        D(report.DeficitAmount).Should().Be(200m);
     }
 
     [Fact]

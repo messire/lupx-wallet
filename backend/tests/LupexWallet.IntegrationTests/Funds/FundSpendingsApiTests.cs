@@ -162,7 +162,9 @@ public sealed class FundSpendingsApiTests(ApiTestFixture fixture) : IntegrationT
         afterRestore.Spent.Value().Should().Be(100m);
         afterRestore.Allocations.Single().Amount.Value()
             .Should().Be(reservedAfterDelete - 100m, "the restore releases the operation's current amount (100), not the recorded 150");
-        reservedAfterEdit.Should().Be(150m, "editing the operation does not move the reserve by itself");
+        // #159 (ADR-0032 §4 «редактирование отменяет старое распределение и применяет новое атомарно»): before it, an edit kept
+        // the reserve released by the recorded 150.
+        reservedAfterEdit.Should().Be(200m, "the edit replaces the release of 150 by the release of the current 100");
     }
 
     /// <summary>

@@ -342,6 +342,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("allocation_id");
 
+                    b.Property<Guid>("SourceAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_account_id");
+
                     b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
@@ -354,6 +358,23 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<decimal?>("Rate")
+                        .HasColumnType("numeric")
+                        .HasColumnName("rate");
+
+                    b.Property<DateOnly?>("RateDate")
+                        .HasColumnType("date")
+                        .HasColumnName("rate_date");
+
+                    b.Property<string>("RateKind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("rate_kind");
+
+                    b.Property<decimal>("SourceAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("source_amount");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -362,7 +383,7 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
-                    b.HasKey("FundId", "OperationId", "AllocationId")
+                    b.HasKey("FundId", "OperationId", "AllocationId", "SourceAccountId")
                         .HasName("pk_fund_linked_releases");
 
                     b.HasIndex("AllocationId")
@@ -374,6 +395,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                     b.ToTable("fund_linked_releases", "funds", t =>
                         {
                             t.HasCheckConstraint("ck_fund_linked_releases_amount_non_negative", "amount >= 0");
+
+                            t.HasCheckConstraint("ck_fund_linked_releases_rate_kind", "rate_kind IN ('Same', 'Payment', 'Manual', 'Historical')");
+
+                            t.HasCheckConstraint("ck_fund_linked_releases_source_amount_non_negative", "source_amount >= 0");
                         });
                 });
 
@@ -575,6 +600,36 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_fund_spendings_manual_rate_positive", "manual_rate IS NULL OR manual_rate > 0");
                         });
+                });
+
+            modelBuilder.Entity("LupexWallet.Funds.Domain.PaymentReleaseFact", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<bool>("IsReleased")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_released");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("OperationId")
+                        .HasName("pk_payment_release_facts");
+
+                    b.ToTable("payment_release_facts", "funds");
                 });
 
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundAllocation", b =>

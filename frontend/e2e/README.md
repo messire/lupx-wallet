@@ -172,6 +172,37 @@ fake-provider-спека пропускаются.
   E2E_BASE_URL=http://localhost:4200 E2E_LAYOUT_DIR=/tmp/issue165 E2E_COMMIT=$(git rev-parse HEAD) \
     E2E_RATES_STUB_URL=http://127.0.0.1:5967 npm run e2e:layout-matrix -- --retries=0
   ```
+  **«До/после» on the same data (#165)**: `E2E_LAYOUT_BASELINE=1` runs the same spec, fixture and measurements against an older
+  frontend; a screen that does not reach the filled state of the new composition (its data request, blocks, reconciled values)
+  is recorded as a problem of that combination (first line of the failed check) instead of stopping it, and the checks of the
+  new composition only (theme switch, keyboard, mobile back, «no deviations») are skipped; `manifest.json` gets `baseline: true`
+  and `frontendCommit` (`E2E_FRONTEND_COMMIT`). The old frontend is a second worktree with only `frontend/` checked out, served
+  on the same port against the current backend (fresh database), e.g. before #162/#164 (`28743e8`, the parent of PR #178):
+
+  ```bash
+  git worktree add --no-checkout --detach ../wt-before 28743e8 && cd ../wt-before && git sparse-checkout set --no-cone /frontend/ && git checkout
+  cd frontend && npm ci && npx ng serve --port 4200 &            # instead of the current frontend
+  cd <current>/frontend && E2E_LAYOUT_MATRIX=1 E2E_LAYOUT_BASELINE=1 E2E_FRONTEND_COMMIT=28743e8 E2E_LAYOUT_DIR=/tmp/before \
+    E2E_RATES_STUB_URL=http://127.0.0.1:5967 CI=true npx playwright test e2e/layout-matrix.spec.ts --retries=0
+  ```
+- `layout-gaps.spec.ts` — issues #162–#164, what the closing evidence had only on screenshots, **in every CI run** (not opt-in),
+  real data through the API (a primary USD wallet, 15 wallets so the 390 list scrolls, planned income/expense of the month),
+  every released theme of `themes.json`. Each test quotes its issue text. #162: at 1440×900 with the side menu expanded
+  (`lw.sidebar.collapsed = false`) the quick entry in «Расход» and «Доход», filled and with validation errors (empty submit) —
+  the kind switch, every field, every error text and the whole submit button inside the viewport at scroll 0, no two of them
+  overlap, no ancestor up to the grid cell clips/scrolls the form; the grid by rects — columns 59 : 41 of the two widths
+  (±1 CSS px of rounding; the theme's entrance animations are awaited first), the form from the top of the balance to the bottom
+  of the daily block, the eight links under both columns; at 390 the DOM and top-to-bottom order balance → limit → quick entry →
+  links in one column. #163: at 390 (Chromium touch emulation) a row in the middle of the scrolled list (scrollable height > 300,
+  scroll > 100 asserted) is tapped, the detail closed with «Закрыть» and with the browser's «Назад» — the same `scrollY` and row
+  position (±1 px), the row link focused. #164: the four summary values by rects — one row at 1440, 2×2 or one column at 768 and
+  390 (the issue allows either); the currency control of the overview switches USD → EUR (request, URL, the four values =
+  `GET /reporting/financial-plan` in EUR); a planned expense of 999 999 999 999 USD at the end of the month gives «Кассовый
+  разрыв» and «Свободные уходят в минус» with the details collapsed — each with its text label in the accessibility tree
+  (`ariaSnapshot`) and a date, negative values with the sign in the text; a JPY wallet (needs the rates stub) gives the note
+  «не учтено 50 000 JPY — нет курса JPY → USD» in every theme. Measurements go to `E2E_LAYOUT_DIR` (default
+  `e2e/screenshots/issue165`) `/gaps/*.json`. Serial; cleans up (planned transactions finished, wallets deleted, the previous
+  primary wallet restored). ~4 min.
 - `layout-state-no-primary.spec.ts`, `layout-state-empty.spec.ts`, `layout-state-missing-rate.spec.ts` — issue #165, the states
   the filled matrix does not cover, **in every CI run** (not opt-in). Each: «Главная», «Кошельки», «Финансовый план» × every
   released theme of `themes.json` × 1440/768/390 × 900 = 72 combinations (216 in all), opened the same way as the matrix (size,

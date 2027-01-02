@@ -38,6 +38,13 @@ import { catalog, layoutProblems, measure, ROUTES, SIZES, THEMES, type RouteId, 
 
 const ENABLED = process.env['E2E_LAYOUT_MATRIX'] === '1';
 test.skip(!ENABLED, 'issue #165 layout matrix: set E2E_LAYOUT_MATRIX=1');
+/**
+ * «До/после» (#165): `E2E_LAYOUT_BASELINE=1` runs the same fixture and measurements against an older frontend (the layout
+ * before #162/#163/#164, e2e/README.md): a screen that does not reach the filled state of the new composition (its data
+ * request, its blocks, the reconciled values) is recorded as a problem of that combination instead of stopping it, and the
+ * checks of the new composition only (theme switch, keyboard, mobile back, «no deviations») are skipped. Off in CI.
+ */
+const BASELINE = process.env['E2E_LAYOUT_BASELINE'] === '1';
 test.describe.configure({ mode: 'serial' });
 
 interface Combination {
@@ -362,16 +369,27 @@ async function runCombination(page: Page, combo: Combination): Promise<void> {
   await page.evaluate(({ key, id }) => localStorage.setItem(key, id), { key: catalog.storageKey, id: combo.theme });
   const response = dataResponse(page, combo.route);
   await page.goto(routePath(combo.route));
-  expect((await response).status(), `${combo.id}: the data request`).toBe(200);
+  const baselineProblems: string[] = [];
+  /** A baseline run records what the old screen does not do (the first line of the failed check) and goes on. */
+  const soft = async <T>(what: string, check: () => Promise<T>): Promise<T | null> => {
+    if (!BASELINE) return check();
+    try {
+      return await check();
+    } catch (error) {
+      baselineProblems.push(`${what}: ${String((error as Error).message ?? error).replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0]}`);
+      return null;
+    }
+  };
+  await soft('data request', async () => expect((await response).status(), `${combo.id}: the data request`).toBe(200));
   await expect(page.locator('html')).toHaveAttribute('data-theme-ready', combo.theme);
   expect(await page.evaluate(async () => (await document.fonts.ready).status)).toBe('loaded');
-  const reconciled = await expectFilled(page, combo.route);
+  const reconciled = await soft('filled state of the new composition', () => expectFilled(page, combo.route));
   await page.evaluate(() => window.scrollTo(0, 0));
   const screenshot = `${combo.id}.png`;
   await page.screenshot({ path: path.join(OUT_DIR, screenshot) });
   const measurements = await measure(page, combo.route);
 
-  const problems = layoutProblems(measurements);
+  const problems = [...baselineProblems, ...layoutProblems(measurements)];
   if (combo.width === 1440) {
     for (const [key, value] of Object.entries(measurements.firstScreen)) {
       if (!value?.fullyVisible) problems.push(`1440 first screen: ${key} ${value ? `not fully visible (${value.top}…${value.bottom})` : 'missing'}`);
@@ -410,7 +428,7 @@ test('данные: одна заполненная фикстура через 
 
 for (const theme of THEMES) {
   test(`сочетания темы ${theme.id}: 3 маршрута × 3 размера`, async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(BASELINE ? 900_000 : 300_000);
     expect(fixture, 'the fixture is seeded').not.toBeNull();
     for (const combo of COMBINATIONS.filter((c) => c.theme === theme.id)) {
       await test.step(combo.id, () => runCombination(page, combo));
@@ -433,6 +451,8 @@ test('манифест: ровно 72 сочетания без пропуско
         issue: 165,
         generatedAt: new Date().toISOString(),
         commit: process.env['GITHUB_SHA'] ?? process.env['E2E_COMMIT'] ?? null,
+        baseline: BASELINE,
+        frontendCommit: process.env['E2E_FRONTEND_COMMIT'] ?? null,
         themes: THEMES.map((theme) => theme.id),
         routes: ROUTES.map((route) => route.id),
         sizes: SIZES.map((size) => `${size.width}x${size.height}`),
@@ -449,6 +469,7 @@ test('манифест: ровно 72 сочетания без пропуско
 });
 
 test('смена темы без перезагрузки: черновик быстрой записи и раскрытый «Расчёт и исполнение» остаются', async ({ page }) => {
+  test.skip(BASELINE, 'the new composition only (E2E_LAYOUT_BASELINE)');
   const [first, second] = [THEMES[0], THEMES[1]];
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(({ key, id }) => localStorage.setItem(key, id), { key: catalog.storageKey, id: first.id });
@@ -485,6 +506,7 @@ test('смена темы без перезагрузки: черновик бы
 });
 
 test('клавиатура: Enter выбирает кошелёк, Enter/Пробел раскрывают и сворачивают «Расчёт и исполнение»', async ({ page }) => {
+  test.skip(BASELINE, 'the new composition only (E2E_LAYOUT_BASELINE)');
   const f = fixture!;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(({ key, id }) => localStorage.setItem(key, id), { key: catalog.storageKey, id: THEMES[0].id });
@@ -511,6 +533,7 @@ test('клавиатура: Enter выбирает кошелёк, Enter/Про�
 });
 
 test('мобильный возврат (390): «Назад» после перехода из нижней панели возвращает экран с данными', async ({ page }) => {
+  test.skip(BASELINE, 'the new composition only (E2E_LAYOUT_BASELINE)');
   const f = fixture!;
   await page.setViewportSize({ width: 390, height: 900 });
   await page.evaluate(({ key, id }) => localStorage.setItem(key, id), { key: catalog.storageKey, id: THEMES[0].id });
@@ -540,6 +563,7 @@ test('мобильный возврат (390): «Назад» после пер�
 
 
 test('замеры: ни в одном из 72 сочетаний нет отклонений (список по идентификаторам)', async () => {
+  test.skip(BASELINE, 'the new composition only (E2E_LAYOUT_BASELINE)');
   const manifest = JSON.parse(readFileSync(path.join(OUT_DIR, 'manifest.json'), 'utf8')) as { combinations: Array<{ id: string; problems: string[] }> };
   const deviations = Object.fromEntries(manifest.combinations.filter((entry) => entry.problems.length > 0).map((entry) => [entry.id, entry.problems]));
   expect(deviations).toEqual({});

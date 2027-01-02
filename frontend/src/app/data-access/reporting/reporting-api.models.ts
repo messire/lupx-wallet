@@ -2,6 +2,7 @@
 // CashFlowForecast and their nested schemas). Amounts are decimal strings (ADR-0005).
 
 import { Money } from '../../shared/money/money';
+import { ReserveMissingRate } from './financial-plan.models';
 
 /** A wallet excluded from the total because its currency has no exchange rate (ADR-0004 §9). */
 export interface ExcludedWallet {
@@ -78,6 +79,8 @@ export interface WalletFreeFunds {
   accounts: AccountFreeFunds[];
   /** Accounts without a rate to the display currency — not in the wallet amounts. */
   excludedAccountIds: string[];
+  /** #160: reserve pairs without a rate in the wallet coverage (reserved is then a lower bound). */
+  reserveMissingRates?: ReserveMissingRate[];
 }
 
 export interface FreeFunds {
@@ -92,6 +95,8 @@ export interface FreeFunds {
   excludedAccounts: ExcludedAccount[];
   /** Every wallet (primary first), amounts in the wallet display currency. */
   wallets: WalletFreeFunds[];
+  /** #160: reserve pairs without a rate of the summary wallets. */
+  reserveMissingRates?: ReserveMissingRate[];
 }
 
 export type UpcomingPaymentKind = 'PlannedExpense' | 'LoanPayment';

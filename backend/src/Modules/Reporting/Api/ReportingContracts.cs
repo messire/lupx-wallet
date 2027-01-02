@@ -38,7 +38,17 @@ public sealed record WalletFreeFundsResponse(
     Guid WalletId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
     MoneyResponse Balance, MoneyResponse Reserved, MoneyResponse Free, MoneyResponse Deficit,
     IReadOnlyList<AccountFreeFundsResponse> Accounts,
-    IReadOnlyList<Guid> ExcludedAccountIds);
+    IReadOnlyList<Guid> ExcludedAccountIds)
+{
+    /// <summary>#160 (additive): reserve pairs without a rate of the wallet coverage.</summary>
+    public IReadOnlyList<ReserveMissingRateResponse> ReserveMissingRates { get; init; } = [];
+}
+
+/// <summary>#160: a reserve pair without a rate and the unvalued amount (schema ReserveMissingRate; walletId — in free-funds only).</summary>
+public sealed record ReserveMissingRateResponse(Guid FromCurrencyId, Guid ToCurrencyId, MoneyResponse Amount)
+{
+    public Guid? WalletId { get; init; }
+}
 
 public sealed record FreeFundsResponse(
     MoneyResponse ActualAmount,
@@ -50,7 +60,11 @@ public sealed record FreeFundsResponse(
     IReadOnlyList<AppliedRateResponse> Rates,
     IReadOnlyList<ExcludedWalletResponse> ExcludedWallets,
     IReadOnlyList<ExcludedAccountResponse> ExcludedAccounts,
-    IReadOnlyList<WalletFreeFundsResponse> Wallets);
+    IReadOnlyList<WalletFreeFundsResponse> Wallets)
+{
+    /// <summary>#160 (additive): reserve pairs without a rate of the summary wallets.</summary>
+    public IReadOnlyList<ReserveMissingRateResponse> ReserveMissingRates { get; init; } = [];
+}
 
 public sealed record UpcomingPaymentResponse(
     string Kind,
@@ -152,8 +166,20 @@ public sealed record FinancialPlanCoverageReasonResponse(
     Guid? PlanId,
     Guid? EntryId)
 {
+    /// <summary>#160 (additive): the other side of a reserve pair without a rate (RateCurrencyId → RateToCurrencyId).</summary>
+    public Guid? RateToCurrencyId { get; init; }
+
+    /// <summary>#160 (additive): the amount the missing rate leaves unvalued, in RateCurrencyId.</summary>
+    public MoneyResponse? Amount { get; init; }
+
     public static FinancialPlanCoverageReasonResponse Of(PlanCoverageReason r) => new(
-        r.Code, r.Kind.ToString(), r.Scope.ToString(), r.Text, r.ExclusionIds, r.RateCurrencyId?.Value, r.PlanId, r.EntryId);
+        r.Code, r.Kind.ToString(), r.Scope.ToString(), r.Text, r.ExclusionIds, r.RateCurrencyId?.Value, r.PlanId, r.EntryId)
+    {
+        RateToCurrencyId = r.RateToCurrencyId?.Value,
+        Amount = r.Amount is { } amount && r.RateCurrencyId is { } currency
+            ? new MoneyResponse(amount.ToString(System.Globalization.CultureInfo.InvariantCulture), currency.Value)
+            : null,
+    };
 
     public static IReadOnlyList<FinancialPlanCoverageReasonResponse> Of(IEnumerable<PlanCoverageReason> reasons) => reasons.Select(Of).ToList();
 }
@@ -308,9 +334,19 @@ public sealed record FinancialPlanActualItemResponse(
 
 public sealed record FinancialPlanActualResponse(IReadOnlyList<FinancialPlanActualItemResponse> Items);
 
-public sealed record FinancialPlanReserveReleaseItemResponse(Guid FundId, Guid AccountId, FinancialPlanAmountResponse Amount);
+public sealed record FinancialPlanReserveReleaseItemResponse(Guid FundId, Guid AccountId, FinancialPlanAmountResponse Amount)
+{
+    /// <summary>#160 (additive): the released position and the nominal released in its currency.</summary>
+    public Guid? AllocationId { get; init; }
 
-public sealed record FinancialPlanReserveReleaseResponse(string Status, IReadOnlyList<FinancialPlanReserveReleaseItemResponse> Releases);
+    public MoneyResponse? PositionAmount { get; init; }
+}
+
+public sealed record FinancialPlanReserveReleaseResponse(string Status, IReadOnlyList<FinancialPlanReserveReleaseItemResponse> Releases)
+{
+    /// <summary>#160 (additive): pairs without a rate of the forecast release and the payment amounts — an incomplete estimate.</summary>
+    public IReadOnlyList<ReserveMissingRateResponse> MissingRates { get; init; } = [];
+}
 
 public sealed record FinancialPlanForecastMovementResponse(
     string SourceType,

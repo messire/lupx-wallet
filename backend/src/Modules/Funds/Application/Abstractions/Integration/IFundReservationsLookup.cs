@@ -21,9 +21,25 @@ public interface IFundReservationsLookup : IAccountReservedAmountSource
     /// </summary>
     Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(
         IReadOnlyList<WalletAccountsTotalInfo> wallets, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// #160: the same coverage over the positions of <paramref name="funds"/> (<see cref="FundReserveView.Positions"/>, already read
+    /// by the caller through <see cref="IFundReservesSource"/>) — no positions query of its own, so the financial plan and
+    /// daily-finance see exactly the reserves of the free-funds overview (ADR-0032 §3) without one more SQL command.
+    /// </summary>
+    Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(
+        IReadOnlyList<WalletAccountsTotalInfo> wallets, IReadOnlyList<FundReserveView> funds, CancellationToken cancellationToken);
 }
 
 /// <param name="Reserved">In the account currency (CurrencyId).</param>
 /// <param name="IsProven">False — a rate needed by the coverage is missing: Reserved leaves out what cannot be valued
-/// (ADR-0032 §3; shown by the Funds views, taken into Reporting with #160).</param>
-public sealed record AccountReservation(WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Reserved, bool IsProven = true);
+/// (ADR-0032 §3); the pairs and amounts are in <see cref="MissingRates"/> of the wallet's row.</param>
+public sealed record AccountReservation(WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Reserved, bool IsProven = true)
+{
+    /// <summary>
+    /// #160 (ADR-0032 §3: «показать пару валют и затронутую сумму, не считать резерв нулевым»): the pairs without a rate of the
+    /// wallet's coverage and the amounts (in From) they leave unvalued — carried once per wallet, on the row of its primary account
+    /// (or of its first account without a primary one); empty on every other row. Reserved is then a lower bound.
+    /// </summary>
+    public IReadOnlyList<MissingCoverageRate> MissingRates { get; init; } = [];
+}

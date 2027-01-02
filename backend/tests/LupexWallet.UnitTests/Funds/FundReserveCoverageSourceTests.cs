@@ -89,4 +89,38 @@ public sealed class FundReserveCoverageSourceTests
 
         free.Unproven.Should().Contain(A);
     }
+
+    // ---- #160 ----
+
+    private static FundReserveView View(FundId fund, params FundReservePosition[] positions) =>
+        new(fund, "Фонд", Eur, 1000m, 1000m, null, DateTimeOffset.UnixEpoch, []) { Positions = positions };
+
+    [Fact]
+    public async Task GetReservedByAccount_OverTheGivenFunds_NoPositionsQuery_WholeWalletPositionCovered()
+    {
+        var fund = FundId.New();
+
+        var result = await Source().GetReservedByAccountAsync(
+            [WalletInfo], [View(fund, new FundReservePosition(Guid.NewGuid(), Wallet, null, Usd, 550m))], CancellationToken.None);
+
+        result.Sum(r => r.Reserved).Should().Be(550m, "the whole-wallet position over the free parts of the USD accounts");
+        result.Should().OnlyContain(r => r.Reserved <= (r.AccountId == A ? 500m : 100m) && r.MissingRates.Count == 0);
+        await _repository.DidNotReceive().ListActivePositionsAsync(Arg.Any<WalletId?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetReservedByAccount_AMissingRate_IsCarriedOnceOnThePrimaryAccount_WithThePairAndTheAmount()
+    {
+        var gbp = new CurrencyId(Guid.NewGuid());
+        var fund = FundId.New();
+
+        var result = await Source().GetReservedByAccountAsync(
+            [WalletInfo], [View(fund, new FundReservePosition(Guid.NewGuid(), Wallet, null, gbp, 50m))], CancellationToken.None);
+
+        var carrier = result.Where(r => r.MissingRates.Count > 0).Should().ContainSingle().Subject;
+        carrier.AccountId.Should().Be(A, "the primary account (the active account in the wallet currency)");
+        carrier.MissingRates.Should().OnlyContain(m => m.FromCurrencyId == gbp && m.Amount > 0m)
+            .And.Contain(m => m.ToCurrencyId == Usd, "the pair to the wallet currency");
+        result.Sum(r => r.Reserved).Should().Be(0m, "the unvalued part is named, not valued");
+    }
 }

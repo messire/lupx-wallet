@@ -62,7 +62,9 @@ public sealed class FundReserveViewBuilderTests
         view.LinkedLoanId.Should().Be(loanId);
         view.CreatedAt.Should().Be(fund.CreatedAt);
         view.MissingRateCurrencyIds.Should().BeEmpty();
-        view.Allocations.Should().Equal(new FundReserveAllocation(Wallet, EurAccount, Eur, 200m));
+        // #160: only the non-zero positions (the USD one was released to 0), nominal in the position currency.
+        var eurPosition = fund.Allocations.Single(a => a.AccountId == EurAccount);
+        view.Positions.Should().Equal(new FundReservePosition(eurPosition.Id, Wallet, EurAccount, Eur, 200m));
     }
 
     [Fact]
@@ -79,7 +81,7 @@ public sealed class FundReserveViewBuilderTests
         view.RemainingToTarget.Should().Be(500m);
         view.MissingRateCurrencyIds.Should().Equal(Gbp);
         view.LinkedLoanId.Should().BeNull();
-        view.Allocations.Should().BeEmpty();
+        view.Positions.Should().BeEmpty();
     }
 
     [Fact]

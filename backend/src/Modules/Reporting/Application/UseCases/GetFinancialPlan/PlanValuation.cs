@@ -99,7 +99,7 @@ public sealed record PlanItemRef(
         new(PlanExclusionSource.FundReservePlan, WalletId: walletId, AccountId: accountId, OccurrenceDate: date, FundId: fundId,
             ReservePlanId: reservePlanId);
 
-    public static PlanItemRef FundAllocation(FundId fundId, WalletId walletId, AccountId accountId) =>
+    public static PlanItemRef FundAllocation(FundId fundId, WalletId walletId, AccountId? accountId) =>
         new(PlanExclusionSource.FundAllocation, WalletId: walletId, AccountId: accountId, FundId: fundId);
 }
 
@@ -221,12 +221,13 @@ public sealed class PlanRateTable
             .Distinct()
             .ToList();
 
-        foreach (var currencyId in currencies)
+        // #160: one read of the codes (the calculation currency included — the reserve pair reasons and the digits of a forecast
+        // release name it), only when some currency other than the target is needed; never more commands than one per currency.
+        if (currencies.Count > 0)
         {
-            var code = await currencyLookup.GetAsync(currencyId, cancellationToken);
-            if (code is not null)
+            foreach (var code in await currencyLookup.GetAllAsync(cancellationToken) ?? [])
             {
-                codes[currencyId] = code.Code;
+                codes[code.Id] = code.Code;
             }
         }
 

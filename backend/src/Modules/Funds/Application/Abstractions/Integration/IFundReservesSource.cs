@@ -4,15 +4,15 @@ namespace LupexWallet.Funds.Application;
 
 /// <summary>
 /// Read-only port published by Funds for Reporting (ADR-0017 §7, §8; ADR-0001 §2, way c: port owned by the data owner):
-/// the active funds with their target, what is left to it, the loan link and the current allocations per account —
-/// for the reserves block of the financial plan and the upper bound of the uncertain releases. Not for a modelled
-/// release: the allocations are as stored now, never changed here.
+/// the active funds with their target, what is left to it, the loan link and the current reserve positions (ADR-0032 §2: addressed
+/// and whole-wallet, in the position currency; #160) — for the reserves block of the financial plan, the forecast release and the
+/// upper bound of the uncertain releases. Not for a modelled release: the positions are as stored now, never changed here.
 /// </summary>
 public interface IFundReservesSource
 {
     /// <summary>
     /// Active funds, ordered by <see cref="FundReserveView.CreatedAt"/> (oldest first, the order of a linked release —
-    /// ADR-0017 §7). Only non-zero allocations, in the account currency, ordered by their creation.
+    /// ADR-0017 §7). Only non-zero positions, in the position currency, ordered by their creation.
     /// </summary>
     Task<IReadOnlyList<FundReserveView>> ListActiveFundReservesAsync(CancellationToken cancellationToken);
 
@@ -56,7 +56,6 @@ public sealed record FundReserveView(
     decimal RemainingToTarget,
     Guid? LinkedLoanId,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<FundReserveAllocation> Allocations,
     IReadOnlyList<CurrencyId> MissingRateCurrencyIds)
 {
     /// <summary>#125: Goal, Debt or Unclassified.</summary>
@@ -75,15 +74,11 @@ public sealed record FundReserveView(
     public DateOnly? ReserveJournalFrom { get; init; }
 
     /// <summary>
-    /// Contract #159/#160 (C0, ADR-0032 §2): all non-zero positions of the fund, addressed and general (AccountId null), nominal in
-    /// the position currency. Filled by #160 (FundReserveViewBuilder); until then empty. <see cref="Allocations"/> (addressed only)
-    /// stays until #160 moves its consumers to this list.
+    /// Contract #159/#160 (ADR-0032 §2): all non-zero positions of the fund, addressed and general (AccountId null), nominal in
+    /// the position currency, ordered by their creation (#160: replaces the former addressed-only Allocations).
     /// </summary>
     public IReadOnlyList<FundReservePosition> Positions { get; init; } = [];
 }
-
-/// <summary>A current allocation of the fund on one account (ADR-0012 М3): the amount is in the account currency.</summary>
-public sealed record FundReserveAllocation(WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Amount);
 
 /// <summary>
 /// A non-zero reserve position of the fund (ADR-0032 §2; contract #159/#160, C0): AccountId null — the whole wallet; Amount — the

@@ -98,8 +98,9 @@ public sealed class PlanValuationTests
     {
         var lookup = Substitute.For<IExchangeRateLookup>();
         var currencies = Substitute.For<ICurrencyLookup>();
-        currencies.GetAsync(Eur, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Eur, "EUR"));
-        currencies.GetAsync(Usdt, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Usdt, "USDT"));
+        // #160: the codes are read once (the calculation currency included), not one query per currency.
+        currencies.GetAllAsync(Arg.Any<CancellationToken>()).Returns(
+            [new CurrencyLookupResult(Eur, "EUR"), new CurrencyLookupResult(Usdt, "USDT"), new CurrencyLookupResult(Usd, "USD")]);
         lookup.GetHistoricalRateAsync(Eur, Usd, AsOf, Arg.Any<CancellationToken>())
             .Returns(((decimal, DateOnly)?)(1.19m, new DateOnly(2026, 12, 4)));
         lookup.GetLatestRateWithDateAsync(Eur, Usd, Arg.Any<CancellationToken>())

@@ -304,8 +304,17 @@ public static class ReportingEndpointsExtensions
                 a.AccountId, a.CurrencyId, a.IsArchived,
                 Money(a.Balance, a.CurrencyId), Money(a.Reserved, a.CurrencyId), Money(a.Free, a.CurrencyId), Money(a.Deficit, a.CurrencyId)))
                 .ToList(),
-            w.ExcludedAccountIds))
-            .ToList());
+            w.ExcludedAccountIds)
+            {
+                ReserveMissingRates = w.ReserveMissingRates.Select(ToResponse).ToList(),
+            })
+            .ToList())
+        {
+            ReserveMissingRates = dto.ReserveMissingRates.Select(ToResponse).ToList(),
+        };
+
+    private static ReserveMissingRateResponse ToResponse(ReserveMissingRateDto m) =>
+        new(m.FromCurrencyId, m.ToCurrencyId, Money(m.Amount, m.FromCurrencyId)) { WalletId = m.WalletId };
 
     private static UpcomingPaymentsResponse ToResponse(UpcomingPaymentsDto dto) => new(
         dto.From,

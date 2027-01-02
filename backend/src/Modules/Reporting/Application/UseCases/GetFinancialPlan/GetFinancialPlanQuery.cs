@@ -66,6 +66,7 @@ public sealed class GetFinancialPlanQueryHandler(
     ILoanScheduleSource loanScheduleSource,
     IOperationLedgerLookup operationLedgerLookup,
     IFundReservesSource fundReservesSource,
+    IFundReservationsLookup fundReservationsLookup,
     IFundContributionFactsSource fundContributionFacts,
     IAccountClosingBalancesLookup closingBalancesLookup,
     IBudgetAnalyticsSource budgetAnalyticsSource,
@@ -176,6 +177,14 @@ public sealed class GetFinancialPlanQueryHandler(
             ? await operationLedgerLookup.ListLedgerAsync(ledgerFrom, actualTo, cancellationToken)
             : [];
         var funds = await fundReservesSource.ListActiveFundReservesAsync(cancellationToken);
+        // #160 (ADR-0032 §3): the reserved amount per account after the coverage of each wallet — the single rule of the free-funds
+        // overview, over the positions just read (no positions query of its own), so the plan and the dashboard never differ.
+        var reservations = await fundReservationsLookup.GetReservedByAccountAsync(
+            wallets.Select(w => new WalletAccountsTotalInfo(
+                w.WalletId, w.DisplayCurrencyId, w.IncludeInTotal, w.IsPrimary, w.IsArchived,
+                w.Accounts.Select(a => new AccountTotalInfo(a.AccountId, a.CurrencyId, a.CurrentBalance, a.IsArchived)).ToList())).ToList(),
+            funds,
+            cancellationToken);
         // #126/#127: the debt repayment / goal saving items of the applied plans and the dated reserve movements of their months (only
         // with such an item: one more query). #139: a fund has no contribution schedule of its own — these items are the only planned
         // reserves.
@@ -197,7 +206,10 @@ public sealed class GetFinancialPlanQueryHandler(
             var lastMonthEnd = fundBudgets.Max(b => b.Month).AddMonths(1).AddDays(-1);
             foreach (var line in await fundContributionFacts.ListReserveMovementsAsync(firstMonth, lastMonthEnd < asOf ? lastMonthEnd : asOf, cancellationToken))
             {
-                if (scopeWalletOf.TryGetValue(line.AccountId, out var walletId) && scope.ContainsAccount(walletId, line.AccountId))
+                // #160: a whole-wallet line counts when its wallet is in the scope; an addressed one by its account, as before.
+                if (line.AccountId is { } lineAccount
+                        ? scopeWalletOf.TryGetValue(lineAccount, out var walletId) && scope.ContainsAccount(walletId, lineAccount)
+                        : scope.WalletIds.Contains(line.WalletId))
                 {
                     fundContributions.Add(new PlanFundContributionInput(line.FundId, line.CurrencyId, line.Date, line.Amount, line.IsDebt));
                 }
@@ -274,8 +286,13 @@ public sealed class GetFinancialPlanQueryHandler(
             occurrences,
             loans.Select(ToLoan).ToList(),
             ledgerById.Values.Select(o => ToLedger(o, planLinks, loanLinks, fundLinks)).ToList(),
-            funds.SelectMany(f => f.Allocations.Select(a => new PlanFundAllocationInput(
-                f.FundId, a.AccountId, a.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null))).ToList(),
+            funds.SelectMany(f => f.Positions.Select(p => new PlanFundAllocationInput(
+                f.FundId, p.AccountId, p.Amount, f.LinkedLoanId is { } loanId ? new LoanId(loanId) : null)
+            {
+                AllocationId = p.AllocationId,
+                WalletId = p.WalletId,
+                CurrencyId = p.CurrencyId,
+            })).ToList(),
             budgetExecutions.Select(b => ToBudget(b, memberships)).ToList(),
             budgetTail.Select(o => ToOccurrence(o, ledgerById)).ToList(),
             funds.Select(f => new PlanFundInput(
@@ -300,6 +317,12 @@ public sealed class GetFinancialPlanQueryHandler(
             FundBudgets = fundBudgets,
             FundContributions = fundContributions,
             DebtReturnOperationIds = debtReturnOperationIds,
+            AccountReservations = reservations
+                .GroupBy(r => r.AccountId)
+                .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved)),
+            ReserveMissingRates = reservations
+                .SelectMany(r => r.MissingRates.Select(m => new PlanReserveMissingRate(r.WalletId, m.FromCurrencyId, m.ToCurrencyId, m.Amount)))
+                .ToList(),
         };
 
         // ---- Rates: one Latest read per currency, one batched history read per currency ----
@@ -311,6 +334,10 @@ public sealed class GetFinancialPlanQueryHandler(
             .Concat(input.BudgetTailOccurrenceList.Select(o => o.CurrencyId))
             .Concat(input.FundList.Select(f => f.CurrencyId))
             .Concat(accounts.Where(a => input.FundAllocations.Any(f => f.AccountId == a.AccountId)).Select(a => a.CurrencyId))
+            // #160: the position currencies (a position in another currency than its account, a whole-wallet position) and the
+            // currencies of the reserve pairs without a coverage rate (their amounts are named in the reasons).
+            .Concat(input.FundAllocations.Where(f => f.CurrencyId is not null).Select(f => f.CurrencyId!.Value))
+            .Concat(input.ReserveMissingRates.SelectMany(m => new[] { m.FromCurrencyId, m.ToCurrencyId }))
             .Concat(assignmentPlans.Select(p => p.CurrencyId))
             .Concat(assignmentPlans.SelectMany(p => p.Months).SelectMany(m => m.Items).Where(i => i.CurrencyId is not null).Select(i => i.CurrencyId!.Value))
             .Concat(fundBudgets.Select(b => b.CurrencyId))

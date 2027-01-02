@@ -252,7 +252,9 @@ public static class DailyFinanceCalculator
                 PlanExclusionSource.FundAllocation => "Аллокации фондов без курса не учтены",
                 _ => null,
             })
-            .OfType<string>();
+            .OfType<string>()
+            // #160 (ADR-0032 §3): a reserve pair without a rate — the pair and the amount, the reserve is not shown as zero.
+            .Concat(projection.Plan.ReserveRateReasons.Select(r => r.Text));
         return new DailyFinanceBalances(
             input.Total.Cash,
             DailyFinanceCoverage.Of(input.Total.PartialReasons),

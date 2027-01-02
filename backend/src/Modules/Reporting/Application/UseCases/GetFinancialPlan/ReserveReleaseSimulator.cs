@@ -1,3 +1,4 @@
+using LupexWallet.Funds.Application;
 using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Reporting.Application;
@@ -30,28 +31,96 @@ public sealed record ReserveReleaseSimulation(IReadOnlyList<ReserveReleaseOutcom
 }
 
 /// <summary>
-/// Pure sequential release of reserves by forecast payments (ADR-0017 §7), the forecast counterpart of
-/// ReleaseLinkedReserveCommand: payments in ProjectionDate order (stable for equal dates); per payment the
-/// linked funds oldest-first (CreatedAt); each release is not more than the rest of the payment and not more
-/// than the rest of the virtual allocation of that fund on that account, so one reserve is never released twice
-/// (reserve 400, payments 300 and 300 → 300 and 100). Allocations themselves are not changed.
-/// <para>
-/// Since R1b (ADR-0020 §2, ADR-0022) a forecast payment has a known account when its plan or loan names a wallet
-/// that has an account in the payment currency; FinancialPlanCalculator then uses this function (status <c>Released</c>).
-/// </para>
+/// #160: a forecast payment over the reserve positions (ADR-0032 §4): the wallet, the debited account and its currency, the unsigned
+/// amount in that currency and the linked funds.
+/// </summary>
+public sealed record ForecastReleasePayment(
+    string Key, DateOnly ProjectionDate, WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Amount, IReadOnlyList<FundId> FundIds);
+
+/// <summary>
+/// #160: the forecast release of one payment — the lines of <see cref="PaymentReleasePlanner.Plan"/> (position currency and the
+/// account currency of the payment) or, with a needed rate missing, no line and the pairs with the amounts (an incomplete
+/// estimate, never a false zero: the reserve stays).
+/// </summary>
+public sealed record ForecastReleaseOutcome(
+    string Key, DateOnly ProjectionDate, IReadOnlyList<PlannedRelease> Releases, IReadOnlyList<MissingCoverageRate> MissingRates)
+{
+    public bool IsComplete => MissingRates.Count == 0;
+
+    /// <summary>Released in the currency of the payment account (Σ SourceAmount).</summary>
+    public decimal SourceReleased => Releases.Sum(r => r.SourceAmount);
+}
+
+/// <summary>#160: the outcomes of the forecast payments and the virtual positions left after them.</summary>
+public sealed record ForecastReleaseSimulation(IReadOnlyList<ForecastReleaseOutcome> Outcomes, IReadOnlyList<ReleasableFund> RemainingFunds);
+
+/// <summary>
+/// Pure sequential release of reserves by forecast payments (ADR-0017 §7; ADR-0032 §4), the forecast counterpart of the fact:
+/// payments in ProjectionDate order (stable for equal dates), each one planned by the single rule of a linked payment —
+/// <see cref="PaymentReleasePlanner.Plan"/> (#160, contract #159/#160) — over the virtual positions left by the earlier payments,
+/// so one reserve is never released twice (reserve 400, payments 300 and 300 → 300 and 100). The real positions are not changed.
 /// </summary>
 public static class ReserveReleaseSimulator
 {
+    /// <summary>A placeholder currency of the single-currency simulation (the amounts of one account or of one calculation currency).</summary>
+    private static readonly CurrencyId SameCurrency = new(Guid.Empty);
+
+    private static readonly WalletId SameWallet = new(Guid.Empty);
+
+    /// <summary>
+    /// #160: the forecast releases over the positions (addressed and whole-wallet, any currency) — payment by payment in date order,
+    /// each through <see cref="PaymentReleasePlanner.Plan"/> with one share (the debited account) and <paramref name="rates"/> (one
+    /// set of the plan, kind Current: a future date has no rate, ADR-0004). A payment whose plan misses a rate releases nothing and
+    /// keeps the positions; its outcome names the pairs and the amounts.
+    /// </summary>
+    public static ForecastReleaseSimulation SimulatePayments(
+        IReadOnlyList<ReleasableFund> funds, IReadOnlyList<ForecastReleasePayment> payments, ReleaseRates rates)
+    {
+        var state = funds.ToDictionary(f => f.FundId, f => f.Positions.ToDictionary(p => p.Id));
+        var createdAt = funds.ToDictionary(f => f.FundId, f => f.CreatedAt);
+        var outcomes = new List<ForecastReleaseOutcome>();
+        foreach (var payment in payments.Select((p, i) => (p, i)).OrderBy(x => x.p.ProjectionDate).ThenBy(x => x.i).Select(x => x.p))
+        {
+            if (payment.Amount < 0m)
+            {
+                throw new ArgumentException("A payment amount is unsigned.", nameof(payments));
+            }
+
+            var linked = payment.FundIds
+                .Distinct()
+                .Where(state.ContainsKey)
+                .Select(f => new ReleasableFund(f, createdAt[f], state[f].Values.ToList()))
+                .ToList();
+            var plan = payment.Amount == 0m || linked.Count == 0
+                ? new PaymentReleasePlan([], [])
+                : PaymentReleasePlanner.Plan(
+                    new PaymentReleaseRequest(payment.WalletId, [new PaymentShare(payment.AccountId, payment.CurrencyId, payment.Amount)]),
+                    linked,
+                    rates);
+            foreach (var release in plan.Releases)
+            {
+                var position = state[release.FundId][release.AllocationId];
+                state[release.FundId][release.AllocationId] = position with { Amount = position.Amount - release.Amount };
+            }
+
+            outcomes.Add(new ForecastReleaseOutcome(payment.Key, payment.ProjectionDate, plan.Releases, plan.MissingRates));
+        }
+
+        return new ForecastReleaseSimulation(
+            outcomes,
+            funds.Select(f => f with { Positions = state[f.FundId].Values.ToList() }).ToList());
+    }
+
     public static ReserveReleaseSimulation Simulate(
         IReadOnlyList<ReserveAllocationState> allocations, IReadOnlyList<ReserveReleaseRequest> payments) =>
         Simulate(allocations, [], payments);
 
     /// <summary>
-    /// The chronological simulation (#95, replaces the «current allocations only» limit of ADR-0022 §3): reserve, release and
-    /// cash by date, fund and account. Before each payment (in ProjectionDate order) the planned reserves dated on or before its
-    /// date are added to the releasable rest of their fund on their account; a reserve dated after the payment is not
-    /// releasable by it. Each release is still bounded by the rest of the payment and by what is reserved (real + planned and
-    /// covered) of that fund on that account and not released yet — a reserve is never released twice.
+    /// The single-currency simulation by (fund, account) (#95; the uncertain-release upper bound over one virtual account in the
+    /// calculation currency): reserve, release and cash by date, fund and account. Before each payment (in ProjectionDate order) the
+    /// planned reserves dated on or before its date are added to the releasable rest of their fund on their account; a reserve dated
+    /// after the payment is not releasable by it. Each payment is planned by the same rule (<see cref="PaymentReleasePlanner.Plan"/>,
+    /// #160): never more than the rest of the payment and than what is reserved of that fund on that account and not released yet.
     /// </summary>
     public static ReserveReleaseSimulation Simulate(
         IReadOnlyList<ReserveAllocationState> allocations,
@@ -80,38 +149,40 @@ public static class ReserveReleaseSimulator
                 throw new ArgumentException("A payment amount is unsigned.", nameof(payments));
             }
 
-            var left = payment.Amount;
-            var releases = new List<ReserveRelease>();
+            // One virtual position per (fund, account) in one placeholder currency: the planner's addressed step, no rate.
+            var ids = new Dictionary<Guid, (FundId FundId, AccountId AccountId)>();
             var funds = payment.FundIds
                 .Distinct()
                 .Select(f => remaining.TryGetValue((f, payment.AccountId), out var a) ? a : null)
                 .OfType<ReserveAllocationState>()
-                .OrderBy(a => a.FundCreatedAt);
+                .Select(a =>
+                {
+                    var id = new Guid(ids.Count + 1, 0, 0, new byte[8]);
+                    ids[id] = (a.FundId, a.AccountId);
+                    return new ReleasableFund(
+                        a.FundId,
+                        new DateTimeOffset(DateTime.SpecifyKind(a.FundCreatedAt, DateTimeKind.Utc)),
+                        [new ReservePosition(id, a.FundId, SameWallet, a.AccountId, SameCurrency, a.Amount)]);
+                })
+                .ToList();
+            var plan = funds.Count == 0 || payment.Amount == 0m
+                ? new PaymentReleasePlan([], [])
+                : PaymentReleasePlanner.Plan(
+                    new PaymentReleaseRequest(SameWallet, [new PaymentShare(payment.AccountId, SameCurrency, payment.Amount)]),
+                    funds,
+                    ReleaseRates.None);
 
-            foreach (var allocation in funds)
+            var releases = new List<ReserveRelease>();
+            foreach (var line in plan.Releases)
             {
-                if (left <= 0m)
-                {
-                    break;
-                }
-
-                var current = remaining[(allocation.FundId, allocation.AccountId)];
-                var release = Math.Min(left, current.Amount);
-                if (release <= 0m)
-                {
-                    continue;
-                }
-
-                remaining[(current.FundId, current.AccountId)] = current with { Amount = current.Amount - release };
-                releases.Add(new ReserveRelease(current.FundId, current.AccountId, release));
-                left -= release;
+                var key = ids[line.AllocationId];
+                remaining[key] = remaining[key] with { Amount = remaining[key].Amount - line.Amount };
+                releases.Add(new ReserveRelease(key.FundId, key.AccountId, line.Amount));
             }
 
             outcomes.Add(new ReserveReleaseOutcome(payment.Key, payment.ProjectionDate, releases));
         }
 
-        return new ReserveReleaseSimulation(
-            outcomes,
-            remaining.Values.ToList());
+        return new ReserveReleaseSimulation(outcomes, remaining.Values.ToList());
     }
 }

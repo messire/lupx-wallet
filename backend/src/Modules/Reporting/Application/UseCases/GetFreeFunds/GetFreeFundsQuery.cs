@@ -21,7 +21,14 @@ public sealed record WalletFreeFundsDto(
     Guid WalletId, Guid DisplayCurrencyId, bool IncludeInTotal, bool IsPrimary,
     decimal Balance, decimal Reserved, decimal Free, decimal Deficit,
     IReadOnlyList<AccountFreeFundsDto> Accounts,
-    IReadOnlyList<Guid> ExcludedAccountIds);
+    IReadOnlyList<Guid> ExcludedAccountIds)
+{
+    /// <summary>#160 (ADR-0032 §3): pairs without a rate in the reserve coverage of the wallet and the amounts (in From); Reserved is a lower bound.</summary>
+    public IReadOnlyList<ReserveMissingRateDto> ReserveMissingRates { get; init; } = [];
+}
+
+/// <summary>#160: a reserve pair without a rate and the unvalued amount in <paramref name="FromCurrencyId"/>.</summary>
+public sealed record ReserveMissingRateDto(Guid WalletId, Guid FromCurrencyId, Guid ToCurrencyId, decimal Amount);
 
 /// <summary>
 /// Free funds report (ADR-0010 §7, #12): per wallet (with accounts) and a summary over the accounts
@@ -41,7 +48,11 @@ public sealed record FreeFundsDto(
     IReadOnlyList<AppliedRateDto> Rates,
     IReadOnlyList<ExcludedWalletDto> ExcludedWallets,
     IReadOnlyList<ExcludedAccountDto> ExcludedAccounts,
-    IReadOnlyList<WalletFreeFundsDto> Wallets);
+    IReadOnlyList<WalletFreeFundsDto> Wallets)
+{
+    /// <summary>#160: the reserve pairs without a rate of the summary wallets — the summary reserved/free are then partial.</summary>
+    public IReadOnlyList<ReserveMissingRateDto> ReserveMissingRates { get; init; } = [];
+}
 
 /// <summary>GET /reporting/free-funds. Null — no primary wallet yet (404, like the total amount).</summary>
 public sealed record GetFreeFundsQuery : IRequest<FreeFundsDto?>, IQuery<FreeFundsDto?>;
@@ -62,9 +73,13 @@ public sealed class GetFreeFundsQueryHandler(
             return null;
         }
 
-        var reservedByAccount = (await fundReservationsLookup.GetReservedByAccountAsync(wallets, cancellationToken))
+        var reservations = await fundReservationsLookup.GetReservedByAccountAsync(wallets, cancellationToken);
+        var reservedByAccount = reservations
             .GroupBy(r => r.AccountId)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved));
+        var missingByWallet = reservations
+            .SelectMany(r => r.MissingRates.Select(m => new ReserveMissingRateDto(r.WalletId.Value, m.FromCurrencyId.Value, m.ToCurrencyId.Value, m.Amount)))
+            .ToLookup(m => m.WalletId);
 
         // Legacy scope of the summary (ADR-0020 §3: kept exactly) — accounts of the "include in total" wallets, archived ones
         // included (К8): their balance and reserves are still real. Shared policies: scope, position (cash/reserved/free/deficit).
@@ -99,7 +114,10 @@ public sealed class GetFreeFundsQueryHandler(
                 wallet.IncludeInTotal, wallet.IsPrimary,
                 walletPosition.Cash, walletPosition.Reserved, walletPosition.Free, walletPosition.Deficit,
                 accounts.Select(a => FreeFundsCalculator.ForAccount(a, archived[a.AccountId])).ToList(),
-                walletPosition.Excluded.Select(a => a.AccountId.Value).ToList()));
+                walletPosition.Excluded.Select(a => a.AccountId.Value).ToList())
+            {
+                ReserveMissingRates = missingByWallet[wallet.WalletId.Value].ToList(),
+            });
         }
 
         var scopeAccounts = wallets.SelectMany(w => positions[w.WalletId]).Where(a => scope.ContainsAccount(a.WalletId, a.AccountId)).ToList();
@@ -123,7 +141,13 @@ public sealed class GetFreeFundsQueryHandler(
             summaryConverter.AppliedRates,
             exclusions.FullyExcludedWallets(wallets.Where(w => scope.WalletIds.Contains(w.WalletId))),
             exclusions.Accounts,
-            rows.OrderByDescending(r => r.IsPrimary).ToList());
+            rows.OrderByDescending(r => r.IsPrimary).ToList())
+        {
+            ReserveMissingRates = wallets
+                .Where(w => scope.WalletIds.Contains(w.WalletId))
+                .SelectMany(w => missingByWallet[w.WalletId.Value])
+                .ToList(),
+        };
     }
 
     /// <summary>The scope view of a wallet of <see cref="IWalletTotalsSource"/>.</summary>

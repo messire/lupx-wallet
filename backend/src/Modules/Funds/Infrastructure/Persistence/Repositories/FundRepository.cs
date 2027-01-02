@@ -79,16 +79,6 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
         return new FundPageResult(items, hasMore);
     }
 
-    public async Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken)
-    {
-        var reserved = await ActiveAllocations()
-            .Where(a => a.AccountId == accountId)
-            .SumAsync(a => a.Amount, cancellationToken);
-
-        // An empty sum comes back as COALESCE(..., 0.0); a plain 0 keeps "balance − reserved" at the balance's scale.
-        return reserved == 0m ? 0m : reserved;
-    }
-
     public async Task<IReadOnlyList<ReservePosition>> ListActivePositionsAsync(WalletId? walletId, CancellationToken cancellationToken)
     {
         var query = ActiveAllocations().Where(a => a.Amount != 0m);
@@ -111,11 +101,7 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
             .Include(f => f.Spendings)
             .AsSplitQuery();
 
-    /// <summary>
-    /// The positions of active funds. <see cref="GetReservedOnAccountAsync"/> (only the linked-payment restore, #159) still takes
-    /// the addressed positions of an account as amounts in the account currency; everything else reads the coverage of ADR-0032 §3
-    /// over <see cref="ListActivePositionsAsync"/> (#158).
-    /// </summary>
+    /// <summary>The positions of active funds (the coverage of ADR-0032 §3 reads them through <see cref="ListActivePositionsAsync"/>, #158).</summary>
     private IQueryable<FundAllocation> ActiveAllocations() =>
         from allocation in dbContext.FundAllocations
         join fund in dbContext.Funds on allocation.FundId equals fund.Id

@@ -57,6 +57,12 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
   const planRequests = (): TestRequest[] => httpMock.match((req) => req.url === planUrl);
   const text = (root: HTMLElement) => root.textContent?.replace(/\s+/g, ' ') ?? '';
   const card = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`[data-card="${id}"]`)!;
+  const toggle = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-overview-details-toggle]')!;
+  /** #164: the eight groups are behind the collapsed «Расчёт и исполнение». */
+  const expand = (fixture: { nativeElement: HTMLElement; detectChanges(): void }) => {
+    toggle(fixture.nativeElement).click();
+    fixture.detectChanges();
+  };
 
   it('asks for the month and shows the server totals: 4000 / 1815 / +2185, cash gap 27.12', async () => {
     const fixture = await open();
@@ -67,6 +73,7 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
 
     req.flush(decemberFinancialPlan());
     fixture.detectChanges();
+    expand(fixture);
     const root: HTMLElement = fixture.nativeElement;
     expect(text(card(root, 'planned'))).toContain('4 000 USD');
     expect(text(card(root, 'planned'))).toContain('1 815 USD');
@@ -91,6 +98,8 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     (root.querySelector('app-error-state button') as HTMLButtonElement).click();
     planRequests()[0].flush(decemberFinancialPlan());
     fixture.detectChanges();
+    expect(root.querySelector('[data-summary="free-now"]')).not.toBeNull();
+    expand(fixture);
     expect(root.querySelector('[data-card="planned"]')).not.toBeNull();
   });
 
@@ -140,6 +149,9 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     planRequests()[0].flush(planWithoutRate());
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
+    // #164: the missing rate and the amount left out are visible while the details are collapsed.
+    expect(text(root.querySelector('[data-summary="free-end"]')!)).toContain('не учтено 350 EUR — нет курса EUR → USD');
+    expand(fixture);
     expect(root.querySelectorAll('[data-issue]')).toHaveLength(1);
     expect(text(issue(root)!)).toContain('Нет курса EUR → USD');
     expect(text(issue(root)!)).toContain('Затронуто: Деньги на 31.12.2026, Свободно на 31.12.2026');
@@ -297,6 +309,45 @@ describe('PlanningOverviewComponent (slot planning.overview)', () => {
     const fixture = await open();
     planRequests()[0].flush(decemberFinancialPlan());
     fixture.detectChanges();
+    expand(fixture);
     expect(fixture.nativeElement.querySelector('app-planning-overview-view [data-card="planned"]')).not.toBeNull();
+  });
+
+  // ------------------------------------------------------------------------------------------------ #164
+
+  it('#164: the summary and the risks while collapsed; the toggle opens the eight groups without a request and keeps them on a theme change', async () => {
+    const fixture = await open();
+    const plan = decemberFinancialPlan();
+    plan.totals.balances.minFree = { amount: { amount: '-1015', currencyId: FIXTURE_USD }, date: '2026-12-20' };
+    planRequests()[0].flush(plan);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+
+    expect([...root.querySelectorAll('[data-summary]')].map((element) => element.getAttribute('data-summary'))).toEqual(['free-now', 'net-flow', 'free-end', 'min-free']);
+    expect(text(root.querySelector('[data-summary="min-free"]')!)).toContain('-1 015 USD');
+    expect(text(root.querySelector('[data-summary="min-free"]')!)).toContain('20.12.2026');
+    expect(text(root.querySelector('[data-alert="cash-gap"]')!)).toContain('Кассовый разрывс 27.12.2026 · минимум денег -615 USD');
+    expect(root.querySelector('[data-card]')).toBeNull();
+    expect(toggle(root).getAttribute('aria-expanded')).toBe('false');
+    expect(text(toggle(root))).toContain('Расчёт и исполнение · 8 разделов');
+    expect(root.querySelector('app-plan-trajectory-chart')).not.toBeNull();
+
+    expand(fixture);
+    expect(toggle(root).getAttribute('aria-expanded')).toBe('true');
+    expect(toggle(root).getAttribute('aria-controls')).toBe('overview-details');
+    expect(root.querySelectorAll('#overview-details [data-card]')).toHaveLength(8);
+    expect(planRequests()).toHaveLength(0);
+
+    TestBed.inject(ThemeService).setTheme(TEST_DUSK_ID);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('[data-card]')).toHaveLength(8);
+    expect(toggle(root).getAttribute('aria-expanded')).toBe('true');
+    expect(planRequests()).toHaveLength(0);
+
+    expand(fixture);
+    expect(root.querySelector('[data-card]')).toBeNull();
+    expect(planRequests()).toHaveLength(0);
   });
 });

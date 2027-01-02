@@ -713,7 +713,7 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   outline-color: var(--rn-shu);
 }
 
-// ---------------------------------------------------------------- dashboard grid (ronin.md: 7/5 → 4/5/3)
+// ---------------------------------------------------------------- dashboard grid gap (areas shared by all themes, issue #162)
 @media (min-width: 1100px) {
   :root[data-theme='ronin'] .dash-grid {
     gap: 20px;
@@ -1331,18 +1331,10 @@ $latin: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U
   }
 }
 
-// ---------------------------------------------------------------- «Обзор» composition (R2, ADR-0020 §3: balances 7/5 daily metrics → sections 7/5 quick entry; no journal, #137)
+// ---------------------------------------------------------------- «Обзор» gap (grid areas shared by all themes, issue #162)
 @container dashboard (min-width: 1040px) {
   :root[data-theme='ronin'] .dash-grid {
     gap: 20px;
-    grid-template-areas:
-      'hero hero hero hero hero hero hero daily daily daily daily daily'
-      'links links links links links links links quick quick quick quick quick';
-  }
-
-  :root[data-theme='ronin'] .dash-grid--no-primary {
-    grid-template-areas: none;
-    grid-template-rows: none;
   }
 
   :root[data-theme='ronin'] .dash-cell--loans,

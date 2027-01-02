@@ -408,6 +408,53 @@ describe('DashboardComponent', () => {
     expect(amount.value).toBe('5');
   });
 
+  describe('issue #162: the «Стало» composition', () => {
+    const cellsOf = (element: HTMLElement) =>
+      [...element.querySelectorAll('.dash-grid > .dash-cell')].map((cell) => cell.className.match(/dash-cell--(\w+)/)?.[1]);
+
+    it('normal state: balances, daily metrics, one quick form and the links strip, no layout modifier', () => {
+      const { element } = render();
+      const grid = element.querySelector('.dash-grid')!;
+      expect(cellsOf(element)).toEqual(['hero', 'daily', 'quick', 'links']);
+      expect(grid.classList.contains('dash-grid--no-primary')).toBe(false);
+      expect(grid.classList.contains('dash-grid--no-quick')).toBe(false);
+      expect(element.querySelectorAll('.dash-cell--quick form')).toHaveLength(1);
+      // The slot contracts stay: the balances card and the daily metrics are theme slots.
+      expect(element.querySelector('lw-theme-slot[name="dashboard.position"]')).not.toBeNull();
+      expect(element.querySelector('.dash-cell--daily lw-theme-slot[name="dashboard.daily"]')).not.toBeNull();
+    });
+
+    it('the strip holds all eight sections in the former order', () => {
+      const { element } = render();
+      const labels = [...element.querySelectorAll('.dash-cell--links a[data-link]')].map((link) => link.textContent?.trim());
+      expect(labels).toEqual([
+        'Свободные средства и платежи',
+        'Прогноз',
+        'Календарь платежей',
+        'Кошельки',
+        'Бюджеты',
+        'Планы расходов',
+        'Фонды',
+        'Кредиты',
+      ]);
+    });
+
+    it('without a primary wallet keeps the setup message beside the quick form', () => {
+      const { element, text } = render({ daily: 'not-found', wallets: [{ ...primaryWallet, isPrimary: false }] });
+      const grid = element.querySelector('.dash-grid')!;
+      expect(grid.classList.contains('dash-grid--no-primary')).toBe(true);
+      expect(grid.classList.contains('dash-grid--no-quick')).toBe(false);
+      expect(text).toContain('Назначьте основной кошелёк');
+      expect(cellsOf(element)).toEqual(['hero', 'quick', 'links']);
+    });
+
+    it('without active wallets (only archived ones) there is no quick cell and no empty column', () => {
+      const { element } = render({ daily: 'not-found', wallets: [{ ...primaryWallet, isPrimary: false, isArchived: true }] });
+      expect(element.querySelector('.dash-grid')!.classList.contains('dash-grid--no-quick')).toBe(true);
+      expect(cellsOf(element)).toEqual(['hero', 'links']);
+    });
+  });
+
   it('does not offer the quick form without active wallets', () => {
     const { element } = render({ daily: 'not-found', wallets: [] });
     expect(element.querySelector('.dash-cell--quick')).toBeNull();

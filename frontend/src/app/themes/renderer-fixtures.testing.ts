@@ -445,6 +445,19 @@ export const overviewFixture: PlanningOverviewViewModel = {
   error: null,
   stale: false,
   empty: false,
+  summary: {
+    metrics: [
+      { id: 'free-now', label: 'Свободно на дату расчёта', dateText: '06.12.2026', text: '1 500 USD', state: 'value', negative: false, note: null },
+      { id: 'net-flow', label: 'Чистый плановый поток', dateText: '01.12.2026 — 31.12.2026', text: '+2 185 USD', state: 'value', negative: false, note: null },
+      { id: 'free-end', label: 'Свободно на конец периода', dateText: '31.12.2026', text: '3 100 USD', state: 'value', negative: false, note: { key: 'free-end-note', text: 'не учтено 200 EUR — нет курса EUR → USD', tone: 'warning' } },
+      { id: 'min-free', label: 'Минимум свободных средств', dateText: '18.12.2026', text: '-1 215 USD', state: 'value', negative: true, note: null },
+    ],
+    alerts: [
+      { key: 'cash-gap', label: 'Кассовый разрыв', text: 'с 17.12.2026 · минимум денег -1 015 USD на 20.12.2026', link: { path: '/planning/calendar', query: { month: '2026-12' } } },
+    ],
+    detailsTitle: 'Расчёт и исполнение',
+  },
+  detailsOpen: true,
   cards: [
     {
       id: 'planned',

@@ -44,6 +44,14 @@ function cardLine(page: Page, card: string, line: string): Locator {
   return page.locator(`article[data-card="${card}"] [data-line="${line}"] dd`);
 }
 
+/** Expands «Расчёт и исполнение» of the Обзор (#164: collapsed by default). */
+async function openDetails(page: Page): Promise<void> {
+  const toggle = page.getByRole('button', { name: /Расчёт и исполнение/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 async function expectAmount(locator: Locator, amount: number): Promise<void> {
   await expect.poll(async () => numberIn(await locator.textContent())).toBe(amount);
 }
@@ -108,6 +116,10 @@ test('Планирование: Обзор, матрица, календарь, 
   try {
     // ---- Обзор: «Запланировано», «Осталось», «На конец периода» ----
     await page.goto(`/planning?${scope}`);
+    // #164: the summary first, the eight groups behind the collapsed «Расчёт и исполнение».
+    await expectAmount(page.locator('[data-summary="net-flow"] dd').first(), 200);
+    await expect(page.locator('article[data-card="planned"]')).toHaveCount(0);
+    await openDetails(page);
     await expect(page.locator('article[data-card="planned"]')).toContainText('Запланировано');
     await expectAmount(cardLine(page, 'planned', 'active-income'), 300);
     await expectAmount(cardLine(page, 'planned', 'active-expense'), 100);
@@ -162,6 +174,7 @@ test('Планирование: Обзор, матрица, календарь, 
 
     // The Обзор after the execution: executed 100, nothing left to spend by the plan, the end balance is unchanged.
     await page.goto(`/planning?${scope}`);
+    await openDetails(page);
     await expectAmount(cardLine(page, 'execution', 'executed-expense'), 100);
     await expectAmount(cardLine(page, 'execution', 'remaining-expense'), 0);
     await expectAmount(cardLine(page, 'planned', 'active-expense'), 100);

@@ -97,7 +97,12 @@
 
     <app-issue-list [issues]="vm().issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
-    <section class="overview-cards" aria-label="Итоги периода">
+    @if (vm().summary; as summary) {
+      <app-planning-overview-summary [summary]="summary" [expanded]="vm().detailsOpen" [count]="vm().cards.length" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+    }
+
+    @if (vm().detailsOpen) {
+    <section class="overview-cards" id="overview-details" aria-label="Расчёт и исполнение">
       @for (card of vm().cards; track card.id) {
         <article class="metric overview-card" [attr.data-card]="card.id" [attr.aria-labelledby]="'overview-card-' + card.id">
           <header class="overview-card__head">
@@ -142,6 +147,7 @@
         </article>
       }
     </section>
+    }
 
     <section class="panel" aria-labelledby="overview-chart-title">
       <div class="panel__head">

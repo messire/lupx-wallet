@@ -109,19 +109,20 @@ public sealed class FundViewBuilder(
         var scope = converter.Into(wallet.DisplayCurrencyId);
         var accounts = new List<AccountReservationDto>(wallet.Accounts.Count);
         var excluded = new List<Guid>();
-        decimal balance = 0m, reserved = 0m, deficit = 0m;
+        var summary = default(CoverageSummary);
 
         foreach (var account in wallet.Accounts)
         {
-            var accountReserved = reservedByAccount.GetValueOrDefault(account.AccountId);
-            var accountDeficit = ReservationCoverage.WalletDeficit(account.CurrentBalance, accountReserved);
+            var coverage = ReservationCoverage.ForAccount(account.CurrentBalance, reservedByAccount.GetValueOrDefault(account.AccountId));
+            var accountReserved = coverage.Reserved;
+            var accountDeficit = coverage.Deficit;
             accounts.Add(new AccountReservationDto(
                 account.AccountId.Value,
                 account.CurrencyId.Value,
                 account.IsArchived,
                 account.CurrentBalance,
                 accountReserved,
-                ReservationCoverage.Free(account.CurrentBalance, accountReserved),
+                coverage.Free,
                 accountDeficit));
 
             var convertedBalance = await scope.ConvertAsync(account.CurrentBalance, account.CurrencyId, cancellationToken);
@@ -133,19 +134,17 @@ public sealed class FundViewBuilder(
                 continue;
             }
 
-            balance += b;
-            reserved += r;
             // Per account: a surplus on one account does not cover a reserve on another (as in /reporting/free-funds).
-            deficit += d;
+            summary = summary.Add(b, r, d);
         }
 
         return new WalletReservationDto(
             wallet.WalletId.Value,
             wallet.DisplayCurrencyId.Value,
-            balance,
-            reserved,
-            ReservationCoverage.Free(balance, reserved),
-            deficit,
+            summary.Balance,
+            summary.Reserved,
+            summary.Free,
+            summary.Deficit,
             accounts,
             scope.RatesAsOfDate,
             excluded);

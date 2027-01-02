@@ -3,6 +3,16 @@
 
 // Only --lw-* tokens (ADR-0015 §2).
 
+// Issue #162: on the wide dashboard the card fills its cell — the height of the balances and the daily metrics.
+:host {
+  display: grid;
+  min-width: 0;
+}
+
+:host > app-card {
+  display: grid;
+}
+
 .quick__form {
   display: flex;
   flex-direction: column;

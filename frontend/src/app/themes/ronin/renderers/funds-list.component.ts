@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundsListIntent, FundsListViewModel } from '../../../features/funds/view-models/funds-list.view-model';
 import { RoninEnsoComponent } from '../ui/enso.component';
 import { seedOf } from '../ui/ink';
@@ -16,7 +17,7 @@ import { RoninSealComponent } from '../ui/seal.component';
 @Component({
   selector: 'rn-funds-list',
   standalone: true,
-  imports: [RouterLink, RoninEnsoComponent, RoninSealComponent],
+  imports: [ReservePositionsComponent, RouterLink, RoninEnsoComponent, RoninSealComponent],
   template: `
     <ul class="funds-grid" aria-label="Список фондов">
       @for (fund of vm().funds; track fund.id) {
@@ -85,6 +86,7 @@ import { RoninSealComponent } from '../ui/seal.component';
                 </dd>
               </div>
             </dl>
+            <app-reserve-positions class="fund__positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
             @if (fund.ratesNote; as note) {
               <p class="rn-small fund__line" [class.rn-neg]="note.missing" [class.rn-muted]="!note.missing">{{ note.text }}</p>
             }

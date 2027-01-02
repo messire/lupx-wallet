@@ -51,7 +51,9 @@ test('#139: фонд без графика взносов — резерв и с
     const card = page.locator('.fund-card', { hasText: fundName });
     await card.getByRole('button', { name: `Зарезервировать в фонде: ${fundName}` }).click();
     const reserve = page.getByRole('dialog', { name: 'Зарезервировать в фонде' });
-    await chooseOption(reserve, 'accountId', `${walletName} · EUR`);
+    // #161 (ADR-0032 §2): wallet, then the account (optional; «Весь кошелёк» by default) — an addressed reserve here.
+    await chooseOption(reserve, 'walletId', walletName);
+    await chooseOption(reserve, 'accountId', 'EUR');
     await reserve.locator('input[formcontrolname="amount"]').fill('40');
     await reserve.getByRole('button', { name: 'Зарезервировать', exact: true }).click();
     await expect(reserve).toBeHidden();

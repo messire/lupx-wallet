@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundsListIntent, FundsListViewModel } from '../../../features/funds/view-models/funds-list.view-model';
 import { NoirAmountComponent } from '../ui/noir-amount.component';
 import { noirMilestoneMarks, noirMotionMarks } from '../ui/noir-motion';
@@ -14,7 +15,7 @@ import { noirMilestoneMarks, noirMotionMarks } from '../ui/noir-motion';
 @Component({
   selector: 'nr-funds-list',
   standalone: true,
-  imports: [RouterLink, NoirAmountComponent],
+  imports: [ReservePositionsComponent, RouterLink, NoirAmountComponent],
   templateUrl: './noir-funds-list.component.html',
   styleUrl: './noir-funds-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

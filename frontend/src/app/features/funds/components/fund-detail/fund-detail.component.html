@@ -61,37 +61,8 @@
 @if (fund.allocations.length === 0) {
   <p class="metadata">В фонде пока нет резервов.</p>
 } @else {
-  <div class="table-scroll" role="region" aria-label="Резервы фонда по кошелькам" tabindex="0">
-    <table class="app-table data-table">
-      <thead>
-        <tr>
-          <th>Счёт</th>
-          <th class="amount-col">Резерв</th>
-          @if (fund.showConverted) {
-            <th class="amount-col">В валюте фонда</th>
-          }
-          <th class="amount-col">Дефицит</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (allocation of fund.allocations; track allocation.accountId) {
-          <tr>
-            <td class="cell-main">{{ allocation.label }}</td>
-            <td class="amount-col money" data-label="Резерв">{{ allocation.amountText }}</td>
-            @if (fund.showConverted) {
-              <td class="amount-col money" data-label="В валюте фонда">{{ allocation.convertedText }}</td>
-            }
-            <td class="amount-col money" data-label="Дефицит">
-              @if (allocation.deficitText !== null) {
-                <span class="tone-negative">{{ allocation.deficitText }}</span>
-              } @else {
-                <span class="metadata">нет</span>
-              }
-            </td>
-          </tr>
-        }
-      </tbody>
-    </table>
+  <div role="region" aria-label="Резервы фонда по кошелькам">
+    <app-reserve-positions [positions]="fund.allocations" label="Позиции резерва фонда" />
   </div>
 }
 <h3 class="dialog-section-title">Расходы в счёт фонда</h3>

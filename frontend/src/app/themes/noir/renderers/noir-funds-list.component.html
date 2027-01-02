@@ -77,6 +77,7 @@
         <p class="nr-small" [class.nr-neg]="note.missing" [class.nr-muted]="!note.missing">{{ note.text }}</p>
       }
 
+      <app-reserve-positions class="cfile__positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
       <div class="cfile__acts">
         @if (fund.canReserve) {
           <button type="button" class="nr-btn nr-btn--ink nr-btn--sm" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">

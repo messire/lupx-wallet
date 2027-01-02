@@ -389,6 +389,8 @@ test.describe('mouse: save, misses, click and menu (1440 px)', () => {
       // A plain click still opens the wallet detail.
       await page.mouse.click(from.x, from.y);
       await expect(page).toHaveURL(new RegExp(`[?&]wallet=${data.eur.id}`));
+      // Escape closes the detail only once it is open (it was pressed too early in a local run: the URL stayed).
+      await expect(page.getByRole('dialog', { name: data.eur.name })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page).not.toHaveURL(/[?&]wallet=/);
 

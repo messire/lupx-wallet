@@ -170,18 +170,24 @@ public static class FundsEndpointsExtensions
         group.MapPost("/{fundId:guid}/reserve", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
                 ExecuteAsync(async () => request switch
                 {
-                    { AccountId: null } => Validation("Укажите счёт."),
+                    // #161 (ADR-0032 §2): without an account the reserve is a position of the whole wallet in the chosen currency.
+                    { AccountId: null, WalletId: null } => Validation("Укажите кошелёк или счёт."),
+                    { AccountId: null, CurrencyId: null } => Validation("Укажите валюту резерва."),
                     { Amount: null } => Validation("Укажите сумму."),
-                    _ => Results.Ok(ToResponse(await sender.Send(new ReserveFundCommand(fundId, request.AccountId.Value, request.Amount.Value), ct))),
+                    _ => Results.Ok(ToResponse(await sender.Send(
+                        new ReserveFundCommand(fundId, request.AccountId, request.Amount.Value, request.WalletId, request.CurrencyId), ct))),
                 }))
             .WithName("reserveFund");
 
         group.MapPost("/{fundId:guid}/release", (Guid fundId, [FromBody] FundAllocationRequest request, ISender sender, CancellationToken ct) =>
                 ExecuteAsync(async () => request switch
                 {
-                    { AccountId: null } => Validation("Укажите счёт."),
+                    { AllocationId: null, AccountId: null } => Validation("Укажите позицию резерва или счёт."),
                     { Amount: null } => Validation("Укажите сумму."),
-                    _ => Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.AccountId.Value, request.Amount.Value), ct))),
+                    // #161 (ADR-0032 §4): the chosen position in its own currency; the account, if sent too, is not used.
+                    { AllocationId: { } allocationId } => Results.Ok(ToResponse(await sender.Send(
+                        new ReleaseFundCommand(fundId, request.AccountId ?? Guid.Empty, request.Amount.Value, allocationId), ct))),
+                    _ => Results.Ok(ToResponse(await sender.Send(new ReleaseFundCommand(fundId, request.AccountId!.Value, request.Amount.Value), ct))),
                 }))
             .WithName("releaseFund");
 

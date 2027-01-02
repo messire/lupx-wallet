@@ -32,6 +32,8 @@ export interface WalletDetailAccountViewModel {
   readonly id: string;
   readonly currencyCode: string;
   readonly archived: boolean;
+  /** The primary account of the wallet (ADR-0032 §1; changed in «Изменить», #161). */
+  readonly primary: boolean;
   /** Left out of the wallet balance for a missing rate. */
   readonly excluded: boolean;
   readonly accountingStartText: string;

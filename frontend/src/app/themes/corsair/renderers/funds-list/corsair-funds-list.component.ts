@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundsListIntent, FundsListViewModel } from '../../../../features/funds/view-models/funds-list.view-model';
 import { CsIconComponent } from '../../ui/cs-icon.component';
 import { fundMilestones } from '../../ui/motion-marks';
@@ -14,7 +15,7 @@ import { CsVoyageComponent } from '../../ui/voyage.component';
 @Component({
   selector: 'crs-funds-list',
   standalone: true,
-  imports: [RouterLink, CsIconComponent, CsVoyageComponent],
+  imports: [ReservePositionsComponent, RouterLink, CsIconComponent, CsVoyageComponent],
   templateUrl: './corsair-funds-list.component.html',
   styleUrl: './corsair-funds-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

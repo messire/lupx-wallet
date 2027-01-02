@@ -193,7 +193,9 @@
       </p>
       <app-allocation-form
         [mode]="state.mode"
-        [accounts]="allocationAccounts()"
+        [wallets]="allocationWallets()"
+        [currencies]="allocationCurrencies()"
+        [positions]="allocationPositions()"
         [fundCurrencyId]="state.fund.currencyId"
         [currencyCode]="currencyCode(state.fund.currencyId)"
         [isSubmitting]="isSubmitting()"

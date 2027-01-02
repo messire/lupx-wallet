@@ -30,7 +30,12 @@ import { formatRate } from '@shared/money/rate-math';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
+import {
+  AllocationCurrencyOption,
+  AllocationFormComponent,
+  AllocationPositionOption,
+  AllocationWalletOption,
+} from '../../components/allocation-form/allocation-form.component';
 import { FUND_KIND_LABELS, FundFormComponent } from '../../components/fund-form/fund-form.component';
 import { SPENDING_FORM_DRAFT_KEY, SPENDING_FORM_DRAFT_PARAM, SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
@@ -49,6 +54,7 @@ import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component'
 import { MotionEventsService, isGoalReachedTransition } from '../../../../core/motion/motion-events.service';
 import { FundsListComponent } from '../../components/funds-list/funds-list.component';
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
+import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundDetailComponent } from '../../components/fund-detail/fund-detail.component';
 import {
   FundDetailIntent,
@@ -205,44 +211,67 @@ export class FundsComponent implements OnInit {
   protected readonly formatDate = formatDateText;
 
   /**
-   * Accounts for a reserve (any currency, ADR-0012 М3: not archived accounts of not archived wallets, with their free
-   * funds) or a release (the fund's allocations).
+   * Wallets for a reserve (ADR-0032 §2, #161): not archived wallets with their not archived accounts (any currency) and
+   * their free funds — the account's and the wallet's (in the wallet currency = the primary account's, ADR-0032 §1).
    */
-  readonly allocationAccounts = computed<AllocationAccountOption[]>(() => {
-    const state = this.allocationState();
-    if (!state) {
+  readonly allocationWallets = computed<AllocationWalletOption[]>(() => {
+    if (this.allocationState()?.mode !== 'reserve') {
       return [];
     }
-    if (state.mode === 'release') {
-      return state.fund.allocations.map((allocation) => ({
-        id: allocation.accountId,
-        walletId: allocation.walletId,
-        label: this.accountLabel(allocation.walletId, allocation.amount.currencyId),
-        currencyId: allocation.amount.currencyId,
-        currencyCode: allocation.amount.currencyCode ?? this.currencyCode(allocation.amount.currencyId),
-        available: allocation.amount.amount,
-      }));
-    }
-    const free = new Map<string, string>();
+    const accountFree = new Map<string, string>();
+    const walletFree = new Map<string, Money>();
     for (const reservation of this.reservations()) {
+      walletFree.set(reservation.walletId, reservation.free);
       for (const account of reservation.accounts ?? []) {
-        free.set(account.accountId, account.free.amount);
+        accountFree.set(account.accountId, account.free.amount);
       }
     }
     return this.wallets()
       .filter((wallet) => !wallet.isArchived)
-      .flatMap((wallet) =>
-        wallet.accounts
-          .filter((account) => !account.isArchived)
-          .map((account) => ({
-            id: account.id,
-            walletId: wallet.id,
-            label: this.accountLabel(wallet.id, account.currencyId),
-            currencyId: account.currencyId,
-            currencyCode: this.currencyCode(account.currencyId),
-            available: free.get(account.id) ?? account.currentBalance.amount,
-          })),
-      );
+      .map((wallet) => {
+        const primary = wallet.accounts.find((account) => account.id === wallet.primaryAccountId);
+        const primaryCurrencyId = primary?.currencyId ?? wallet.displayCurrencyId;
+        const free = walletFree.get(wallet.id);
+        return {
+          id: wallet.id,
+          label: wallet.name,
+          primaryCurrencyId,
+          free: free && free.currencyId === primaryCurrencyId ? free.amount : null,
+          accounts: wallet.accounts
+            .filter((account) => !account.isArchived)
+            .map((account) => ({
+              id: account.id,
+              walletId: wallet.id,
+              label: this.currencyCode(account.currencyId),
+              currencyId: account.currencyId,
+              currencyCode: this.currencyCode(account.currencyId),
+              available: accountFree.get(account.id) ?? account.currentBalance.amount,
+            })),
+        };
+      });
+  });
+
+  /** Currencies a reserve may be in (ADR-0032 §2: no account of it is needed). */
+  readonly allocationCurrencies = computed<AllocationCurrencyOption[]>(() =>
+    this.currencies().map((currency) => ({ id: currency.id, code: currency.code })),
+  );
+
+  /** The fund's positions for a release by id (ADR-0032 §4, #161), each in its currency. */
+  readonly allocationPositions = computed<AllocationPositionOption[]>(() => {
+    const state = this.allocationState();
+    if (state?.mode !== 'release') {
+      return [];
+    }
+    return state.fund.allocations.map((allocation) => {
+      const currencyCode = allocation.amount.currencyCode ?? this.currencyCode(allocation.amount.currencyId);
+      return {
+        id: allocation.id,
+        label: `${this.positionLabel(allocation)} · ${currencyCode}`,
+        currencyId: allocation.amount.currencyId,
+        currencyCode,
+        available: allocation.amount.amount,
+      };
+    });
   });
 
   /** Non-archived wallets, plus archived ones that still show a reserve (never expected, but not hidden if it happens). */
@@ -653,6 +682,7 @@ export class FundsComponent implements OnInit {
       spending: this.hasSpent(fund) ? { spentText: this.money(fund.spent), remainingText: this.money(fund.remaining) } : null,
       deficitText: this.hasDeficit(fund.deficit) ? this.money(fund.deficit) : null,
       ratesNote: rates ? { text: rates, missing: missingRates !== null } : null,
+      positions: fund.allocations.map((allocation) => this.positionView(fund, allocation)),
       canSpend: this.canSpend(fund),
       canReserve: this.canReserve(fund),
       loanPayment: this.loanPaymentTarget(fund),
@@ -686,13 +716,7 @@ export class FundsComponent implements OnInit {
       link: linkLabel && linkTarget ? { label: linkLabel, target: linkTarget } : null,
       ratesNote: rates ? { text: rates, missing: missingRates !== null } : null,
       showConverted: this.hasOtherCurrencies(fund),
-      allocations: fund.allocations.map((allocation) => ({
-        accountId: allocation.accountId,
-        label: this.accountLabel(allocation.walletId, allocation.amount.currencyId),
-        amountText: this.money(allocation.amount),
-        convertedText: this.allocationConverted(fund, allocation),
-        deficitText: this.hasDeficit(allocation.deficit) ? this.money(allocation.deficit) : null,
-      })),
+      allocations: fund.allocations.map((allocation) => this.positionView(fund, allocation)),
       spendings: fund.spendings.map((spending) => ({
         operationId: spending.operationId,
         dateText: this.formatDate(spending.spendingDate),
@@ -782,6 +806,17 @@ export class FundsComponent implements OnInit {
   }
 
   /** «Наличные · USD» — an account by its wallet and currency. */
+  /** «Карта · весь кошелёк» (ADR-0032 §2) or «Карта · USD» — the wallet and the account (its currency) of a position. */
+  positionLabel(allocation: FundAllocation): string {
+    if (allocation.accountId === null) {
+      return `${this.walletName(allocation.walletId)} · весь кошелёк`;
+    }
+    const account = this.wallets()
+      .find((wallet) => wallet.id === allocation.walletId)
+      ?.accounts.find((candidate) => candidate.id === allocation.accountId);
+    return this.accountLabel(allocation.walletId, account?.currencyId ?? allocation.amount.currencyId);
+  }
+
   accountLabel(walletId: string, currencyId: string): string {
     const code = this.currencyCode(currencyId);
     return code ? `${this.walletName(walletId)} · ${code}` : this.walletName(walletId);
@@ -801,12 +836,43 @@ export class FundsComponent implements OnInit {
     return `Нет курса к ${this.currencyCode(fund.currencyId)}: ${ids.map((id) => this.currencyCode(id) || id).join(', ')} — эти суммы не вошли в итоги фонда`;
   }
 
-  /** The reserve of an allocation in the fund currency, or why it is not counted. */
-  allocationConverted(fund: Fund, allocation: FundAllocation): string {
-    if (allocation.amount.currencyId === fund.currencyId) {
-      return '—';
+  /**
+   * A reserve position as the server gives it (#161, ADR-0032 §2–§3): the nominal in its currency; the equivalent in the fund
+   * currency (`convertedAmount`) when the currency differs; the current coverage by account in the account currencies (listed,
+   * never added; a part in another currency than the position also shows its value in the position currency); the
+   * shortfall (`deficit`); the pairs without a rate (`missingRates`, plus position → fund currency when `convertedAmount` is
+   * null) instead of a zero. Nothing is recomputed on the client.
+   */
+  positionView(fund: Fund, allocation: FundAllocation): ReservePositionViewModel {
+    const currencyId = allocation.amount.currencyId;
+    const otherCurrency = currencyId !== fund.currencyId;
+    const missingRates = (allocation.missingRates ?? []).map((pair) => ({
+      pairText: `${this.currencyCode(pair.fromCurrencyId) || pair.fromCurrencyId} → ${this.currencyCode(pair.toCurrencyId) || pair.toCurrencyId}`,
+      amountText: this.money(pair.amount),
+    }));
+    if (otherCurrency && !allocation.convertedAmount) {
+      const pairText = `${this.currencyCode(currencyId) || currencyId} → ${this.currencyCode(fund.currencyId) || fund.currencyId}`;
+      if (!missingRates.some((missing) => missing.pairText === pairText)) {
+        missingRates.push({ pairText, amountText: this.money(allocation.amount) });
+      }
     }
-    return allocation.convertedAmount ? this.money(allocation.convertedAmount) : 'нет курса';
+    const coverage = allocation.coverage ?? [];
+    return {
+      id: allocation.id,
+      label: this.positionLabel(allocation),
+      nominalText: this.money(allocation.amount),
+      equivalentText: otherCurrency && allocation.convertedAmount ? this.money(allocation.convertedAmount) : null,
+      coveredText:
+        coverage.length > 0
+          ? coverage
+              .map((part) =>
+                part.amount.currencyId === currencyId ? this.money(part.amount) : `${this.money(part.amount)} (${this.money(part.positionAmount)})`,
+              )
+              .join(' + ')
+          : null,
+      deficitText: this.hasDeficit(allocation.deficit) ? this.money(allocation.deficit) : null,
+      missingRates,
+    };
   }
 
   /** The expense in the fund currency and the rate it was counted by. */

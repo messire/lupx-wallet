@@ -56,11 +56,12 @@ export class FundsApiService {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/close`, {});
   }
 
-  /** From an account of any currency, in its currency; not more than the account's free funds (409 `fund-insufficient-free-funds`, the available amount in `detail`). */
+  /** #161 (ADR-0032 §2): the whole wallet (`accountId` null) or an account, in `currencyId`; 409 `fund-insufficient-free-funds` with the available amount in `detail` when the coverage (§3) would get a deficit. */
   reserve(id: string, request: FundAllocationRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/reserve`, request);
   }
 
+  /** #161 (ADR-0032 §4): `allocationId` — that position, in its currency; the legacy `accountId` form still works. */
   release(id: string, request: FundAllocationRequest): Observable<Fund> {
     return this.http.post<Fund>(`${this.baseUrl}/${id}/release`, request);
   }

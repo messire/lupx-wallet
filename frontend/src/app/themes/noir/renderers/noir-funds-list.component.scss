@@ -179,3 +179,9 @@
     min-height: 44px;
   }
 }
+
+/* #161: the reserve positions of a case file — a missing rate and a shortfall in the red ink of the file. */
+.cfile__positions {
+  --lw-reserve-warning: var(--nr-red);
+  --lw-reserve-negative: var(--nr-red);
+}

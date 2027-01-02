@@ -78,6 +78,7 @@
         <p class="sp-banner" [class.is-quiet]="!note.missing"><sp-icon [name]="note.missing ? 'alert' : 'info'" [size]="15" /><span>{{ note.text }}</span></p>
       }
 
+      <app-reserve-positions class="sprout__positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
       <div class="sprout__act">
         @if (fund.canReserve) {
           <button type="button" class="sp-btn is-primary" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">

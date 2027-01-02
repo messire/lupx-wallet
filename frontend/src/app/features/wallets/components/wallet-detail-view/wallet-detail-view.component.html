@@ -127,6 +127,9 @@
             <div class="account__text">
               <span class="account__title">
                 <span class="account__code">{{ account.currencyCode }}</span>
+                @if (account.primary) {
+                  <app-badge tone="accent" data-testid="primary-account">Основной</app-badge>
+                }
                 @if (account.archived) {
                   <app-badge tone="neutral">Архивный</app-badge>
                 }

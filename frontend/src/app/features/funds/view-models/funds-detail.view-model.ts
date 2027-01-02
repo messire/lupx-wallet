@@ -1,3 +1,4 @@
+import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundRouteLink } from './funds-list.view-model';
 
 /**
@@ -14,15 +15,8 @@ import { FundRouteLink } from './funds-list.view-model';
  * DOM contract (e2e): the expenses table is a `role="region"` named «История расходов в счёт фонда».
  */
 
-export interface FundDetailAllocationViewModel {
-  readonly accountId: string;
-  /** «Наличные · USD» — wallet and account currency. */
-  readonly label: string;
-  readonly amountText: string;
-  /** The reserve in the fund currency: amount text, «—» (same currency) or «нет курса». */
-  readonly convertedText: string;
-  readonly deficitText: string | null;
-}
+/** A reserve position of the detail (#161): the same view as on the fund cards. */
+export type FundDetailAllocationViewModel = ReservePositionViewModel;
 
 export interface FundDetailSpendingViewModel {
   readonly operationId: string;
@@ -92,7 +86,7 @@ export interface FundDetailViewModel {
   readonly link: { readonly label: string; readonly target: FundRouteLink } | null;
   /** Exchange-rate note: `missing` — some amounts have no rate (warning tone). */
   readonly ratesNote: { readonly text: string; readonly missing: boolean } | null;
-  /** The fund holds or spent money in other currencies: show the «В валюте фонда» column. */
+  /** The fund holds or spent money in other currencies: show the «В валюте фонда» column of the expenses. */
   readonly showConverted: boolean;
   readonly allocations: readonly FundDetailAllocationViewModel[];
   /** Expenses against the fund (history), as the server orders them. */

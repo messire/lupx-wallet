@@ -432,6 +432,7 @@ describe('WalletsComponent — UI v2', () => {
         ...second,
         balanceRatesAsOfDate: '2026-09-01',
         excludedAccountIds: ['acc-2'],
+        primaryAccountId: 'acc-1',
         accounts: [account('acc-1', 'c-usd', true, '30.00'), account('acc-2', 'c-usd', false, '5.00')],
       };
       const detail = openDetail(fixture, multi);
@@ -441,6 +442,9 @@ describe('WalletsComponent — UI v2', () => {
       expect(words(rows[0] as HTMLElement)).toContain('30.00 USD');
       expect(words(rows[0] as HTMLElement)).toContain('Учёт с 01.02.2026');
       expect(words(rows[1] as HTMLElement)).toContain('нет курса');
+      // #161 (ADR-0032 §1): the primary account is marked; it is changed in «Изменить» → «Основной счёт».
+      expect(rows[0].querySelector('[data-testid="primary-account"]')?.textContent).toContain('Основной');
+      expect(rows[1].querySelector('[data-testid="primary-account"]')).toBeNull();
       expect(rows[0].querySelector('a')?.getAttribute('href')).toBe('/operations?create=stated-balance&walletId=w-2&accountId=acc-1');
       expect(rows[0].querySelector('.account__action')?.textContent).toContain('Архивировать');
       expect(rows[1].querySelector('.account__action')?.textContent).toContain('Удалить');

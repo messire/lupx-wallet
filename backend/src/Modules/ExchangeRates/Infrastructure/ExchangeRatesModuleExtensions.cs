@@ -39,6 +39,8 @@ public static class ExchangeRatesModuleExtensions
         services.AddScoped<IHistoricalExchangeRateRepository, HistoricalExchangeRateRepository>();
         services.AddScoped<IHistoricalRateCoverageRepository, HistoricalRateCoverageRepository>();
         services.AddScoped<IExchangeRatesUnitOfWork, ExchangeRatesUnitOfWork>();
+        // Issue #174 R1: reads of the resolver memoised per scope (request), reset on any rate write in the scope.
+        services.AddScoped<ExchangeRateRequestCache>();
         services.AddScoped<IExchangeRateLookup, ExchangeRateLookup>();
         // ADR-0013 §4: Wallets' consumer-owned port — the wallet balance in the display currency.
         services.AddScoped<IAccountBalanceConverter, AccountBalanceConverter>();

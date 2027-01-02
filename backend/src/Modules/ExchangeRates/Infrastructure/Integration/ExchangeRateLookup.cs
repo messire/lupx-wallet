@@ -14,9 +14,10 @@ public sealed class ExchangeRateLookup(
     ILatestExchangeRateRepository latestRepository,
     IHistoricalExchangeRateRepository historicalRepository,
     IWalletCurrencySet walletCurrencySet,
-    IBusinessDateProvider businessDateProvider) : IExchangeRateLookup
+    IBusinessDateProvider businessDateProvider,
+    ExchangeRateRequestCache cache) : IExchangeRateLookup
 {
-    private readonly ExchangeRateResolver _resolver = new(latestRepository, historicalRepository, walletCurrencySet, businessDateProvider);
+    private readonly ExchangeRateResolver _resolver = new(latestRepository, historicalRepository, walletCurrencySet, businessDateProvider, cache);
 
     public async Task<decimal?> GetRateAsync(CurrencyId from, CurrencyId to, CancellationToken cancellationToken) =>
         (await _resolver.GetLatestAsync(from, to, cancellationToken))?.Rate;

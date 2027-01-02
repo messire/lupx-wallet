@@ -5,9 +5,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LupexWallet.ExchangeRates.Infrastructure;
 
-public sealed class HistoricalExchangeRateRepository(ExchangeRatesDbContext dbContext) : IHistoricalExchangeRateRepository
+/// <summary>Every write resets the request-scoped memo of rate reads (ExchangeRateRequestCache, issue #174 R1).</summary>
+public sealed class HistoricalExchangeRateRepository(ExchangeRatesDbContext dbContext, ExchangeRateRequestCache cache) : IHistoricalExchangeRateRepository
 {
-    public void Add(HistoricalExchangeRate rate) => dbContext.HistoricalExchangeRates.Add(rate);
+    public void Add(HistoricalExchangeRate rate)
+    {
+        cache.Invalidate();
+        dbContext.HistoricalExchangeRates.Add(rate);
+    }
 
     public async Task<IReadOnlyList<HistoricalExchangeRate>> GetRangeAsync(
         CurrencyId from, CurrencyId to, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
@@ -31,14 +36,18 @@ public sealed class HistoricalExchangeRateRepository(ExchangeRatesDbContext dbCo
             .OrderByDescending(r => r.RateDate)
             .FirstOrDefaultAsync(cancellationToken);
 
-    public Task RemoveAllForCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken) =>
-        dbContext.HistoricalExchangeRates
+    public async Task RemoveAllForCurrencyAsync(CurrencyId currencyId, CancellationToken cancellationToken)
+    {
+        cache.Invalidate();
+        await dbContext.HistoricalExchangeRates
             .Where(r => r.FromCurrencyId == currencyId || r.ToCurrencyId == currencyId)
             .ExecuteDeleteAsync(cancellationToken);
+    }
 
     public async Task RemoveStaleAsync(
         CurrencyId primaryCurrencyId, IReadOnlyCollection<CurrencyId> activeCurrencyIds, CancellationToken cancellationToken)
     {
+        cache.Invalidate();
         await dbContext.HistoricalExchangeRates
             .Where(r => r.ToCurrencyId != primaryCurrencyId)
             .ExecuteDeleteAsync(cancellationToken);

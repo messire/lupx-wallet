@@ -100,7 +100,12 @@
 
     <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
-    <section class="beds" aria-label="Итоги периода">
+    @if (view.summary; as summary) {
+      <app-planning-overview-summary [summary]="summary" [expanded]="view.detailsOpen" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+    }
+
+    @if (view.detailsOpen) {
+    <section class="beds" id="overview-details" aria-label="Расчёт и исполнение">
       @for (card of view.cards; track card.id) {
         <article class="sp-card bed" [attr.data-card]="card.id" [attr.aria-labelledby]="'sp-overview-' + card.id">
           <header class="sp-head bed__head">
@@ -145,6 +150,7 @@
         </article>
       }
     </section>
+    }
 
     <section class="sp-card meadow-panel" aria-labelledby="sp-overview-chart">
       <header class="sp-head">

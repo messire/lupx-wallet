@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
+import { PlanningOverviewSummaryComponent } from '../../../features/planning/components/planning-overview/planning-overview-summary.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import { plotValue, stepChartGeometry } from '@shared/ui/chart/step-chart-geometry';
@@ -54,7 +55,7 @@ function trail(chart: PlanningOverviewChart) {
 @Component({
   selector: 'rpg-planning-overview',
   standalone: true,
-  imports: [RouterLink, IssueListComponent, MonthPickerComponent, RpgIconComponent],
+  imports: [RouterLink, IssueListComponent, PlanningOverviewSummaryComponent, MonthPickerComponent, RpgIconComponent],
   template: `
     @let view = vm();
     <header class="screen-header">
@@ -157,7 +158,12 @@ function trail(chart: PlanningOverviewChart) {
         }
         <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
-        <section class="tablets" aria-label="Итоги периода">
+        @if (view.summary; as summary) {
+          <app-planning-overview-summary [summary]="summary" [expanded]="view.detailsOpen" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+        }
+
+        @if (view.detailsOpen) {
+        <section class="tablets" id="overview-details" aria-label="Расчёт и исполнение">
           @for (card of view.cards; track card.id) {
             <article class="rpg-panel tablet" [attr.data-card]="card.id" [attr.aria-labelledby]="'rpg-ov-' + card.id">
               <div class="tablet__h">
@@ -202,6 +208,7 @@ function trail(chart: PlanningOverviewChart) {
             </article>
           }
         </section>
+        }
 
         <section class="rpg-panel" aria-labelledby="rpg-ov-trail">
           <div class="rpg-phead">

@@ -100,7 +100,12 @@
 
     <app-issue-list [issues]="vm().issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
-    <section class="tallies" aria-label="Итоги периода">
+    @if (vm().summary; as summary) {
+      <app-planning-overview-summary [summary]="summary" [expanded]="vm().detailsOpen" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+    }
+
+    @if (vm().detailsOpen) {
+    <section class="tallies" id="overview-details" aria-label="Расчёт и исполнение">
       @for (card of vm().cards; track card.id) {
         <article class="cs-paper tally" [attr.data-card]="card.id" [attr.aria-labelledby]="'crs-overview-' + card.id">
           <header class="tally__head">
@@ -145,6 +150,7 @@
         </article>
       }
     </section>
+    }
 
     <section class="cs-paper course" aria-labelledby="crs-overview-chart">
       <header class="cs-head">

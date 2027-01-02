@@ -95,7 +95,12 @@
     }
     <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
-    <section class="ops" aria-label="Итоги периода">
+    @if (view.summary; as summary) {
+      <app-planning-overview-summary [summary]="summary" [expanded]="view.detailsOpen" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+    }
+
+    @if (view.detailsOpen) {
+    <section class="ops" id="overview-details" aria-label="Расчёт и исполнение">
       @for (card of view.cards; track card.id; let i = $index) {
         <article class="op" [attr.data-card]="card.id" [attr.aria-labelledby]="'cs-ov-' + card.id">
           <p class="op__code" aria-hidden="true">{{ code(i) }}</p>
@@ -141,6 +146,7 @@
         </article>
       }
     </section>
+    }
 
     <section class="panel tmap" aria-labelledby="cs-ov-map">
       <header class="ph">

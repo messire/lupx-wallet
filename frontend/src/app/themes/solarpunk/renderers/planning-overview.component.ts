@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
+import { PlanningOverviewSummaryComponent } from '../../../features/planning/components/planning-overview/planning-overview-summary.component';
 import { StepChartDay } from '@shared/ui/chart/step-chart-geometry';
 import { MonthPickerComponent } from '@shared/ui/month-picker/month-picker.component';
 import {
@@ -23,7 +24,7 @@ type ScopeKind = PlanningOverviewViewModel['panel']['scopes'][number]['value'];
 @Component({
   selector: 'sp-planning-overview',
   standalone: true,
-  imports: [RouterLink, IssueListComponent, MonthPickerComponent, SpIconComponent, SpMeadowChartComponent],
+  imports: [RouterLink, IssueListComponent, PlanningOverviewSummaryComponent, MonthPickerComponent, SpIconComponent, SpMeadowChartComponent],
   templateUrl: './planning-overview.component.html',
   styleUrl: './planning-overview.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

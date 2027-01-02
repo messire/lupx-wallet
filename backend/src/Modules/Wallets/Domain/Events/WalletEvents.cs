@@ -41,3 +41,6 @@ public sealed record AccountUnarchived(WalletId WalletId, AccountId AccountId) :
 
 /// <summary>The wallet display currency changed (М4, М14, К6).</summary>
 public sealed record WalletDisplayCurrencyChanged(WalletId WalletId, CurrencyId OldCurrencyId, CurrencyId NewCurrencyId) : DomainEvent;
+
+/// <summary>ADR-0032 §1: the primary account of the wallet changed (no money moved, no history rewritten).</summary>
+public sealed record WalletPrimaryAccountChanged(WalletId WalletId, AccountId PreviousAccountId, AccountId NewAccountId) : DomainEvent;

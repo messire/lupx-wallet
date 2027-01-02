@@ -1,4 +1,3 @@
-using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Domain;
 using MediatR;
@@ -9,8 +8,11 @@ namespace LupexWallet.Wallets.Application;
 /// UC-02 (docs/api/openapi.yaml: PATCH /wallets/{id}, WalletUpdateRequest). Not a partial merge despite the
 /// PATCH verb — all listed fields are passed in full by the caller, same convention as
 /// Operations.UpdateOperationCommand. IncludeInTotal stays true for the primary wallet (silent coercion, not a
-/// 409; Q8) — already implemented by Wallet.UpdateDetails. The optional DisplayCurrencyId changes the display
-/// currency to any active currency (ADR-0012 М4, М14, К6); null keeps it (compatibility with the old client).
+/// 409; Q8) — already implemented by Wallet.UpdateDetails. ADR-0032 §1: the optional PrimaryAccountId changes the primary
+/// account (and so the wallet currency); null keeps it. The deprecated DisplayCurrencyId (ADR-0012 М14, the independent
+/// choice is gone) is accepted for the old client only as "make the active account of this currency primary"; a currency
+/// without an active account of the wallet is a 400. The wallet lock serializes this with archive/delete of an account,
+/// so a concurrent change never leaves an archived or removed primary account.
 /// </summary>
 public sealed record UpdateWalletCommand(
     Guid Id,
@@ -21,18 +23,20 @@ public sealed record UpdateWalletCommand(
     int DisplayOrder,
     string? Color,
     string? Icon,
-    Guid? DisplayCurrencyId = null) : IRequest<WalletDto>, ICommand<WalletDto>;
+    Guid? DisplayCurrencyId = null,
+    Guid? PrimaryAccountId = null) : IRequest<WalletDto>, ICommand<WalletDto>;
 
 public sealed class UpdateWalletCommandHandler(
     IWalletRepository repository,
     IWalletsUnitOfWork unitOfWork,
     IWalletTypeLookup walletTypeLookup,
-    ICurrencyLookup currencyLookup,
     WalletViewBuilder viewBuilder) : IRequestHandler<UpdateWalletCommand, WalletDto>
 {
     public async Task<WalletDto> Handle(UpdateWalletCommand request, CancellationToken cancellationToken)
     {
-        var wallet = await repository.GetByIdAsync(new WalletId(request.Id), cancellationToken)
+        var walletId = new WalletId(request.Id);
+        await unitOfWork.AcquireWalletLockAsync(walletId, cancellationToken);
+        var wallet = await repository.GetByIdAsync(walletId, cancellationToken)
             ?? throw new WalletNotFoundException();
 
         // walletTypeId проверяется на существование и активность.
@@ -44,13 +48,16 @@ public sealed class UpdateWalletCommandHandler(
             throw new WalletTypeReferenceInactiveException();
         }
 
-        CurrencyId? displayCurrencyId = null;
+        AccountId? primaryAccountId = request.PrimaryAccountId is { } requestedPrimary ? new AccountId(requestedPrimary) : null;
         if (request.DisplayCurrencyId is { } requestedDisplayCurrencyId)
         {
-            // ICurrencyLookup knows active currencies only (ADR-0004 §7) — an inactive or unknown id is a 400.
-            displayCurrencyId = new CurrencyId(requestedDisplayCurrencyId);
-            _ = await currencyLookup.GetAsync(displayCurrencyId.Value, cancellationToken)
-                ?? throw new CurrencyReferenceNotFoundException();
+            var byCurrency = wallet.FindAccountByCurrency(new CurrencyId(requestedDisplayCurrencyId));
+            if (byCurrency is null || byCurrency.IsArchived || (primaryAccountId is { } explicitPrimary && explicitPrimary != byCurrency.Id))
+            {
+                throw new DisplayCurrencyWithoutAccountException();
+            }
+
+            primaryAccountId = byCurrency.Id;
         }
 
         wallet.UpdateDetails(
@@ -62,9 +69,9 @@ public sealed class UpdateWalletCommandHandler(
             request.Color,
             request.Icon);
 
-        if (displayCurrencyId is { } newDisplayCurrencyId)
+        if (primaryAccountId is { } newPrimaryAccountId)
         {
-            wallet.ChangeDisplayCurrency(newDisplayCurrencyId);
+            wallet.ChangePrimaryAccount(newPrimaryAccountId);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

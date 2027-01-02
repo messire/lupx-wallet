@@ -51,6 +51,7 @@ public sealed class WalletViewBuilder(
             wallet.WalletTypeId.Value,
             wallet.PurposeDescription,
             wallet.DisplayCurrencyId.Value,
+            wallet.PrimaryAccountId.Value,
             wallet.AccountingStartDate,
             converted.Total,
             converted.RatesAsOfDate,

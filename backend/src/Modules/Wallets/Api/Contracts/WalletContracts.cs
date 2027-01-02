@@ -15,6 +15,7 @@ public sealed record WalletResponse(
     Guid WalletTypeId,
     string? PurposeDescription,
     Guid DisplayCurrencyId,
+    Guid PrimaryAccountId,
     DateOnly AccountingStartDate,
     MoneyResponse CurrentBalance,
     DateOnly? BalanceRatesAsOfDate,
@@ -64,7 +65,7 @@ public sealed record CursorPageMeta(string? NextCursor, bool HasMore);
 
 public sealed record WalletPageResponse(IReadOnlyList<WalletResponse> Data, CursorPageMeta Pagination);
 
-/// <summary>UC-02 (PATCH /wallets/{id}) — not a partial merge despite PATCH: all fields are passed in full (see UpdateWalletCommand). IncludeInTotal is ignored (stays true) for the primary wallet (Q8). DisplayCurrencyId — optional, null keeps the display currency (ADR-0012 М14).</summary>
+/// <summary>UC-02 (PATCH /wallets/{id}) — not a partial merge despite PATCH: all fields are passed in full (see UpdateWalletCommand). IncludeInTotal is ignored (stays true) for the primary wallet (Q8). PrimaryAccountId — optional, null keeps the primary account (ADR-0032 §1); DisplayCurrencyId — deprecated, means "make the active account of this currency primary".</summary>
 public sealed record WalletUpdateRequest(
     string Name,
     Guid WalletTypeId,
@@ -73,4 +74,5 @@ public sealed record WalletUpdateRequest(
     int DisplayOrder,
     string? Color,
     string? Icon,
-    Guid? DisplayCurrencyId = null);
+    Guid? DisplayCurrencyId = null,
+    Guid? PrimaryAccountId = null);

@@ -94,7 +94,8 @@ public static class WalletsEndpointsExtensions
                         request.DisplayOrder,
                         request.Color,
                         request.Icon,
-                        request.DisplayCurrencyId);
+                        request.DisplayCurrencyId,
+                        request.PrimaryAccountId);
 
                     var dto = await sender.Send(command, cancellationToken);
                     return Results.Ok(ToResponse(dto));
@@ -211,12 +212,13 @@ public static class WalletsEndpointsExtensions
         group.MapDelete("/{walletId:guid}/accounts/{accountId:guid}", async (
                 Guid walletId,
                 Guid accountId,
+                [FromQuery] Guid? newPrimaryAccountId,
                 ISender sender,
                 CancellationToken cancellationToken) =>
             {
                 try
                 {
-                    await sender.Send(new DeleteAccountCommand(walletId, accountId), cancellationToken);
+                    await sender.Send(new DeleteAccountCommand(walletId, accountId, newPrimaryAccountId), cancellationToken);
                     return Results.NoContent();
                 }
                 catch (WalletDomainException ex) when (ex is WalletNotFoundException or AccountNotFoundException)
@@ -227,18 +229,23 @@ public static class WalletsEndpointsExtensions
                 {
                     return problem;
                 }
+                catch (WalletDomainException ex) when (ex is PrimaryAccountNotInWalletException or PrimaryAccountArchivedException)
+                {
+                    return ValidationProblem(ex);
+                }
             })
             .WithName("deleteAccount");
 
         group.MapPost("/{walletId:guid}/accounts/{accountId:guid}/archive", async (
                 Guid walletId,
                 Guid accountId,
+                [FromQuery] Guid? newPrimaryAccountId,
                 ISender sender,
                 CancellationToken cancellationToken) =>
             {
                 try
                 {
-                    var dto = await sender.Send(new ArchiveAccountCommand(walletId, accountId), cancellationToken);
+                    var dto = await sender.Send(new ArchiveAccountCommand(walletId, accountId, newPrimaryAccountId), cancellationToken);
                     return Results.Ok(ToResponse(dto));
                 }
                 catch (WalletDomainException ex) when (ex is WalletNotFoundException or AccountNotFoundException)
@@ -248,6 +255,10 @@ public static class WalletsEndpointsExtensions
                 catch (WalletDomainException ex) when (AccountConflictProblem(ex) is { } problem)
                 {
                     return problem;
+                }
+                catch (WalletDomainException ex) when (ex is PrimaryAccountNotInWalletException or PrimaryAccountArchivedException)
+                {
+                    return ValidationProblem(ex);
                 }
             })
             .WithName("archiveAccount");
@@ -259,6 +270,8 @@ public static class WalletsEndpointsExtensions
         AccountHasHistoryException => TypedConflictProblem(ex, "account-has-history", "Account has history"),
         AccountIsLastException => TypedConflictProblem(ex, "account-is-last", "Account is the last one"),
         AccountHasReservationsException => TypedConflictProblem(ex, "account-has-reservations", "Account has fund reservations"),
+        PrimaryAccountReplacementRequiredException =>
+            TypedConflictProblem(ex, "primary-account-replacement-required", "Primary account needs a replacement"),
         _ => null,
     };
 
@@ -297,6 +310,7 @@ public static class WalletsEndpointsExtensions
         dto.WalletTypeId,
         dto.PurposeDescription,
         dto.DisplayCurrencyId,
+        dto.PrimaryAccountId,
         dto.AccountingStartDate,
         Money(dto.CurrentBalanceAmount, dto.DisplayCurrencyId),
         dto.BalanceRatesAsOfDate,

@@ -60,3 +60,19 @@ public sealed class AccountIsLastException(string message) : WalletDomainExcepti
 /// <summary>ADR-0010 §4 for an account: a reserve of an active fund blocks delete and archive.</summary>
 public sealed class AccountHasReservationsException()
     : WalletDomainException("Деньги счёта зарезервированы в фондах. Сначала снимите резерв.");
+
+/// <summary>ADR-0032 §1: the primary account must be an account of this wallet.</summary>
+public sealed class PrimaryAccountNotInWalletException()
+    : WalletDomainException("Основным можно выбрать только счёт этого кошелька.");
+
+/// <summary>ADR-0032 §1: an archived account cannot be primary.</summary>
+public sealed class PrimaryAccountArchivedException()
+    : WalletDomainException("Архивный счёт нельзя сделать основным.");
+
+/// <summary>ADR-0032 §1: the primary account is archived or deleted only with a replacement.</summary>
+public sealed class PrimaryAccountReplacementRequiredException()
+    : WalletDomainException("Это основной счёт кошелька. Сначала выберите другой активный счёт основным.");
+
+/// <summary>Compatibility of the deprecated displayCurrencyId (ADR-0032 §1): the wallet has no active account in that currency.</summary>
+public sealed class DisplayCurrencyWithoutAccountException()
+    : WalletDomainException("В кошельке нет активного счёта в этой валюте. Валюта кошелька — валюта основного счёта.");

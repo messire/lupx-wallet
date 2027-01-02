@@ -4,11 +4,12 @@ namespace LupexWallet.Wallets.Domain;
 
 /// <summary>
 /// Wallet aggregate (ddd-model.md, §2.1; ADR-0012 §1, ADR-0013 §1): a set of accounts in different
-/// currencies (<see cref="Account"/>, a child entity) plus the display currency. The wallet balance is not
+/// currencies (<see cref="Account"/>, a child entity) with one primary account (ADR-0032 §1) whose currency is the
+/// wallet (display) currency. The wallet balance is not
 /// stored — it is the sum of the accounts converted into the display currency on read (ADR-0013 §4).
 /// The legacy columns currency_id / initial_balance_amount / current_balance_amount stay in the database
 /// (a snapshot at migration time) but are not mapped. An account currency is immutable (ADR-0014 §7): the
-/// display currency is changed instead, and an account in another currency is added (explicitly or
+/// primary account is changed instead, and an account in another currency is added (explicitly or
 /// automatically, <see cref="EnsureAccount"/>).
 /// </summary>
 public sealed class Wallet : AggregateRoot<WalletId>
@@ -19,7 +20,18 @@ public sealed class Wallet : AggregateRoot<WalletId>
     public WalletTypeId WalletTypeId { get; private set; }
     public string? PurposeDescription { get; private set; }
 
-    /// <summary>Display currency — any active currency (ADR-0012 М4, М14, К6).</summary>
+    /// <summary>
+    /// ADR-0032 §1: the primary account — exactly one, not archived, of this wallet. Its currency is the wallet currency
+    /// (<see cref="DisplayCurrencyId"/>) and the default currency of a new operation. Changed only by
+    /// <see cref="ChangePrimaryAccount"/>; archiving or deleting it needs a replacement.
+    /// </summary>
+    public AccountId PrimaryAccountId { get; private set; }
+
+    /// <summary>
+    /// Wallet currency = the currency of the primary account (ADR-0032 §1; the independent choice of ADR-0012 М14 is gone).
+    /// Stored denormalized (display_currency_id) and kept equal to the primary account currency by this aggregate and by the
+    /// deferrable FK fk_wallets_primary_account (wallet id, primary account id, currency) in the database.
+    /// </summary>
     public CurrencyId DisplayCurrencyId { get; private set; }
 
     /// <summary>Accounting start date of the wallet; the account created with the wallet and automatic accounts get it (К4).</summary>
@@ -93,6 +105,8 @@ public sealed class Wallet : AggregateRoot<WalletId>
 
         var account = Account.Create(AccountId.OfMigratedWallet(id), id, initialBalance, accountingStartDate, now);
         wallet._accounts.Add(account);
+        // ADR-0032 §1: the first account is the primary one.
+        wallet.PrimaryAccountId = account.Id;
 
         wallet.Raise(new WalletCreated(id));
         wallet.Raise(new AccountAdded(id, account.Id, account.CurrencyId, account.InitialBalance, accountingStartDate, IsAutomatic: false));
@@ -131,19 +145,37 @@ public sealed class Wallet : AggregateRoot<WalletId>
         Raise(new WalletUpdated(Id));
     }
 
-    /// <summary>ADR-0012 М4, М14, К6: any active currency (checked by the caller); balances are not touched.</summary>
-    public void ChangeDisplayCurrency(CurrencyId displayCurrencyId)
+    /// <summary>
+    /// ADR-0032 §1: makes <paramref name="accountId"/> the primary account — atomically, without moving money or rewriting
+    /// history. The account must belong to this wallet and be active. The wallet currency follows the account currency.
+    /// </summary>
+    public void ChangePrimaryAccount(AccountId accountId)
     {
-        if (displayCurrencyId == DisplayCurrencyId)
+        var account = FindAccount(accountId) ?? throw new PrimaryAccountNotInWalletException();
+        if (account.IsArchived)
+        {
+            throw new PrimaryAccountArchivedException();
+        }
+
+        if (account.Id == PrimaryAccountId)
         {
             return;
         }
 
+        var previousAccountId = PrimaryAccountId;
         var oldCurrencyId = DisplayCurrencyId;
-        DisplayCurrencyId = displayCurrencyId;
+        PrimaryAccountId = account.Id;
+        DisplayCurrencyId = account.CurrencyId;
         Touch();
-        Raise(new WalletDisplayCurrencyChanged(Id, oldCurrencyId, displayCurrencyId));
+        Raise(new WalletPrimaryAccountChanged(Id, previousAccountId, account.Id));
+        if (oldCurrencyId != account.CurrencyId)
+        {
+            Raise(new WalletDisplayCurrencyChanged(Id, oldCurrencyId, account.CurrencyId));
+        }
     }
+
+    /// <summary>The primary account (ADR-0032 §1).</summary>
+    public Account PrimaryAccount => GetAccount(PrimaryAccountId);
 
     public void Archive()
     {
@@ -227,7 +259,8 @@ public sealed class Wallet : AggregateRoot<WalletId>
     /// Deletes an account without history (М16, К8). The account is removed from the aggregate (EF deletes the
     /// orphan row); snapshots and corrections are removed by the subscribers of <see cref="AccountRemoved"/>.
     /// </summary>
-    public void RemoveAccount(AccountId accountId, bool hasHistory, bool hasActiveReservations)
+    public void RemoveAccount(
+        AccountId accountId, bool hasHistory, bool hasActiveReservations, AccountId? replacementPrimaryAccountId = null)
     {
         var account = GetAccount(accountId);
 
@@ -248,14 +281,14 @@ public sealed class Wallet : AggregateRoot<WalletId>
             throw new AccountHasReservationsException();
         }
 
-        // The display currency stays even when it was this account's currency: it is any active currency (М14).
+        ReplacePrimaryIfNeeded(account, replacementPrimaryAccountId);
         _accounts.Remove(account);
         Touch();
         Raise(new AccountRemoved(Id, account.Id, account.CurrencyId));
     }
 
     /// <summary>Archives an account (К8). Repeated archiving is a no-op (returns false, no event).</summary>
-    public bool ArchiveAccount(AccountId accountId, bool hasActiveReservations)
+    public bool ArchiveAccount(AccountId accountId, bool hasActiveReservations, AccountId? replacementPrimaryAccountId = null)
     {
         var account = GetAccount(accountId);
         if (account.IsArchived)
@@ -269,6 +302,7 @@ public sealed class Wallet : AggregateRoot<WalletId>
         }
 
         ArchivedAccountRules.EnsureNotLastActive(this, account);
+        ReplacePrimaryIfNeeded(account, replacementPrimaryAccountId);
 
         account.Archive();
         Touch();
@@ -305,6 +339,30 @@ public sealed class Wallet : AggregateRoot<WalletId>
     }
 
     public void MarkAsDeleted() => Raise(new WalletDeleted(Id));
+
+    /// <summary>
+    /// ADR-0032 §1: the primary account is archived or deleted only together with the choice of its replacement
+    /// (another active account of this wallet); a replacement given for a non-primary account is ignored.
+    /// </summary>
+    private void ReplacePrimaryIfNeeded(Account account, AccountId? replacementPrimaryAccountId)
+    {
+        if (account.Id != PrimaryAccountId)
+        {
+            return;
+        }
+
+        if (replacementPrimaryAccountId is not { } replacement)
+        {
+            throw new PrimaryAccountReplacementRequiredException();
+        }
+
+        if (replacement == account.Id)
+        {
+            throw new PrimaryAccountReplacementRequiredException();
+        }
+
+        ChangePrimaryAccount(replacement);
+    }
 
     private Account AddAccountCore(AccountId accountId, Money initialBalance, DateOnly accountingStartDate, bool isAutomatic)
     {

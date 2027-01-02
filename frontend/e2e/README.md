@@ -122,6 +122,31 @@ fake-provider-спека пропускаются.
   `E2E_THEMES` (comma-separated, default `indigo-glass,cyberpunk,ronin`) at 1440/768/390 × 900: split at 1440, the narrow
   drawer returns focus to its row, no horizontal scroll, no clipped amounts, nothing under the bottom bar; screenshots to
   `E2E_SCREENSHOT_DIR` when set. Archives the wallets and closes the fund at the end. One `login()`.
+- `layout-matrix.spec.ts` — issue #165 (preparation; final acceptance on the integrated staging): the new composition of
+  «Главная» (#162), «Кошельки» (#163) and «Финансовый план» (#164) in every released theme of `themes.json` at 1440×900,
+  768×900 and 390×900 — 3 × 8 × 3 = 72 combinations, whose count and uniqueness are asserted before the run and over the
+  recorded results (no gaps, no extras). **Skipped unless `E2E_LAYOUT_MATRIX=1`** (`npm run e2e:layout-matrix`), so the
+  sharded CI run is not longer; ~1.5–2 min on its own. One fixture seeded once through the API (a primary USD wallet with an
+  EUR account, five wallets with a long name, a large and a negative amount, whole-wallet reserves — mixed coverage and a
+  deficit after EUR → USD 1.10 → 1.50 entered by hand, planned income/expenses and a saved plan of the month, an expense of
+  today); the reference answers of #160 (`/reporting/daily-finance`, `/reporting/free-funds`, `/reporting/financial-plan` of
+  the month, USD, `SpendableIncluded`) are read once on one date and every combination reconciles the visible values with
+  them (a loading placeholder, an API error or an empty list fails the combination). Per combination the viewport is set
+  first and the route opened directly, then `data-theme-ready`, `document.fonts.ready` and the data are awaited; the first
+  screen goes to `<route>__<theme>__<w>x<h>.png` and the measurements (horizontal page scroll, clipped amounts, amounts
+  outside the viewport, overlaps of the key blocks, actions under the fixed bottom bar; at 1440 — the quick-entry button, five
+  rows and the panel, four summary values and the start of the chart with the details collapsed) to `combos/<id>.json` in
+  `E2E_LAYOUT_DIR` (default `e2e/screenshots/issue165`); `manifest.json` collects them with the reference answers, the last
+  test fails with the deviations listed by id. Separately: a theme switch without a reload keeps the quick-entry draft and the
+  expanded «Расчёт и исполнение»; keyboard — Enter on a wallet row selects it, Enter/Space toggle «Расчёт и исполнение»;
+  390 px — the browser's «Назад» after a bottom-bar jump returns each screen with its data, and closes an open wallet detail.
+  The #161 control examples (`wallet-reserves.spec.ts`) and the #163 checks (`wallets-layout.spec.ts`) are not repeated;
+  menus and DnD stay in `wallet-card-menu.spec.ts` / `wallet-drag-transfer.spec.ts`. Cleans up its data in `afterAll`
+  (wallets without history are deleted, others archived; the previous primary wallet is restored). One `login()`.
+
+  ```bash
+  E2E_BASE_URL=http://localhost:4200 E2E_LAYOUT_DIR=/tmp/issue165 npm run e2e:layout-matrix
+  ```
 - `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, rates entered by hand
   (`PUT /exchange-rates/manual`, EUR → USD, latest and of today; the file runs serially, each scenario sets its rate; works with
   either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at «Весь кошелёк» (the

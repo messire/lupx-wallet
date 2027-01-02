@@ -22,15 +22,18 @@ import {
  * 3. 340 USD and 300 EUR: a linked payment (a fund expense of 110 USD) releases 100 EUR; after the rate grows from 1.10 to 1.15
  *    the deletion of the payment restores exactly the released 100 EUR once — the nominal is 300 EUR again and the deficit
  *    is 5 USD.
- * 4. A fund in a currency without any rate (JPY): the position shows the missing pair «Нет курса EUR → JPY» and no equivalent
- *    — never a zero — while its coverage in USD is still shown.
+ * 4. A fund in JPY: without a JPY rate (a local stub) the position shows the missing pair «Нет курса EUR → JPY» and no
+ *    equivalent — never a zero — while its coverage in USD is still shown; with a JPY rate (the real rates service, CI) the
+ *    equivalent is 300 EUR at that rate. The real service has a rate for every currency it lists, so no code is missing
+ *    there; the missing-pair view is also covered by `reserve-positions.component.spec.ts` and `FundMultiCurrencyViewTests`.
  * The wallet figures of «Резервы по кошелькам и счетам» are reconciled with `GET /reporting/free-funds`. Each reserve position
  * of the fund card (every theme shows the same `app-reserve-positions` view) is checked against the server: nominal, covered
  * part, shortfall, missing pair — after a rate change too (GPT_FIX 0201 of #161).
  *
  * Rates are entered by hand (`PUT /exchange-rates/manual`, ADR-0031): the latest EUR → USD rate and the rate of today (a
  * linked payment releases at the rate of its date, ADR-0032 §4). The rate is global: the file runs serially and each
- * scenario sets the rate it needs first.
+ * scenario sets the rate it needs first, after its wallets and currencies, and again until no background refresh of the
+ * rates service replaces it (`setEurUsdRate`) — CI runs against the real service, which has its own EUR → USD rate.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -111,14 +114,57 @@ async function currencyIds(page: Page): Promise<Record<string, string>> {
   return Object.fromEntries((body?.data ?? []).map((currency) => [currency.code, currency.id]));
 }
 
-/** The EUR → USD rate (USD for 1 EUR): the latest and the one of today (ADR-0031). */
+/**
+ * How long the stored rates must stay unchanged after a manual entry before a scenario relies on it. Creating a wallet, an
+ * account or activating a currency signals a background refresh (ADR-0004 §3, §5) that runs against the real rates service
+ * in CI; its answer replaces a manual rate of the pair (ADR-0031: a manual rate lives until the next successful response of
+ * the service). A refresh signalled by the scenario's own set-up can land after `PUT /exchange-rates/manual` — so the rate is
+ * entered again until no refresh overwrites it for this long.
+ */
+const RATES_QUIET_MS = 3000;
+const RATE_ENTRY_ATTEMPTS = 8;
+
+async function storedRates(page: Page): Promise<string> {
+  const { status, body } = await apiRequest(page, 'GET', '/exchange-rates/latest');
+  expect(status).toBe(200);
+  return JSON.stringify(body);
+}
+
+async function eurUsdRate(page: Page, ids: Record<string, string>): Promise<number | null> {
+  const { status, body } = await apiRequest<{ rate: string }>(page, 'GET', `/exchange-rates/rate?from=${ids['EUR']}&to=${ids['USD']}`);
+  return status === 200 ? Number(body?.rate) : null;
+}
+
+/**
+ * The EUR → USD rate (USD for 1 EUR): the latest and the one of today (ADR-0031), entered again while a background refresh
+ * replaces it (see {@link RATES_QUIET_MS}). Returns once the stored rates have not changed for that long and EUR → USD is
+ * the entered rate — whatever the rates service answers for EUR → USD (none locally, a real rate in CI).
+ */
 async function setEurUsdRate(page: Page, rate: string): Promise<void> {
   const ids = await currencyIds(page);
   expect(ids['EUR'] && ids['USD'], 'USD and EUR must be active').toBeTruthy();
-  for (const date of [isoDateDaysAgo(0), null]) {
-    const answer = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: ids['EUR'], toCurrencyId: ids['USD'], rate, date });
-    expect(answer.status, `PUT /exchange-rates/manual ${rate} (${date ?? 'latest'}): ${JSON.stringify(answer.body)}`).toBe(200);
+  let seen: number | null = null;
+  for (let attempt = 1; attempt <= RATE_ENTRY_ATTEMPTS; attempt++) {
+    for (const date of [isoDateDaysAgo(0), null]) {
+      const answer = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: ids['EUR'], toCurrencyId: ids['USD'], rate, date });
+      expect(answer.status, `PUT /exchange-rates/manual ${rate} (${date ?? 'latest'}): ${JSON.stringify(answer.body)}`).toBe(200);
+    }
+    const snapshot = await storedRates(page);
+    const deadline = Date.now() + RATES_QUIET_MS;
+    let quiet = true;
+    while (quiet && Date.now() < deadline) {
+      await page.waitForTimeout(500);
+      seen = await eurUsdRate(page, ids);
+      quiet = seen !== null && Math.abs(seen - Number(rate)) < 1e-9 && (await storedRates(page)) === snapshot;
+    }
+    if (quiet) {
+      if (attempt > 1) {
+        test.info().annotations.push({ type: 'EUR → USD re-entered', description: `${rate}: ${attempt} entries, a refresh replaced it` });
+      }
+      return;
+    }
   }
+  throw new Error(`EUR → USD ${rate} did not hold for ${RATES_QUIET_MS} ms after ${RATE_ENTRY_ATTEMPTS} entries (last seen ${seen})`);
 }
 
 async function createEurFund(page: Page, name: string, code = 'EUR'): Promise<string> {
@@ -496,7 +542,7 @@ test('§5 пример 3: платёж освобождает резерв, уд
   }
 });
 
-test('позиция фонда без курса к его валюте: конкретная пара вместо нулевого эквивалента, покрытие в USD показано', async ({ page }) => {
+test('позиция фонда в JPY: без курса — конкретная пара вместо нулевого эквивалента, с курсом — эквивалент; покрытие в USD показано', async ({ page }) => {
   const stamp = Date.now();
   const walletName = `E2E ADR32 без курса ${stamp}`;
   const fundName = `E2E ADR32 фонд JPY ${stamp}`;
@@ -508,27 +554,46 @@ test('позиция фонда без курса к его валюте: кон
   const fundId = await createEurFund(page, fundName, 'JPY');
 
   try {
-    // No JPY rate at all: the reserve in EUR is covered in USD (EUR → USD exists), its value in the fund currency is unknown.
     await reserveViaUi(page, fundName, { walletName, currency: 'EUR', amount: '300' });
     const fund = await getFund(page, fundId);
     expect(fund.allocations).toHaveLength(1);
     const [position] = fund.allocations as Array<AllocationDto & { convertedAmount: MoneyDto | null }>;
-    expect(position.convertedAmount).toBeNull();
-    expect(amountOf(fund.reserved), 'the position is left out of the fund total, not valued at zero').toBe(0);
-    expect((fund as FundDto & { missingRateCurrencyIds: string[] }).missingRateCurrencyIds).toEqual([ids['EUR']]);
+    // Whether EUR → JPY is known depends on the rates service alone: every currency it lists has a rate there, so the real
+    // service (CI) always has JPY, a local stub may list JPY without rates. Rates are settled by `setEurUsdRate` above.
+    const eurJpy = await apiRequest<{ rate: string }>(page, 'GET', `/exchange-rates/rate?from=${ids['EUR']}&to=${ids['JPY']}`);
+    test.info().annotations.push({ type: 'EUR → JPY', description: eurJpy.status === 200 ? `rate ${eurJpy.body?.rate}` : 'no rate' });
 
     const card = await cardPosition(page, fundName, position.id);
     await expect(positionValue(card, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
-    await expect(card.locator('[data-label="Нет курса"] dt')).toHaveText('Нет курса EUR → JPY');
-    await expect(positionValue(card, 'Нет курса')).toHaveText(moneyText(300, 'EUR'));
-    await expect(positionValue(card, 'Эквивалент')).toHaveCount(0);
     await expect(positionValue(card, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(330, 'USD').source}`));
     await expect(card).not.toContainText(/(?<![\d.,])0(?:[.,]0+)?\s*JPY/);
 
-    // The rate changes: the pair is still named, the coverage follows the rate.
+    if (eurJpy.status === 200) {
+      // The service knows JPY: the position is valued in the fund currency at the current rate, nothing is missing.
+      const expected = 300 * Number(eurJpy.body!.rate);
+      expect(position.convertedAmount?.currencyId).toBe(ids['JPY']);
+      expect(Math.abs(amountOf(position.convertedAmount) - expected)).toBeLessThan(0.01);
+      expect(Math.abs(amountOf(fund.reserved) - expected)).toBeLessThan(0.01);
+      expect((fund as FundDto & { missingRateCurrencyIds: string[] }).missingRateCurrencyIds).toEqual([]);
+      await expect(positionValue(card, 'Эквивалент')).toContainText('JPY');
+      await expect(positionValue(card, 'Нет курса')).toHaveCount(0);
+    } else {
+      // No JPY rate at all: the reserve in EUR is covered in USD (EUR → USD exists), its value in the fund currency is unknown.
+      expect(eurJpy.status).toBe(404);
+      expect(position.convertedAmount).toBeNull();
+      expect(amountOf(fund.reserved), 'the position is left out of the fund total, not valued at zero').toBe(0);
+      expect((fund as FundDto & { missingRateCurrencyIds: string[] }).missingRateCurrencyIds).toEqual([ids['EUR']]);
+      await expect(card.locator('[data-label="Нет курса"] dt')).toHaveText('Нет курса EUR → JPY');
+      await expect(positionValue(card, 'Нет курса')).toHaveText(moneyText(300, 'EUR'));
+      await expect(positionValue(card, 'Эквивалент')).toHaveCount(0);
+    }
+
+    // The rate changes: the coverage follows the rate; without a JPY rate the pair is still named.
     await setEurUsdRate(page, '1.15');
     const after = await cardPosition(page, fundName, position.id);
-    await expect(after.locator('[data-label="Нет курса"] dt')).toHaveText('Нет курса EUR → JPY');
+    if (eurJpy.status !== 200) {
+      await expect(after.locator('[data-label="Нет курса"] dt')).toHaveText('Нет курса EUR → JPY');
+    }
     await expect(positionValue(after, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(345, 'USD').source}`));
     const reservation = await walletReservation(page, walletId);
     expect(amountOf(reservation.reserved)).toBeCloseTo(345, 2);

@@ -89,33 +89,19 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
         return reserved == 0m ? 0m : reserved;
     }
 
-    public async Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedOnAccountsAsync(
-        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReservePosition>> ListActivePositionsAsync(WalletId? walletId, CancellationToken cancellationToken)
     {
-        if (accountIds.Count == 0)
+        var query = ActiveAllocations().Where(a => a.Amount != 0m);
+        if (walletId is { } id)
         {
-            return new Dictionary<AccountId, decimal>();
+            query = query.Where(a => a.WalletId == id);
         }
 
-        var ids = accountIds.Distinct().ToList();
-        var rows = await ActiveAllocations()
-            .Where(a => a.AccountId != null && ids.Contains(a.AccountId!.Value) && a.Amount != 0m)
-            .GroupBy(a => a.AccountId)
-            .Select(g => new { AccountId = g.Key, Reserved = g.Sum(a => a.Amount) })
+        var rows = await query
+            .AsNoTracking()
+            .Select(a => new { a.Id, a.FundId, a.WalletId, a.AccountId, a.CurrencyId, a.Amount })
             .ToListAsync(cancellationToken);
-
-        return rows.ToDictionary(r => r.AccountId!.Value, r => r.Reserved);
-    }
-
-    public async Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken)
-    {
-        var rows = await ActiveAllocations()
-            .Where(a => a.Amount != 0m && a.AccountId != null)
-            .GroupBy(a => new { a.WalletId, a.AccountId, a.CurrencyId })
-            .Select(g => new { g.Key.WalletId, g.Key.AccountId, g.Key.CurrencyId, Reserved = g.Sum(a => a.Amount) })
-            .ToListAsync(cancellationToken);
-
-        return rows.Select(r => new AccountReservation(r.WalletId, r.AccountId!.Value, r.CurrencyId, r.Reserved)).ToList();
+        return rows.Select(r => new ReservePosition(r.Id, r.FundId, r.WalletId, r.AccountId, r.CurrencyId, r.Amount)).ToList();
     }
 
     private IQueryable<Fund> WithChildren() =>
@@ -126,9 +112,9 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
             .AsSplitQuery();
 
     /// <summary>
-    /// The positions of active funds. The per-account sums above take the addressed positions of an account as amounts in the
-    /// account currency — true while the public write creates only those (#157); the coverage of positions in another currency
-    /// and of general positions (ADR-0032 §3) replaces these sums in #158.
+    /// The positions of active funds. <see cref="GetReservedOnAccountAsync"/> (only the linked-payment restore, #159) still takes
+    /// the addressed positions of an account as amounts in the account currency; everything else reads the coverage of ADR-0032 §3
+    /// over <see cref="ListActivePositionsAsync"/> (#158).
     /// </summary>
     private IQueryable<FundAllocation> ActiveAllocations() =>
         from allocation in dbContext.FundAllocations

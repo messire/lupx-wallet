@@ -33,10 +33,14 @@ public sealed class ExpenseSplitPlanner(IAccountReservedAmountSource reservedAmo
             account.CurrentBalance.Amount - excludedEffects.GetValueOrDefault(account.Id);
 
         // Free funds come from the single calculator of Funds (through the port), for the balances without the edited effect.
-        var freeByAccount = await reservedAmountSource.GetFreeAsync(
-            walletAccounts.ToDictionary(a => a.Id, BalanceOf), cancellationToken);
+        var free = walletAccounts.Count == 0
+            ? new AccountFreeFunds(new Dictionary<AccountId, decimal>(), new HashSet<AccountId>())
+            : await reservedAmountSource.GetFreeAsync(
+                walletAccounts[0].WalletId,
+                walletAccounts.Select(a => new ReserveCoverageAccount(a.Id, a.CurrencyId, BalanceOf(a), !a.IsArchived && !a.IsWalletArchived)).ToList(),
+                cancellationToken);
 
-        decimal FreeOf(AccountBalanceInfo account) => freeByAccount[account.Id];
+        decimal FreeOf(AccountBalanceInfo account) => free.Free[account.Id];
 
         var own = ownAccountId is { } ownId ? walletAccounts.FirstOrDefault(a => a.Id == ownId) : null;
 
@@ -48,15 +52,17 @@ public sealed class ExpenseSplitPlanner(IAccountReservedAmountSource reservedAmo
                 continue;
             }
 
-            var free = FreeOf(account);
-            if (free <= 0m)
+            var accountFree = FreeOf(account);
+            if (accountFree <= 0m || free.Unproven.Contains(account.Id))
             {
-                candidates.Add(new SpillCandidate(account.Id, account.CurrencyId, free, null, null));
+                // Unproven free part (ADR-0032 §3: a rate of the coverage is missing): no automatic spill from it — with free
+                // funds it is reported like an account without a rate (the client sends the parts explicitly, М20).
+                candidates.Add(new SpillCandidate(account.Id, account.CurrencyId, accountFree, null, null));
                 continue;
             }
 
             var rate = await exchangeRateLookup.GetLatestRateWithDateAsync(currencyId, account.CurrencyId, cancellationToken);
-            candidates.Add(new SpillCandidate(account.Id, account.CurrencyId, free, rate?.Rate, rate?.RatesAsOfDate));
+            candidates.Add(new SpillCandidate(account.Id, account.CurrencyId, accountFree, rate?.Rate, rate?.RatesAsOfDate));
         }
 
         var split = ExpenseSplitPolicy.Compute(amount, own is null ? 0m : BalanceOf(own), candidates);

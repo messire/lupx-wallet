@@ -1,5 +1,6 @@
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Application;
+using LupexWallet.Funds.Domain;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using NSubstitute;
@@ -75,15 +76,37 @@ internal static class FundsTestDoubles
         return gateway;
     }
 
-    /// <summary>Reserves of all active funds per account, as the repository reports them.</summary>
+    /// <summary>The coverage reader (ADR-0032 §3) over the fakes; currency codes unknown (2 digits).</summary>
+    public static ReserveCoverageReader Coverage(IFundRepository repository, IWalletTotalsSource wallets, IExchangeRateLookup rates) =>
+        new(repository, wallets, rates, Substitute.For<LupexWallet.ReferenceData.Application.ICurrencyLookup>(), TestBusinessDate.Utc);
+
+    /// <summary>The positions of the given funds (their real ids) plus one addressed position of another fund per extra entry.</summary>
+    public static void ReturnsPositions(this IFundRepository repository, IEnumerable<Fund> funds, params AccountReservation[] others)
+    {
+        var positions = funds
+            .SelectMany(f => f.Allocations.Where(a => a.Amount != 0m)
+                .Select(a => new ReservePosition(a.Id, f.Id, a.WalletId, a.AccountId, a.CurrencyId, a.Amount)))
+            .Concat(others.Select(r => new ReservePosition(Guid.NewGuid(), FundId.New(), r.WalletId, r.AccountId, r.CurrencyId, r.Reserved)))
+            .ToList();
+        repository.ListActivePositionsAsync(Arg.Any<WalletId?>(), Arg.Any<CancellationToken>())
+            .Returns(ci => (IReadOnlyList<ReservePosition>)positions
+                .Where(p => ci.Arg<WalletId?>() is not { } id || p.WalletId == id)
+                .ToList());
+    }
+
+    /// <summary>
+    /// Reserves of all active funds per account, as the repository reports them: one addressed position per entry (in the
+    /// given currency); the positions query of the coverage (#158) and the per-account sum of the linked restore.
+    /// </summary>
     public static void ReturnsReserved(this IFundRepository repository, params AccountReservation[] reservations)
     {
-        repository.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(reservations);
-        repository.GetReservedOnAccountsAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>())
-            .Returns(ci => (IReadOnlyDictionary<AccountId, decimal>)reservations
-                .Where(r => ci.Arg<IReadOnlyCollection<AccountId>>().Contains(r.AccountId))
-                .GroupBy(r => r.AccountId)
-                .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved)));
+        var positions = reservations
+            .Select(r => new ReservePosition(Guid.NewGuid(), FundId.New(), r.WalletId, r.AccountId, r.CurrencyId, r.Reserved))
+            .ToList();
+        repository.ListActivePositionsAsync(Arg.Any<WalletId?>(), Arg.Any<CancellationToken>())
+            .Returns(ci => (IReadOnlyList<ReservePosition>)positions
+                .Where(p => ci.Arg<WalletId?>() is not { } id || p.WalletId == id)
+                .ToList());
         repository.GetReservedOnAccountAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>())
             .Returns(ci => reservations.Where(r => r.AccountId == ci.Arg<AccountId>()).Sum(r => r.Reserved));
     }

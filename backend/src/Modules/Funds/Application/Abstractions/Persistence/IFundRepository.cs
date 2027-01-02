@@ -30,12 +30,11 @@ public interface IFundRepository
     /// <summary>Sum of the allocations of all active funds on the account, in the account currency, as stored.</summary>
     Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken);
 
-    /// <summary>Sum of the allocations of all active funds per requested account; accounts without reserves are absent.</summary>
-    Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedOnAccountsAsync(
-        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken);
-
-    /// <summary>Sum of the allocations of all active funds per account (account currency); accounts without reserves are absent.</summary>
-    Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// The non-zero positions of all active funds (ADR-0032 §2), of one wallet or of all wallets, read-only — the input of the
+    /// coverage (ReserveCoverageReader, #158).
+    /// </summary>
+    Task<IReadOnlyList<ReservePosition>> ListActivePositionsAsync(WalletId? walletId, CancellationToken cancellationToken);
 }
 
 public sealed record FundPageResult(IReadOnlyList<Fund> Items, bool HasMore);

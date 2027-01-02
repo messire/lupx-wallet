@@ -67,7 +67,7 @@ public sealed class GetTotalAmountQueryHandler(
 
         // Reserves exist only now (no history): a historical total is the actual balance only.
         var reservedByAccount = request.Date is null
-            ? (await fundReservationsLookup.GetReservedByAccountAsync(cancellationToken))
+            ? (await fundReservationsLookup.GetReservedByAccountAsync(wallets, cancellationToken))
                 .GroupBy(r => r.AccountId)
                 .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved))
             : [];

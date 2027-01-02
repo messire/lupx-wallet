@@ -62,7 +62,7 @@ public sealed class GetFreeFundsQueryHandler(
             return null;
         }
 
-        var reservedByAccount = (await fundReservationsLookup.GetReservedByAccountAsync(cancellationToken))
+        var reservedByAccount = (await fundReservationsLookup.GetReservedByAccountAsync(wallets, cancellationToken))
             .GroupBy(r => r.AccountId)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved));
 

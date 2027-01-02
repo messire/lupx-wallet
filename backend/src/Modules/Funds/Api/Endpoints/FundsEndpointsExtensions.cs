@@ -291,7 +291,13 @@ public static class FundsEndpointsExtensions
                 a.AccountId,
                 Money(a.Amount, a.CurrencyId),
                 a.ConvertedAmount is { } converted ? Money(converted, dto.CurrencyId) : null,
-                Money(a.DeficitAmount, a.CurrencyId)))
+                Money(a.DeficitAmount, a.CurrencyId))
+            {
+                Coverage = a.Coverage
+                    .Select(p => new FundAllocationCoverageResponse(p.AccountId, Money(p.Amount, p.CurrencyId), Money(p.PositionAmount, a.CurrencyId)))
+                    .ToList(),
+                MissingRates = a.MissingRates.Select(ToResponse).ToList(),
+            })
             .ToList(),
         dto.Spendings
             .Select(x => new FundSpendingResponse(
@@ -336,5 +342,12 @@ public static class FundsEndpointsExtensions
                 Money(a.DeficitAmount, a.CurrencyId)))
             .ToList(),
         dto.RatesAsOfDate,
-        dto.ExcludedAccountIds);
+        dto.ExcludedAccountIds)
+    {
+        GeneralDeficit = Money(dto.GeneralDeficitAmount, dto.CurrencyId),
+        MissingRates = dto.MissingRates.Select(ToResponse).ToList(),
+    };
+
+    private static MissingRateResponse ToResponse(MissingRateDto dto) =>
+        new(dto.FromCurrencyId, dto.ToCurrencyId, Money(dto.Amount, dto.FromCurrencyId));
 }

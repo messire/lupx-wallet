@@ -14,7 +14,7 @@ namespace LupexWallet.Funds.Application;
 /// current rates (one lookup per currency pair per request); amounts without a rate are left out and reported.
 /// </summary>
 public sealed class FundViewBuilder(
-    IFundRepository repository,
+    ReserveCoverageReader coverageReader,
     IWalletTotalsSource walletTotalsSource,
     PaymentFactsReader factsReader,
     IExchangeRateLookup exchangeRateLookup,
@@ -30,15 +30,15 @@ public sealed class FundViewBuilder(
             return [];
         }
 
-        var deficits = await GetAccountDeficitsAsync(cancellationToken);
-        var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
         var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
+        var coverage = await GetPositionCoverageAsync(converter, cancellationToken);
+        var facts = await factsReader.ReadAsync(funds.SelectMany(f => f.Spendings.Select(s => s.OperationId)), cancellationToken);
         var today = (await businessDateProvider.GetAsync(cancellationToken)).Today;
 
         var result = new List<FundDto>(funds.Count);
         foreach (var fund in funds)
         {
-            var dto = await ToDtoAsync(fund, deficits, facts, converter, cancellationToken);
+            var dto = await ToDtoAsync(fund, coverage, facts, converter, cancellationToken);
             result.Add(WithPlanning(dto, fund, today));
         }
 
@@ -60,13 +60,14 @@ public sealed class FundViewBuilder(
     public async Task<IReadOnlyList<WalletReservationDto>> BuildWalletSummariesAsync(CancellationToken cancellationToken)
     {
         var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
-        var reserved = await GetReservedAsync(cancellationToken);
         var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
+        var positions = await coverageReader.ListPositionsAsync(null, cancellationToken);
+        var coverage = await coverageReader.ComputeAsync(wallets, positions, cancellationToken, converter);
 
         var result = new List<WalletReservationDto>(wallets.Count);
         foreach (var wallet in wallets)
         {
-            result.Add(await ToSummaryAsync(wallet, reserved, converter, cancellationToken));
+            result.Add(await ToSummaryAsync(wallet, coverage[wallet.WalletId], converter, cancellationToken));
         }
 
         return result;
@@ -81,8 +82,10 @@ public sealed class FundViewBuilder(
             return null;
         }
 
-        var reserved = await repository.GetReservedOnAccountsAsync(wallet.Accounts.Select(a => a.AccountId).ToList(), cancellationToken);
-        return await ToSummaryAsync(wallet, reserved, new CurrentRateConverter(exchangeRateLookup, businessDateProvider), cancellationToken);
+        var converter = new CurrentRateConverter(exchangeRateLookup, businessDateProvider);
+        var positions = await coverageReader.ListPositionsAsync(walletId, cancellationToken);
+        var coverage = await coverageReader.ComputeAsync([wallet], positions, cancellationToken, converter);
+        return await ToSummaryAsync(wallet, coverage[walletId], converter, cancellationToken);
     }
 
     /// <summary>
@@ -102,7 +105,7 @@ public sealed class FundViewBuilder(
 
     private static async Task<WalletReservationDto> ToSummaryAsync(
         WalletAccountsTotalInfo wallet,
-        IReadOnlyDictionary<AccountId, decimal> reservedByAccount,
+        WalletCoverage walletCoverage,
         CurrentRateConverter converter,
         CancellationToken cancellationToken)
     {
@@ -113,7 +116,8 @@ public sealed class FundViewBuilder(
 
         foreach (var account in wallet.Accounts)
         {
-            var coverage = ReservationCoverage.ForAccount(account.CurrentBalance, reservedByAccount.GetValueOrDefault(account.AccountId));
+            // ADR-0032 §3: reserved = addressed positions + covered parts of general ones (+ their uncovered rest on the primary account).
+            var coverage = ReservationCoverage.ForAccount(account.CurrentBalance, walletCoverage.Account(account.AccountId)?.Reserved ?? 0m);
             var accountReserved = coverage.Reserved;
             var accountDeficit = coverage.Deficit;
             accounts.Add(new AccountReservationDto(
@@ -147,31 +151,38 @@ public sealed class FundViewBuilder(
             summary.Deficit,
             accounts,
             scope.RatesAsOfDate,
-            excluded);
+            excluded)
+        {
+            GeneralDeficitAmount = walletCoverage.GeneralDeficit,
+            MissingRates = walletCoverage.MissingRates.Select(ToDto).ToList(),
+        };
     }
 
-    private async Task<Dictionary<AccountId, decimal>> GetReservedAsync(CancellationToken cancellationToken) =>
-        (await repository.GetReservedByAccountAsync(cancellationToken)).ToDictionary(r => r.AccountId, r => r.Reserved);
+    private static MissingRateDto ToDto(MissingCoverageRate missing) =>
+        new(missing.FromCurrencyId.Value, missing.ToCurrencyId.Value, missing.Amount);
 
-    /// <summary>Coverage deficit per account with reserves, in the account currency (ADR-0010 §4, B7: per account).</summary>
-    private async Task<Dictionary<AccountId, decimal>> GetAccountDeficitsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// The coverage of every position of the active funds (ADR-0032 §3): one positions query; the wallets with their balances
+    /// are read only when there is a position.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, PositionCoverage>> GetPositionCoverageAsync(
+        CurrentRateConverter converter, CancellationToken cancellationToken)
     {
-        var reserved = await GetReservedAsync(cancellationToken);
-        if (reserved.Count == 0)
+        var positions = await coverageReader.ListPositionsAsync(null, cancellationToken);
+        if (positions.Count == 0)
         {
-            return [];
+            return new Dictionary<Guid, PositionCoverage>();
         }
 
-        var wallets = await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken);
-        return wallets
-            .SelectMany(w => w.Accounts)
-            .Where(a => reserved.ContainsKey(a.AccountId))
-            .ToDictionary(a => a.AccountId, a => ReservationCoverage.WalletDeficit(a.CurrentBalance, reserved[a.AccountId]));
+        var walletIds = positions.Select(p => p.WalletId).ToHashSet();
+        var wallets = (await walletTotalsSource.GetAllWithAccountsAsync(cancellationToken)).Where(w => walletIds.Contains(w.WalletId)).ToList();
+        var coverage = await coverageReader.ComputeAsync(wallets, positions, cancellationToken, converter);
+        return coverage.Values.SelectMany(w => w.Positions).ToDictionary(p => p.Position.Id);
     }
 
     private static async Task<FundDto> ToDtoAsync(
         Fund fund,
-        IReadOnlyDictionary<AccountId, decimal> accountDeficits,
+        IReadOnlyDictionary<Guid, PositionCoverage> coverage,
         PaymentFacts facts,
         CurrentRateConverter converter,
         CancellationToken cancellationToken)
@@ -182,10 +193,9 @@ public sealed class FundViewBuilder(
         decimal reserved = 0m, deficit = 0m;
         foreach (var allocation in fund.Allocations.Where(a => a.Amount != 0m).OrderBy(a => a.CreatedAt))
         {
-            // The coverage of general positions and of positions in another currency is #158 (ADR-0032 §3).
-            var allocationDeficit = fund.IsActive && allocation.AccountId is { } accountId
-                ? ReservationCoverage.AllocationDeficit(allocation.Amount, accountDeficits.GetValueOrDefault(accountId))
-                : 0m;
+            // ADR-0032 §3: parts, deficit (position currency) and missing rates of the position; a closed fund reserves nothing.
+            var position = fund.IsActive ? coverage.GetValueOrDefault(allocation.Id) : null;
+            var allocationDeficit = position?.Deficit ?? 0m;
             var converted = await scope.ConvertAsync(allocation.Amount, allocation.CurrencyId, cancellationToken);
             allocations.Add(new FundAllocationDto(
                 allocation.Id,
@@ -194,7 +204,11 @@ public sealed class FundViewBuilder(
                 allocation.CurrencyId.Value,
                 allocation.Amount,
                 converted,
-                allocationDeficit));
+                allocationDeficit)
+            {
+                Coverage = position?.Parts.Select(p => new FundAllocationCoverageDto(p.AccountId.Value, p.CurrencyId.Value, p.Amount, p.PositionAmount)).ToList() ?? [],
+                MissingRates = position?.MissingRates.Select(ToDto).ToList() ?? [],
+            });
 
             if (converted is { } value)
             {

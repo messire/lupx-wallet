@@ -69,10 +69,12 @@ internal static class AccountTestSupport
     public static IAccountReservedAmountSource Reserves(IReadOnlyDictionary<AccountId, decimal> reserves)
     {
         var source = Substitute.For<IAccountReservedAmountSource>();
-        source.GetReservedAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>()).Returns(reserves);
-        // As the Funds implementation: free by the single calculator of Funds.Application (#174 R2).
-        source.GetFreeAsync(Arg.Any<IReadOnlyDictionary<AccountId, decimal>>(), Arg.Any<CancellationToken>())
-            .Returns(call => ReservationCoverage.FreeByAccount(call.Arg<IReadOnlyDictionary<AccountId, decimal>>(), reserves));
+        // As the Funds implementation for addressed reserves in the account currency: free by the single calculator (#158).
+        source.GetFreeAsync(Arg.Any<WalletId>(), Arg.Any<IReadOnlyList<ReserveCoverageAccount>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new AccountFreeFunds(
+                ReservationCoverage.FreeByAccount(
+                    call.Arg<IReadOnlyList<ReserveCoverageAccount>>().ToDictionary(a => a.AccountId, a => a.Balance), reserves),
+                new HashSet<AccountId>()));
         return source;
     }
 

@@ -1,4 +1,4 @@
-import { test, expect, login, apiRequest } from './fixtures';
+import { test, expect, login, apiRequest, ensureCurrency, isoDateDaysAgo } from './fixtures';
 
 /**
  * Release blocker #99 on the real API: «Финансовый план» opens in the scope of the main page (SpendableIncluded), so with an
@@ -27,7 +27,23 @@ test.beforeEach(async ({ page }) => {
 
 test('#99: главная и «Финансовый план» — один scope и один freeEnd при архивном кошельке, legacy API без scope', async ({ page }) => {
   test.setTimeout(120_000);
-  const daily0 = await apiRequest<DailyDto>(page, 'GET', '/reporting/daily-finance');
+  let daily0 = await apiRequest<DailyDto>(page, 'GET', '/reporting/daily-finance');
+  if (daily0.status !== 200) {
+    // A shard's fresh database may reach this scenario before any other made a primary wallet: make one here.
+    await ensureCurrency(page, 'USD');
+    const type = await apiRequest<{ id: string }>(page, 'POST', '/wallet-types', { name: `E2E #99 основной тип ${Date.now()}` });
+    const primary = await apiRequest<{ id: string }>(page, 'POST', '/wallets', {
+      name: `E2E #99 основной ${Date.now()}`,
+      walletTypeId: type.body!.id,
+      currencyCode: 'USD',
+      initialBalanceAmount: 1000,
+      accountingStartDate: isoDateDaysAgo(30),
+    });
+    expect(primary.status, JSON.stringify(primary.body)).toBe(201);
+    const set = await apiRequest(page, 'POST', `/wallets/${primary.body!.id}/set-primary`);
+    expect(set.status, JSON.stringify(set.body)).toBeLessThan(300);
+    daily0 = await apiRequest<DailyDto>(page, 'GET', '/reporting/daily-finance');
+  }
   expect(daily0.status, 'the e2e user needs a primary wallet').toBe(200);
   const { asOf, currencyId } = daily0.body!;
   const currencies = await apiRequest<{ data: { id: string; code: string }[] }>(page, 'GET', '/currencies?limit=100');

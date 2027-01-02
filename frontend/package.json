@@ -13,6 +13,7 @@
     "theme:boot": "node scripts/generate-theme-boot.mjs",
     "build:deploy": "node scripts/write-env.mjs && ng build",
     "e2e": "playwright test",
+    "e2e:layout-matrix": "E2E_LAYOUT_MATRIX=1 playwright test e2e/layout-matrix.spec.ts",
     "icons:generate": "node scripts/generate-operation-type-icons.mjs"
   },
   "private": true,

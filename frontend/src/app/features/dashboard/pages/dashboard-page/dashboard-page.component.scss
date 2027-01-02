@@ -77,6 +77,11 @@
     grid-template-areas:
       'hero quick'
       'links links';
+
+    // The short setup message keeps its own height: no empty card stretched to the height of the form.
+    .dash-cell--hero {
+      align-self: start;
+    }
   }
 
   // No active wallets: no quick entry and no empty column — one column across the width.

@@ -8,7 +8,7 @@
 //   3. shared UI — global rules that restyle the shared components (buttons, fields, dialogs, tabs, tables…) and the
 //      common page classes so that no screen falls out of the theme (settings, reference data, rates, audit, forms);
 //   4. HUD primitives (`.cp-*`) used by the theme's shell layout and slot renderers;
-//   5. «Обзор» grid composition (`.dash-grid` / `.dash-cell--*`);
+//   5. «Обзор»: styles only — the grid composition is shared by all themes (issue #162);
 //   6. motion — theme transitions only under [data-motion='full'] (≤ 400 ms, never blocking input).
 //
 // Every selector is scoped to the theme. Shared components use emulated encapsulation (`.x[_ngcontent-…]`,

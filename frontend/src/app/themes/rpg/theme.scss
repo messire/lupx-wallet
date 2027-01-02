@@ -760,11 +760,9 @@ $root: ":root[data-theme='rpg']";
   width: 0;
 }
 
-/* ================================================================ «Обзор» composition (mockup: treasury + omens,
-   quest board + mini inventory, oracle + chronicle) */
+/* ================================================================ «Обзор» cells (grid areas shared by all themes, issue #162) */
 
 @container dashboard (min-width: 1040px) {
-  // Grid areas: shared by all themes (issue #162) — dashboard-page.component.scss.
   #{$root} .dash-cell--risk {
     align-self: start;
   }

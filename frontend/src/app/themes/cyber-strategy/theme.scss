@@ -708,12 +708,9 @@ $t: ":root[data-theme='cyber-strategy']";
   }
 }
 
-/* ======================================================================== dashboard composition
-   «Ресурсная панель» (D01 + кредиты + минимум) across the top; the resource network (wallets) next to the
-   economy column (budget, payments); the time map across the width; projects / intelligence below (no journal, #137).
-   Page markup and slots are untouched: only grid areas of `.dash-grid > .dash-cell--*`. */
+/* ======================================================================== dashboard cells
+   The «Обзор» grid areas are shared by all themes (issue #162, dashboard-page.component.scss); only cell alignment here. */
 @container dashboard (min-width: 1040px) {
-  // Grid areas: shared by all themes (issue #162) — dashboard-page.component.scss.
   #{$t} .dash-cell--wallets {
     align-self: stretch;
   }

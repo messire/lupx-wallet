@@ -1,5 +1,10 @@
 # Прогресс проекта
 
+## R2: единый расчёт свободного остатка и резервов (#174, 2027-01-02)
+
+- **Что сделано (без изменения поведения).** Калькулятор текущей семантики — `Funds.Application.ReservationCoverage`: свободный остаток счёта = баланс − резерв, дефицит счёта = непокрытая часть резерва, `ForAccount` (баланс/резерв/свободно/дефицит счёта), `FreeByAccount` (свободно по счетам), `CoverageSummary` (сводка в одной валюте: Σ баланс, Σ резерв, свободно, дефицит = Σ дефицитов счетов). Им пользуются Funds (`FundViewBuilder` — сводка резервов кошелька) и Reporting (`PositionPolicy`, `ProjectionTrajectory`). Operations не ссылается на Funds.Application (иначе цикл): инлайн-копия `FreeOf` в `ExpenseSplitPlanner` заменена значением из существующего порта `IAccountReservedAmountSource.GetFreeAsync` (реализация в Funds.Infrastructure вызывает калькулятор). OpenAPI не менялся; новых правил покрытия ADR-0032 нет (они в #158). Чтение сумм резервов (R3) не трогалось.
+- **Потребители до/после** — `/mnt/project-files/issue174/r2-result.md` (вне репозитория) и описание PR.
+
 ## CI: пилот шардирования e2e (#174, 2027-01-02)
 
 - **Что сделано.** Job `e2e` в `.github/workflows/ci.yml` разбит на матрицу `e2e-shard` (`shard: [1, 2, 3]`, `fail-fast: false`): каждый шард — отдельный runner со своим сервисом Postgres, своим процессом backend и своими управляемыми часами (`E2E__ControllableClock`), Playwright запускается с `--shard=N/3` (при `fullyParallel: false` Playwright делит по spec-файлам, каждый тест попадает ровно в один шард). Отчёт и скриншоты — отдельный артефакт `playwright-report-shard-N`. Итоговый job с прежним именем «Browser smoke tests (Playwright)» зависит от всех шардов и падает, если хотя бы один не прошёл.

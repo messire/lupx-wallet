@@ -11,12 +11,14 @@ namespace LupexWallet.ExchangeRates.Infrastructure;
 /// same transaction as the command that raised the event (SetPrimaryWallet) — so a synchronous HTTP
 /// call is forbidden here (ADR-0001 §4): the handler only signals the background service
 /// (RequestRefresh), which performs the pass in its own DI scope after the command's transaction commits.
+/// The primary currency memoised in this scope is forgotten (ExchangeRateRequestCache, issue #174 R1).
 /// </summary>
-public sealed class PrimaryWalletChangedHandler(IExchangeRateRefreshSignal refreshSignal)
+public sealed class PrimaryWalletChangedHandler(IExchangeRateRefreshSignal refreshSignal, ExchangeRateRequestCache cache)
     : INotificationHandler<DomainEventNotification<PrimaryWalletChanged>>
 {
     public Task Handle(DomainEventNotification<PrimaryWalletChanged> notification, CancellationToken cancellationToken)
     {
+        cache.Invalidate();
         refreshSignal.RequestRefresh();
         return Task.CompletedTask;
     }

@@ -4,7 +4,7 @@
     <p class="dashboard__date">{{ todayLabel() }}</p>
   </header>
 
-  <div class="dash-grid" [class.dash-grid--no-primary]="noPrimary()">
+  <div class="dash-grid" [class.dash-grid--no-primary]="noPrimary()" [class.dash-grid--no-quick]="quickWallets().length === 0">
     <!-- Total and free balance; without a primary wallet — the only onboarding message of the page. -->
     <app-financial-summary class="dash-cell dash-cell--hero" />
 

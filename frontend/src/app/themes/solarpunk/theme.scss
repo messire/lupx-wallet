@@ -774,22 +774,7 @@ $sp: ':root[data-theme="solarpunk"]';
   }
 }
 
-// ---------------------------------------------------------------- dashboard composition (mockup «Оранжерея»)
-// The greenhouse hero runs across the width; the beds / sprouts / payments trio below it, then the two support metrics
-// (loans, minimum) side by side, the meadow forecast next to the budget; the sections close the page (no recent
-// activity, #137). Only the arrangement changes — the cells, their order in the DOM and their contents stay shared.
-@container dashboard (min-width: 1040px) {
-  :root[data-theme='solarpunk'] .dash-grid {
-    grid-template-areas:
-      'hero hero hero hero hero hero hero hero hero hero hero hero'
-      'daily daily daily daily daily daily daily quick quick quick quick quick'
-      'links links links links links links links links links links links links';
-  }
-
-  :root[data-theme='solarpunk'] .dash-grid--no-primary {
-    grid-template-areas: none;
-  }
-}
+// «Обзор» composition: shared by all themes (issue #162) — dashboard-page.component.scss; the theme keeps its styles only.
 
 // Touch targets ≥ 44×44 on touch screens and narrow viewports (issue #53 §5, review CRITICAL-4).
 // Desktop with a fine pointer keeps the compact sizes above.

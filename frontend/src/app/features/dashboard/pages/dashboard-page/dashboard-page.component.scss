@@ -1,10 +1,10 @@
 @use '../../dashboard-block';
 
-// Main page grid (ADR-0020 §3, R2; docs/design/v2/05-responsive-and-interactions.md "Dashboard grid"): container queries on
-// the page width, not the viewport. Wide: 12 columns; medium: 2 columns; narrow: one column in the DOM order (balances,
-// daily metrics, quick entry, sections). Quick entry and the sections share a row (issue #137: no journal, no empty
-// column, the form never spans the whole width). Only --lw-* tokens; no colour literals. Themes may redefine the wide
-// areas (themes/*/theme.scss) — every theme that does declares all four: hero, daily, quick, links.
+// Main page grid (ADR-0020 §3, R2, issue #162; docs/design/v2/05-responsive-and-interactions.md "Dashboard grid"): container
+// queries on the page width (the side menu is already subtracted), not the viewport. Wide: two columns ≈ 59 / 41 —
+// balances and daily metrics on the left, one quick entry on the right, the sections strip below; narrow: one column in
+// the DOM order (balances, daily metrics, quick entry, sections). No journal (#137). Only --lw-* tokens; no colour
+// literals. The composition is shared by all themes: themes/*/theme.scss do not redefine the grid areas.
 
 :host {
   display: block;
@@ -53,32 +53,17 @@
   min-width: 0;
 }
 
-.dash-cell--links {
-  align-self: start;
-}
-
-@container dashboard (min-width: 640px) {
+// Wide (issue #162): balances on the left with the daily limit and the period metrics below them; one quick entry on the
+// right for the height of both (≈ 59 / 41); the section links as a compact wrapping strip under both columns. Below this
+// width — one column in the DOM order: balances, daily metrics, quick entry, sections.
+@container dashboard (min-width: 900px) {
   .dash-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dash-cell--hero,
-  .dash-cell--daily {
-    grid-column: span 2;
-  }
-
-  // Without the quick entry (no active wallets) the sections take the whole row.
-  .dash-grid:not(:has(.dash-cell--quick)) .dash-cell--links {
-    grid-column: 1 / -1;
-  }
-}
-
-@container dashboard (min-width: 1040px) {
-  .dash-grid {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 59fr) minmax(0, 41fr);
+    grid-template-rows: auto 1fr auto;
     grid-template-areas:
-      'hero hero hero hero hero hero daily daily daily daily daily daily'
-      'quick quick quick quick quick links links links links links links links';
+      'hero quick'
+      'daily quick'
+      'links links';
   }
 
   .dash-cell--hero { grid-area: hero; }
@@ -86,29 +71,28 @@
   .dash-cell--quick { grid-area: quick; }
   .dash-cell--links { grid-area: links; }
 
-  // No primary wallet: the onboarding summary across the width, the quick entry and the sections below in DOM order.
+  // No primary wallet: no daily metrics — the setup message beside the quick entry, the sections below.
   .dash-grid--no-primary {
-    grid-template-areas: none;
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      'hero quick'
+      'links links';
 
-    .dash-cell {
-      grid-area: auto / span 6;
-    }
-
-    .dash-cell--quick {
-      grid-column: span 5;
-    }
-
-    .dash-cell--links {
-      grid-column: span 7;
-    }
-
+    // The short setup message keeps its own height: no empty card stretched to the height of the form.
     .dash-cell--hero {
-      grid-column: 1 / -1;
+      align-self: start;
     }
   }
 
-  .dash-grid:not(:has(.dash-cell--quick)) .dash-cell--links {
-    grid-column: 1 / -1;
+  // No active wallets: no quick entry and no empty column — one column across the width.
+  .dash-grid--no-quick {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: none;
+
+    .dash-cell {
+      grid-area: auto;
+    }
   }
 }
 

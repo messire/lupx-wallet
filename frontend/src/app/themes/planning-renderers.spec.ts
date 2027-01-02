@@ -92,6 +92,25 @@ describe('planning renderers of the themes', () => {
         expect(el.querySelector('a[href^="/planning/calendar"]')).not.toBeNull();
       });
 
+      it('#164: the four summary values, the risks and the toggle; collapsed — no groups, the chart stays', async () => {
+        const el = await render(theme.renderers['planning.overview'], { ...overviewFixture, detailsOpen: false });
+        const text = (el.textContent ?? '').replace(/\u00a0/g, ' ');
+        expect([...el.querySelectorAll('[data-summary]')].map((node) => node.getAttribute('data-summary'))).toEqual(['free-now', 'net-flow', 'free-end', 'min-free']);
+        for (const metric of overviewFixture.summary!.metrics) {
+          const node = el.querySelector(`[data-summary="${metric.id}"]`)!;
+          expect(node.textContent).toContain(metric.label);
+          expect(node.textContent?.replace(/\u00a0/g, ' ')).toContain(metric.text);
+        }
+        expect(el.querySelector('[data-summary="free-end"] [data-summary-note]')?.textContent).toContain('не учтено 200 EUR — нет курса EUR → USD');
+        expect(el.querySelector('[data-alert="cash-gap"]')?.textContent).toContain('Кассовый разрыв');
+        expect(text).toContain('с 17.12.2026');
+        const toggle = el.querySelector<HTMLButtonElement>('button[data-overview-details-toggle]')!;
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(toggle.textContent).toContain('Расчёт и исполнение');
+        expect(el.querySelector('[data-card]')).toBeNull();
+        expect(el.querySelector('svg')).not.toBeNull();
+      });
+
       it('shows the matrix cells verbatim with month links to the calendar and the loans without a date', async () => {
         const el = await render(theme.renderers['planning.matrix'], matrixFixture);
         const text = el.textContent ?? '';

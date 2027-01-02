@@ -1,5 +1,10 @@
 # Прогресс проекта
 
+## R2: единый расчёт свободного остатка и резервов (#174, 2027-01-02)
+
+- **Что сделано (без изменения поведения).** Калькулятор текущей семантики — `Funds.Application.ReservationCoverage`: свободный остаток счёта = баланс − резерв, дефицит счёта = непокрытая часть резерва, `ForAccount` (баланс/резерв/свободно/дефицит счёта), `FreeByAccount` (свободно по счетам), `CoverageSummary` (сводка в одной валюте: Σ баланс, Σ резерв, свободно, дефицит = Σ дефицитов счетов). Им пользуются Funds (`FundViewBuilder` — сводка резервов кошелька) и Reporting (`PositionPolicy`, `ProjectionTrajectory`). Operations не ссылается на Funds.Application (иначе цикл): инлайн-копия `FreeOf` в `ExpenseSplitPlanner` заменена значением из существующего порта `IAccountReservedAmountSource.GetFreeAsync` (реализация в Funds.Infrastructure вызывает калькулятор). OpenAPI не менялся; новых правил покрытия ADR-0032 нет (они в #158). Чтение сумм резервов (R3) не трогалось.
+- **Потребители до/после** — `/mnt/project-files/issue174/r2-result.md` (вне репозитория) и описание PR.
+
 ## R1: кэш курсов на запрос и базовые замеры SQL (#174, 2027-01-02)
 
 - **Замеры.** `backend/tests/LupexWallet.IntegrationTests/Performance/SqlCommandBaselineTests.cs` считает реальные SQL-команды сценариев S1–S4b (Npgsql ActivityListener). Тест проверяет, что счётчик работает: ноль или меньше минимума сценария роняет тест. Для S3 сверяются суммы ответа `daily-finance` на фикстуре, а не только HTTP 200.
@@ -12,6 +17,13 @@
 - **Что сделано.** Job `e2e` в `.github/workflows/ci.yml` разбит на матрицу `e2e-shard` (`shard: [1, 2, 3]`, `fail-fast: false`): каждый шард — отдельный runner со своим сервисом Postgres, своим процессом backend и своими управляемыми часами (`E2E__ControllableClock`), Playwright запускается с `--shard=N/3` (при `fullyParallel: false` Playwright делит по spec-файлам, каждый тест попадает ровно в один шард). Отчёт и скриншоты — отдельный артефакт `playwright-report-shard-N`. Итоговый job с прежним именем «Browser smoke tests (Playwright)» зависит от всех шардов и падает, если хотя бы один не прошёл.
 - **Замеры и сравнение** — `/mnt/project-files/issue174/ci-pilot.md` (вне репозитория) и описание PR.
 
+## Issue #162 — перекомпоновка главной по виду «Стало» (2027-01-02)
+
+- Сетка `dashboard-page.component.scss`: ≥ 900 px контейнера — две колонки 59fr / 41fr (D01 и под ним D10 слева, одна «Быстрая запись» справа на высоту обоих, полоса 8 ссылок ниже с переносом); уже — одна колонка (баланс, лимит, ввод, ссылки). Переопределения областей `.dash-grid` удалены из 7 тем — компоновка общая, темы меняют только оформление (ronin — зазор 20 px).
+- Без основного кошелька — сообщение настройки слева своей высоты (без пустой растянутой карточки), форма справа; без активных кошельков — `.dash-grid--no-quick`, одна колонка.
+- Проверка (ng serve + Playwright с моками API): 8 тем × 1440/768/390 — без горизонтальной прокрутки, перекрытия нижней навигацией; при 1440×900 кнопка сохранения видна целиком для расхода и дохода, в том числе с ошибками валидации; смена всех 8 тем сохраняет черновик формы. Снимки — `issues162-165/b162/`.
+- Тесты: `dashboard-page.component.spec.ts` — блок «issue #162» (ячейки и модификаторы сетки, слоты `dashboard.position`/`dashboard.daily`, 8 ссылок по порядку, состояния без основного/активных кошельков).
+- Документация: `docs/design/v2/02-dashboard.md`, `05-responsive-and-interactions.md`, `docs/design/v3/03-theme-system.md`, `docs/design/v3/themes/ronin.md`.
 ## Issue #167 — интеграционный API, только чтение (2027-01-01)
 
 Ветка `i167` поверх `staging` (5627669). Редакция issue: этап 1 — только чтение; запись, аудит интеграции и write-учётные данные — отложенный #168.
@@ -25,6 +37,15 @@
 - **Исправления по ревью (критик/судья).** B1: даты периода для интеграции разбираются как binder (`DateOnly.TryParse`, InvariantCulture), повторённый/неразбираемый параметр — `400`; обход `dateFrom=1900-1-1` закрыт (unit + HTTP). R3: `IntegrationBearer` — только у 35 allowlist-операций в `openapi.yaml` (с `403`/`429`), не глобально. R5: в runtime сверяется и шаблон маршрута эндпоинта с allowlist. N1: отклонённые попытки `lwi_…` (`401`) журналируются на уровне Debug.
 - **Слияние с #166 (i166, 2027-01-01).** Единые `AuthSchemes` (`Default`, `OwnerJwt`, `Integration`) + `OwnerClaims` и `AuthPolicies` (`WalletApi`, `Owner`); `AddAuthentication(AuthSchemes.Default)` с селектором `lwi_`; JwtBearer `OwnerJwt` с `AuthenticationType=OwnerJwt` и проверкой `amr`/GoogleOnly из #166; одна проверка владельца `OwnerPrincipal.IsOwner` (идентичность `OwnerJwt` + `sub=lupex-wallet-user`, не интеграция); политика `Owner` — через схему по умолчанию (интеграция получает `403`, а не `401`); `RateLimiting` объединён (login, google-sign-in, глобальный лимит интеграции). Интеграция — `403` на `/auth/config`, `/auth/google/start|callback|exchange|identify/*` (тест атак + перебор всех эндпоинтов). Прогоны после слияния: backend unit 1917/1917, backend integration 904/904, frontend unit 2816/2816.
 - **Известные ограничения.** Лимит частоты в памяти процесса (один экземпляр backend). Метрика без внешнего экспортёра. Совпадение JSON для мультивалютных резервов ADR-0032 — проверить после слияния #156–#161.
+
+## Issue #164 — перекомпоновка обзора финансового плана (2027-01-02)
+
+Ветка `b164` от `staging`. Только `/planning` (слот `planning.overview`), вид «Стало» из `Wallet-layout.html`.
+
+- **Что сделано.** `planning-overview.view-model.ts`: `summary` (четыре значения free-now / net-flow / free-end / min-free с датами из ответа, без вычислений на клиенте; пометки неполноты с причиной и суммой; риски — кассовый разрыв с минимумом денег, свободные в минусе, дефицит пополнений фондов) и `detailsOpen` + интент `details`. Общий компонент `OverviewSummaryComponent` (`shared/ui/overview-summary`, темы не импортируют компоненты features) (токены `--lw-*`, container query 4 → 2×2 → 1) во всех 8 рендерерах; восемь групп — под свёрнутой по умолчанию кнопкой «Расчёт и исполнение · 8 разделов»; состояние раскрытия хранит страница (смена темы сохраняет, запроса нет).
+- **Тесты.** View model: порядок и даты, конец периода — серверное значение (не сумма), min-cash ≠ min-free, ноль / «недоступно», неполное значение с пропущенным курсом, дефицит. Страница: риски и причина видны в свёрнутом виде, раскрытие без запроса и сохранение при смене темы. Рендереры 8 тем: сводка, риски, кнопка, график без групп. E2E `planning.spec.ts` раскрывает детали перед проверкой групп.
+- **Открыто.** Пункт issue «после #160 сверить переоценку с #162» — выполняется после интеграции группы A.
+- **Баг теста, найден и исправлен (CI #179, 2027-01-02).** `e2e/fixtures.ts` `setStatedBalance` ждал подсказку диалога «Указать баланс», но подсказка прошлой даты уже была видна, пока шёл запрос для введённой даты; подстановка сохранённого баланса попадала в поле во время ввода (`350320` вместо `320`). Теперь фикстура ждёт оба запроса подсказки именно для этой даты. Код приложения не менялся; `stated-balance.spec.ts` локально 6/6 (×2).
 
 ## Issue #166 — вход через Google (2027-01-01)
 
@@ -58,6 +79,11 @@
 ## Релиз v0.20.0: находка ревью релизного PR (2026-12-23)
 
 - У старого фонда со стратегией `Deadline` (колонка-история после #139) очистка срока падала на проверке БД `ck_funds_deadline_target_date`. Миграция `DropFundDeadlineTargetDateCheck` (Funds) снимает проверку; откат возвращает её как `NOT VALID`. Тест `The_target_date_of_a_fund_with_the_legacy_Deadline_strategy_can_be_cleared`; integration Funds 81/81.
+
+## R3: один порт чтения резервов (#174, 2027-01-02)
+
+- **Что сделано (без изменения поведения).** Два пересылающих адаптера Funds.Infrastructure (`FundsAccountReservedAmountSource` для Operations и `FundReservationsLookup` для Reporting) заменены одной реализацией `FundReserveCoverageSource`. Порт чтения резервов один — `Funds.Application.IFundReservationsLookup`; он расширяет `Operations.Application.IAccountReservedAmountSource`, потому что Operations не может ссылаться на Funds.Application. Оба интерфейса в DI разрешаются в один scoped-экземпляр. Запросы к БД и агрегация прежние: те же методы `IFundRepository`, свободный остаток по-прежнему считает `ReservationCoverage`. `FundsWalletReservationProbe` и `FundsAccountReservationProbe` оставлены: это собственные запросы существования для удаления и архивирования, а не пересылка.
+- **Проверка.** SQL S1–S4b без изменений (56/71/57/59/62). `check-architecture` без нарушений, OpenAPI без изменений. Тесты: U `FundReserveCoverageSourceTests`, I `CrossModuleContractsRegistrationTests.ReserveCoverageSource_IsOneImplementationBehindBothPorts`. Таблица до/после — описание PR R3 и `/mnt/project-files/issue174/r3-result.md` (вне репозитория).
 
 ## Issue #142 — финансовый план: реальные причины вместо «Неполно», ручной ввод курса (2026-12-20)
 

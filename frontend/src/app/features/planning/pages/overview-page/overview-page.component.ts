@@ -59,6 +59,8 @@ export class PlanningOverviewComponent {
   /** Descriptions of planned transactions — read once, only when an issue names one (the read model has no names). */
   private readonly plannedTransactions = signal<{ id: string; name: string }[] | null>(null);
   private plannedRequested = false;
+  /** «Расчёт и исполнение» expanded (#164): the owner keeps it, so a theme change (a new renderer) does not collapse it. */
+  private readonly detailsOpen = signal(false);
 
   /** The recalculation after a command of an issue: the same query, so the period, currency and wallets stay. */
   readonly recalculate = (): void => this.state.refresh();
@@ -89,6 +91,7 @@ export class PlanningOverviewComponent {
       sharedQuery,
       plannedTransactions: this.plannedTransactions() ?? [],
       issueState: this.rateActions.state(this.state.loading()),
+      detailsOpen: this.detailsOpen(),
     });
   });
 
@@ -137,6 +140,9 @@ export class PlanningOverviewComponent {
         break;
       case 'retry':
         this.state.refresh();
+        break;
+      case 'details':
+        this.detailsOpen.set(intent.open);
         break;
       case 'issue':
         this.rateActions.handle(

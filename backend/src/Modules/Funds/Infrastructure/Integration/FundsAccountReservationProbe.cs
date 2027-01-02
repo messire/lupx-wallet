@@ -1,6 +1,4 @@
-using LupexWallet.Funds.Application;
 using LupexWallet.Funds.Domain;
-using LupexWallet.Operations.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 using Microsoft.EntityFrameworkCore;
@@ -19,15 +17,4 @@ public sealed class FundsAccountReservationProbe(FundsDbContext dbContext) : IAc
          join fund in dbContext.Funds on allocation.FundId equals fund.Id
          where fund.Status == FundStatus.Active && allocation.AccountId == accountId && allocation.Amount != 0m
          select allocation.AccountId).AnyAsync(cancellationToken);
-}
-
-/// <summary>
-/// The only implementation of Operations.Application.IAccountReservedAmountSource (ADR-0012 М10, К2 = Б; ADR-0013 §3):
-/// reserves of active funds per account, in the account currency — the expense spill takes only free funds.
-/// </summary>
-public sealed class FundsAccountReservedAmountSource(IFundRepository repository) : IAccountReservedAmountSource
-{
-    public Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedAsync(
-        IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken) =>
-        repository.GetReservedOnAccountsAsync(accountIds, cancellationToken);
 }

@@ -63,6 +63,34 @@ CI splits the suite into three shards (`--shard=N/3`, by spec file), each agains
 clock: a spec must not rely on data or state left by another spec — seed what it needs through the `ensure*`/`create*`
 helpers of `fixtures.ts`.
 
+### Legacy addressed reserve after the migration (#161)
+
+`legacy-addressed-reserve.spec.ts` checks data written in the OLD schema (before the Funds migration `ReservePositions`) and
+migrated by the backend at startup, so it needs a stand of its own, prepared by `e2e/support/legacy-addressed-reserve.sh` on a
+separate database (`LEGACY_DB`, default `lupex_e2e_legacy`; dropped and created again on every run): a backend on the fresh
+database applies every migration, `legacy-addressed-reserve-seed.mjs` creates the wallet (USD 1000 + EUR 200) and the fund in
+USD through the API, the backend stops, `dotnet ef database update 20261223004605_DropFundDeadlineTargetDateCheck --context
+FundsDbContext` rolls the Funds schema back, psql writes two addressed positions with their journal in the old schema (250 USD
+on the USD account — reserve 300, release 50, no position id; 40 EUR on the EUR account — a legacy id), and the backend starts
+again and migrates them. The script leaves the backend running on `BACKEND_PORT` (5086) and writes the ids to
+`E2E_LEGACY_RESERVE_FILE` (default `/tmp/legacy-addressed-reserve.json`); without that variable the spec is skipped, so the
+normal runs and shards never depend on it. The script runs once per spec run (the spec releases a position). Needs dotnet-ef 8
+(`dotnet tool install --global dotnet-ef --version 8.0.11`), psql and the rates stub; stop your own backend on 5086 first:
+
+```bash
+cd frontend
+node e2e/support/rates-stub.mjs &
+export ASPNETCORE_ENVIRONMENT=Development E2E__ControllableClock=true \
+  ExchangeRates__FrankfurterBaseUrl=http://127.0.0.1:5967/v2/ PGHOST=localhost PGUSER=postgres PGPASSWORD=...
+bash e2e/support/legacy-addressed-reserve.sh
+npm start -- --port 4200 &   # if not running yet
+E2E_LEGACY_RESERVE_FILE=/tmp/legacy-addressed-reserve.json npx playwright test e2e/legacy-addressed-reserve.spec.ts --retries=0
+```
+
+CI runs it in shard 1 only, after the shard's own specs (steps «Legacy addressed reserve stand…» and «Browser check of the
+migrated legacy addressed reserve»; `STOP_EXISTING_BACKEND=1` stops the shard's backend first). The shard's database and the
+other shards are untouched.
+
 ### Вход через Google (#166, ADR-0033)
 
 Настоящий Google в e2e не используется. `google-sign-in.spec.ts` подменяет ответы `/auth/config`, `/auth/google/start`
@@ -146,6 +174,13 @@ fake-provider-спека пропускаются.
   then enters the same rate by hand (`PUT /exchange-rates/manual`, latest and of today). Every later refresh writes the same
   value — no retries, no waiting for quiet. The stub is reset after the file. Closes its funds at the end. One `login()` per
   scenario.
+- `legacy-addressed-reserve.spec.ts` — issue #161, «проверить существующий адресный резерв после миграции» on the legacy stand
+  (see «Legacy addressed reserve after the migration»; skipped without `E2E_LEGACY_RESERVE_FILE`). (1) After the migration the
+  fund has both positions: 250 USD on the USD account (it got an id) and 40 EUR on the EUR account (its legacy id kept); the fund
+  card shows the nominal, the label «<wallet> · USD» / «<wallet> · EUR» (the addressed account), no equivalent for the USD one and
+  the equivalent 43.2 USD of the EUR one (rates stub 1.08), as `GET /funds/{id}`. (2) «Снять резерв» → «<wallet> · EUR · EUR» 15
+  sends `{allocationId, amount}` of the EUR position; it becomes 25 EUR with the same id, the USD position stays 250 USD, the card
+  shows both. Runs serially, one `login()` per test.
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over

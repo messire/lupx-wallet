@@ -29,7 +29,7 @@ public sealed class ExchangeRateLookupTests
     public ExchangeRateLookupTests() =>
         _currencySet.GetPrimaryCurrencyIdAsync(Arg.Any<CancellationToken>()).Returns(Eur);
 
-    private ExchangeRateLookup CreateLookup() => new(_latest, _historical, _currencySet, TestBusinessDate.Utc);
+    private ExchangeRateLookup CreateLookup() => new(_latest, _historical, _currencySet, TestBusinessDate.Utc, new ExchangeRateRequestCache());
 
     [Fact]
     public async Task GetHistoricalRate_SameCurrency_ReturnsOneForTheRequestedDateWithoutReadingStorage()
@@ -91,8 +91,10 @@ public sealed class ExchangeRateLookupTests
         var parameterTypes = typeof(ExchangeRateLookup).GetConstructors().Single().GetParameters().Select(p => p.ParameterType).ToList();
 
         parameterTypes.Should().BeEquivalentTo(
-            [typeof(ILatestExchangeRateRepository), typeof(IHistoricalExchangeRateRepository), typeof(IWalletCurrencySet), typeof(IBusinessDateProvider)],
-            "the primary currency (for cross rates) is read from Wallets and today from the business-date port (ADR-0020 §1), never from the rate service");
+            [typeof(ILatestExchangeRateRepository), typeof(IHistoricalExchangeRateRepository), typeof(IWalletCurrencySet), typeof(IBusinessDateProvider),
+                typeof(ExchangeRateRequestCache)],
+            "the primary currency (for cross rates) is read from Wallets and today from the business-date port (ADR-0020 §1), never from the rate service; "
+            + "reads are memoised per request only (issue #174 R1)");
     }
 }
 
@@ -137,7 +139,7 @@ public sealed class RefreshSignalSubscribersTests
     [Fact]
     public async Task WalletDisplayCurrencyChanged_RequestsARefresh()
     {
-        await new WalletDisplayCurrencyChangedHandler(_signal).Handle(
+        await new WalletDisplayCurrencyChangedHandler(_signal, new ExchangeRateRequestCache()).Handle(
             new DomainEventNotification<WalletDisplayCurrencyChanged>(new WalletDisplayCurrencyChanged(
                 WalletId.New(), new CurrencyId(Guid.NewGuid()), new CurrencyId(Guid.NewGuid()))),
             CancellationToken.None);
@@ -148,7 +150,7 @@ public sealed class RefreshSignalSubscribersTests
     [Fact]
     public async Task PrimaryWalletChanged_RequestsARefresh()
     {
-        await new PrimaryWalletChangedHandler(_signal).Handle(
+        await new PrimaryWalletChangedHandler(_signal, new ExchangeRateRequestCache()).Handle(
             new DomainEventNotification<PrimaryWalletChanged>(new PrimaryWalletChanged(WalletId.New(), null)),
             CancellationToken.None);
 

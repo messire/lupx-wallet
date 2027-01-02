@@ -1,6 +1,8 @@
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Application;
 
+using Leg = LupexWallet.ExchangeRates.Application.ExchangeRateRequestCache.Leg;
+
 namespace LupexWallet.ExchangeRates.Application;
 
 /// <summary>A resolved pair rate: units of "to" per 1 unit of "from".</summary>
@@ -15,14 +17,18 @@ public sealed record ResolvedExchangeRate(decimal Rate, DateOnly RatesAsOfDate, 
 /// inverse; the date is the earlier of the two legs. Stored quotes to any other currency (left over from a former primary
 /// currency until the next refresh removes them, ADR-0004 §9) are never used (review W3 R5). The same for the history,
 /// with the closest stored rate on or before the date for each leg. No primary currency (no wallet) — no rate between
-/// different currencies. Reads the database only (ADR-0004 §8).
+/// different currencies. Reads the database only (ADR-0004 §8). The primary currency and every leg are read at most once
+/// per DI scope (<see cref="ExchangeRateRequestCache"/>, issue #174 R1); without a shared cache — once per resolver.
 /// </summary>
 public sealed class ExchangeRateResolver(
     ILatestExchangeRateRepository latestRepository,
     IHistoricalExchangeRateRepository historicalRepository,
     IWalletCurrencySet walletCurrencySet,
-    IBusinessDateProvider businessDateProvider)
+    IBusinessDateProvider businessDateProvider,
+    ExchangeRateRequestCache? cache = null)
 {
+    private readonly ExchangeRateRequestCache _cache = cache ?? new ExchangeRateRequestCache();
+
     public async Task<ResolvedExchangeRate?> GetLatestAsync(CurrencyId from, CurrencyId to, CancellationToken cancellationToken)
     {
         if (from == to)
@@ -30,17 +36,15 @@ public sealed class ExchangeRateResolver(
             return new ResolvedExchangeRate(1m, (await businessDateProvider.GetAsync(cancellationToken)).Today, IsCross: false);
         }
 
-        if (await walletCurrencySet.GetPrimaryCurrencyIdAsync(cancellationToken) is not { } primary)
+        if (await PrimaryAsync(cancellationToken) is not { } primary)
         {
             return null;
         }
 
-        var fromLeg = from == primary ? null : await latestRepository.FindAsync(from, primary, cancellationToken);
-        var toLeg = to == primary ? null : await latestRepository.FindAsync(to, primary, cancellationToken);
+        var fromLeg = from == primary ? null : await LatestLegAsync(from, primary, cancellationToken);
+        var toLeg = to == primary ? null : await LatestLegAsync(to, primary, cancellationToken);
 
-        return Combine(
-            from == primary, fromLeg is null ? null : (fromLeg.Rate.Rate, DateOf(fromLeg.FetchedAt)),
-            to == primary, toLeg is null ? null : (toLeg.Rate.Rate, DateOf(toLeg.FetchedAt)));
+        return Combine(from == primary, fromLeg, to == primary, toLeg);
     }
 
     public async Task<ResolvedExchangeRate?> GetHistoricalAsync(
@@ -51,17 +55,15 @@ public sealed class ExchangeRateResolver(
             return new ResolvedExchangeRate(1m, date, IsCross: false);
         }
 
-        if (await walletCurrencySet.GetPrimaryCurrencyIdAsync(cancellationToken) is not { } primary)
+        if (await PrimaryAsync(cancellationToken) is not { } primary)
         {
             return null;
         }
 
-        var fromLeg = from == primary ? null : await historicalRepository.FindClosestBeforeAsync(from, primary, date, cancellationToken);
-        var toLeg = to == primary ? null : await historicalRepository.FindClosestBeforeAsync(to, primary, date, cancellationToken);
+        var fromLeg = from == primary ? null : await HistoricalLegAsync(from, primary, date, cancellationToken);
+        var toLeg = to == primary ? null : await HistoricalLegAsync(to, primary, date, cancellationToken);
 
-        return Combine(
-            from == primary, fromLeg is null ? null : (fromLeg.Rate.Rate, fromLeg.RateDate),
-            to == primary, toLeg is null ? null : (toLeg.Rate.Rate, toLeg.RateDate));
+        return Combine(from == primary, fromLeg, to == primary, toLeg);
     }
 
     /// <summary>
@@ -88,7 +90,7 @@ public sealed class ExchangeRateResolver(
             return result;
         }
 
-        if (await walletCurrencySet.GetPrimaryCurrencyIdAsync(cancellationToken) is not { } primary)
+        if (await PrimaryAsync(cancellationToken) is not { } primary)
         {
             return result;
         }
@@ -110,35 +112,50 @@ public sealed class ExchangeRateResolver(
         return result;
     }
 
-    /// <summary>The closest stored rate of currency→primary on or before each date of the range (index = day offset).</summary>
-    private async Task<(decimal Rate, DateOnly Date)?[]> LegHistoryAsync(
-        CurrencyId currency, CurrencyId primary, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
-    {
-        var seed = await historicalRepository.FindClosestBeforeAsync(currency, primary, fromDate, cancellationToken);
-        var rows = await historicalRepository.ListRangeAsync(currency, primary, fromDate, toDate, cancellationToken);
-        var byDate = rows.ToDictionary(r => r.RateDate, r => (r.Rate.Rate, r.RateDate));
+    private Task<CurrencyId?> PrimaryAsync(CancellationToken cancellationToken) =>
+        _cache.GetPrimaryAsync(() => walletCurrencySet.GetPrimaryCurrencyIdAsync(cancellationToken));
 
-        var legs = new (decimal Rate, DateOnly Date)?[toDate.DayNumber - fromDate.DayNumber + 1];
-        (decimal Rate, DateOnly Date)? current = seed is null ? null : (seed.Rate.Rate, seed.RateDate);
-        for (var date = fromDate; date <= toDate; date = date.AddDays(1))
+    private Task<Leg?> LatestLegAsync(CurrencyId currency, CurrencyId primary, CancellationToken cancellationToken) =>
+        _cache.GetLatestLegAsync(currency, primary, async () =>
+            await latestRepository.FindAsync(currency, primary, cancellationToken) is { } quote
+                ? new Leg(quote.Rate.Rate, DateOf(quote.FetchedAt))
+                : null);
+
+    private Task<Leg?> HistoricalLegAsync(CurrencyId currency, CurrencyId primary, DateOnly date, CancellationToken cancellationToken) =>
+        _cache.GetHistoricalLegAsync(currency, primary, date, async () =>
+            await historicalRepository.FindClosestBeforeAsync(currency, primary, date, cancellationToken) is { } rate
+                ? new Leg(rate.Rate.Rate, rate.RateDate)
+                : null);
+
+    /// <summary>The closest stored rate of currency→primary on or before each date of the range (index = day offset).</summary>
+    private Task<Leg?[]> LegHistoryAsync(
+        CurrencyId currency, CurrencyId primary, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken) =>
+        _cache.GetRangeLegsAsync(currency, primary, fromDate, toDate, async () =>
         {
-            if (byDate.TryGetValue(date, out var row))
+            var seed = await HistoricalLegAsync(currency, primary, fromDate, cancellationToken);
+            var rows = await historicalRepository.ListRangeAsync(currency, primary, fromDate, toDate, cancellationToken);
+            var byDate = rows.ToDictionary(r => r.RateDate, r => new Leg(r.Rate.Rate, r.RateDate));
+
+            var legs = new Leg?[toDate.DayNumber - fromDate.DayNumber + 1];
+            var current = seed;
+            for (var date = fromDate; date <= toDate; date = date.AddDays(1))
             {
-                current = row;
+                if (byDate.TryGetValue(date, out var row))
+                {
+                    current = row;
+                }
+
+                legs[date.DayNumber - fromDate.DayNumber] = current;
             }
 
-            legs[date.DayNumber - fromDate.DayNumber] = current;
-        }
-
-        return legs;
-    }
+            return legs;
+        });
 
     /// <summary>
     /// from→to through the primary currency P: X→P is the leg itself (a stored quote, not cross), P→X its inverse,
     /// otherwise leg(from) / leg(to) with the earlier date. null when a needed leg is missing.
     /// </summary>
-    private static ResolvedExchangeRate? Combine(
-        bool fromIsPrimary, (decimal Rate, DateOnly Date)? fromLeg, bool toIsPrimary, (decimal Rate, DateOnly Date)? toLeg)
+    private static ResolvedExchangeRate? Combine(bool fromIsPrimary, Leg? fromLeg, bool toIsPrimary, Leg? toLeg)
     {
         if (toIsPrimary)
         {

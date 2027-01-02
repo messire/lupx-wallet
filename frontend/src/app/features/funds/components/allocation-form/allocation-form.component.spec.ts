@@ -133,17 +133,20 @@ describe('AllocationFormComponent', () => {
       expect(emitted).toEqual({ walletId: 'w-1', accountId: null, currencyId: GBP, amount: '100' });
     });
 
-    it('an addressed reserve takes the account currency by default and is checked against the account free funds', () => {
+    it('an addressed reserve takes the account currency by default, shows the account free funds and is not limited by them', () => {
+      // ADR-0032 §3 / §5 example 2: the account's free funds are net of the whole-wallet reserves it covers now; those move to
+      // other accounts, so only the server's coverage check decides (409).
       create();
       component.form.patchValue({ walletId: 'w-1', accountId: 'acc-usd', amount: '100.01' });
       fixture.detectChanges();
 
       expect(component.form.controls.currencyId.value).toBe(USD);
       expect(component.availableHint()).toBe('Свободно на счёте: 100.00 USD');
+      expect(component.amountError()).toBeNull();
       component.submit();
-      expect(emitted).toBeUndefined();
-      expect(component.amountError()).toBe('Не больше свободных средств счёта (100.00 USD)');
+      expect(emitted).toEqual({ walletId: 'w-1', accountId: 'acc-usd', currencyId: USD, amount: '100.01' });
 
+      emitted = undefined;
       component.form.controls.amount.setValue('100');
       component.submit();
       expect(emitted).toEqual({ walletId: 'w-1', accountId: 'acc-usd', currencyId: USD, amount: '100' });

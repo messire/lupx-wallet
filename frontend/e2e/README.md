@@ -114,6 +114,17 @@ fake-provider-спека пропускаются.
   «Взносы» tab; `GET /reporting/fund-contributions`, `/funds/contribution-executions`, `/funds/{id}/reserve-plans` answer 404;
   the reserve is released without a plan (`reserved` = 0). Closes the fund at the end. One `login()`. (Replaces
   `fund-strategies.spec.ts` of R3, removed with the contribution schedules.)
+- `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, rates entered by hand
+  (`PUT /exchange-rates/manual`, EUR → USD, latest and of today; the file runs serially, each scenario sets its rate; works with
+  either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at «Весь кошелёк» (the
+  default with one account): coverage 330 USD, «Свободно» 670 USD at 1.10 and 655 USD at 1.15; the nominal 300 EUR, the
+  position id and the fund audit are unchanged. (2) USD 1000 + EUR 500 (account added through the API), «Весь кошелёк» 700 EUR:
+  coverage 500 EUR + 220 USD, free 780; an addressed 100 EUR on the EUR account (whose free is 0 — the general coverage moves)
+  gives 400 EUR + 330 USD, free 670, account rows EUR 500 / USD 330; «Снять резерв» by position releases the addressed one
+  (`allocationId`), back to 500 EUR + 220 USD, free 780. (3) USD 340, 300 EUR: a fund expense of 110 USD releases 100 EUR;
+  after 1.10 → 1.15 the deletion of the expense restores exactly 100 EUR (nominal 300), «Свободно» −5 USD and «Дефицит
+  обеспечения» 5 USD (`generalDeficit` 5); a second deletion changes nothing. Every wallet figure is reconciled with
+  `GET /reporting/free-funds`. Closes its funds at the end. One `login()`.
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over

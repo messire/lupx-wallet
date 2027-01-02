@@ -73,8 +73,9 @@ type RateState =
  * an amount and a currency: «Счёт» is optional and «Весь кошелёк» by default (even with one account); the currency defaults to
  * the primary account's (or the chosen account's) until the user picks one, and needs no account of it. Changing the wallet
  * resets an account of another wallet. A release names the position by id and is in the position currency. The amount is
- * shown converted into the fund currency at the current rate. Known limits (account free funds, wallet free funds in its
- * currency, the position nominal) are checked here; the server re-checks the coverage of ADR-0032 §3 (409).
+ * shown converted into the fund currency at the current rate. Known limits (wallet free funds in its currency, the position
+ * nominal) are checked here; the account's free funds are only shown — whole-wallet reserves it covers may move (ADR-0032 §3);
+ * the server re-checks the coverage of ADR-0032 §3 (409).
  */
 @Component({
   selector: 'app-allocation-form',
@@ -144,9 +145,16 @@ export class AllocationFormComponent implements OnInit {
   /** The current rate position currency → fund currency, when they differ. */
   readonly rateState = signal<RateState>({ status: 'none' });
 
+  /**
+   * The limit the amount is checked against here. An addressed reserve is not limited by the account's free funds: they are
+   * net of the parts of whole-wallet reserves the account covers now, and those parts move to other accounts (ADR-0032 §3,
+   * example 2 of §5) — only the server's coverage check knows whether they can (409).
+   */
+  private readonly checkedLimit = computed(() => (this.mode() === 'reserve' && this.selectedAccount() ? null : this.limit()));
+
   private readonly notMoreThanAvailable: ValidatorFn = (control): ValidationErrors | null => {
     const value = String(control.value ?? '').trim();
-    const limit = this.limit();
+    const limit = this.checkedLimit();
     if (!limit || !value || !isValidAmount(value)) {
       return null;
     }
@@ -170,7 +178,7 @@ export class AllocationFormComponent implements OnInit {
     controls.positionId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.positionId.set(id));
     controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
     effect(() => {
-      this.limit();
+      this.checkedLimit();
       this.form.controls.amount.updateValueAndValidity({ emitEvent: false });
     });
     effect(() => {
@@ -347,12 +355,7 @@ export class AllocationFormComponent implements OnInit {
   amountError(): string | null {
     const limit = this.limit();
     const available = limit ? `${formatAmount(limit.amount, limit.code)} ${limit.code}`.trim() : '';
-    const moreThan =
-      this.mode() === 'release'
-        ? `Не больше резерва (${available})`
-        : this.selectedAccount()
-          ? `Не больше свободных средств счёта (${available})`
-          : `Не больше свободных средств кошелька (${available})`;
+    const moreThan = this.mode() === 'release' ? `Не больше резерва (${available})` : `Не больше свободных средств кошелька (${available})`;
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
       amount: 'Сумма — число или выражение, например 1234.56 или 100+50',

@@ -127,6 +127,20 @@ fake-provider-спека пропускаются.
   «Взносы» tab; `GET /reporting/fund-contributions`, `/funds/contribution-executions`, `/funds/{id}/reserve-plans` answer 404;
   the reserve is released without a plan (`reserved` = 0). Closes the fund at the end. One `login()`. (Replaces
   `fund-strategies.spec.ts` of R3, removed with the contribution schedules.)
+- `wallets-layout.spec.ts` — issue #163, the list + detail panel of «Кошельки». Serial; seeds wallets through the API (1000 USD,
+  340 USD, a long name with a large EUR amount, …) and a Goal fund in EUR with a whole-wallet reserve of 300 EUR on two of them,
+  sets EUR → USD as `wallet-reserves.spec.ts` does (at the rates stub, a barrier refresh, then by hand; without
+  `E2E_RATES_STUB_URL` a local run skips the panel-numbers test only, CI fails it). Panel numbers: «Свободно» 670 → 655 USD at 1.10 → 1.15 and a deficit of
+  5 USD at 340 USD, the position (the shared `app-reserve-positions` of the fund card: «Фонд · весь кошелёк», «Номинал»,
+  «Покрыто», «Не хватает»), reconciled with `GET /reporting/free-funds`. Selection: the first row on entry, click and ArrowDown
+  without a dialog, reload and a theme switch keep it. Layout in every theme of the registry (`src/app/themes/themes.json`, 8;
+  `E2E_THEMES`, comma-separated, only narrows the run) at 1440/768/390 × 900 — 24 combinations in a plain CI run, each opened
+  at its size after the theme, the fonts and the data: split at 1440, the narrow drawer returns focus to its row, no
+  horizontal scroll, no clipped amounts, nothing under the bottom bar, at least one row on the first screen at 1440. With
+  `E2E_SCREENSHOT_DIR` set: per combination the first screen `wallets-<theme>-<width>.png` (plus `-end`, and `-detail` of the
+  narrow drawer) and the measurements `wallets-<theme>-<width>.json` (page scroll width, clipped/outside amounts, bottom bar
+  top and content bottom, rows total / fully visible on the first screen). Archives the wallets and closes the fund at the
+  end. One `login()`.
 - `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, against the rates stub (see above; the
   file runs serially; works with either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at
   «Весь кошелёк» (the default with one account): coverage 330 USD, «Свободно» 670 USD at 1.10 and 655 USD at 1.15; the nominal
@@ -140,7 +154,9 @@ fake-provider-спека пропускаются.
   too: nominal 300 EUR, «Покрыто» 330 USD at 1.10 and 345 USD at 1.15, the fund detail, «Не хватает» in (3). (4) A fund in JPY
   (listed by the stub without a rate): «Нет курса EUR → JPY 300 EUR», no equivalent and no zero, the fund total leaves the
   position out (`missingRateCurrencyIds` = [EUR]); the coverage in USD follows the rate. (5) A fund in GBP (rate 1.25): the
-  equivalent 264 GBP at 1.10 and 276 GBP at 1.15, nothing missing. Rates: `setEurUsdRate` sets EUR → USD at the stub, waits for a
+  equivalent 264 GBP at 1.10 and 276 GBP at 1.15, nothing missing. In (4) and (5) the wallet panel of «Кошельки» (#163) shows
+  the position with exactly the fund card's «term amount» pairs (one source: the same allocation through `app-reserve-positions`)
+  — «Нет курса» for JPY, «Эквивалент» for GBP. Rates: `setEurUsdRate` sets EUR → USD at the stub, waits for a
   barrier (a throw-away wallet signals a background refresh; the background passes run one after another and each starts with
   `GET /v2/currencies`, so once the stub has served it after the change, no pass that read the previous rate can still write),
   then enters the same rate by hand (`PUT /exchange-rates/manual`, latest and of today). Every later refresh writes the same
@@ -232,7 +248,11 @@ fake-provider-спека пропускаются.
   a category «Обязательная категория» (badge in the list); at 390 px «Бюджеты в прогнозе» of the current month shows the
   overlap of the EUR and USD budgets, an explicit choice is saved and reset back to all budgets (limits removed at the end).
   One `login()` per test.
-- `wallet-drag-transfer.spec.ts` — issue #128 / UC-16: a wallet card dragged onto another opens the shared «Новый перевод» form with both wallets, with real input in every theme of the registry — mouse (`page.mouse` down → steps → up) at 1440 px and touch (CDP `Input.dispatchTouchEvent`, `hasTouch`, 390 px: long press + move); cancel sends no `POST /transfers`, saving USD → RUB sends exactly one; drop on itself / outside the cards / Escape open nothing, click opens the wallet, right click and a long press without a move open the menu, a swipe scrolls, an archived card does not drag, a theme switch during a drag leaves no ghost (the switch goes through the dev-server `ng` debug API, so the spec needs `ng serve`). Seeds three active wallets (EUR, USD, RUB, `displayOrder` below every earlier run) and an archived one through the API and removes (or, with history, archives) them afterwards. One form login per worker (20 scenarios).
+- `wallet-card-menu.spec.ts` — the «···» menu of a wallet row: mouse and keyboard open it, Escape and an outside click close it,
+  focus returns to the trigger, «Изменить»/«Удалить» hand over to the form/dialog, only one menu at a time. The compact rows
+  of #163 stand one under another, so an open popover can cover the neighbouring trigger: the scenario opens first the menu
+  whose popover leaves the other trigger free and, if both cover (a short viewport), opens the second from the keyboard.
+- `wallet-drag-transfer.spec.ts` — issue #128 / UC-16: a wallet card dragged onto another opens the shared «Новый перевод» form with both wallets, with real input in every theme of the registry — mouse (`page.mouse` down → steps → up) at 1440 px and touch (CDP `Input.dispatchTouchEvent`, `hasTouch`, 390 px: long press + move); cancel sends no `POST /transfers`, saving USD → RUB sends exactly one; drop on itself / outside the cards / Escape open nothing, click opens the wallet, right click and a long press without a move open the menu, a swipe scrolls (on a fresh database the compact rows of #163 fit 390 × 844, so that scenario adds rows after the seed until the page scrolls ≥ 400 px below it), an archived card does not drag, a theme switch during a drag leaves no ghost (the switch goes through the dev-server `ng` debug API, so the spec needs `ng serve`). Seeds three active wallets (EUR, USD, RUB, `displayOrder` below every earlier run) and an archived one through the API and removes (or, with history, archives) them afterwards. One form login per worker (20 scenarios).
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,

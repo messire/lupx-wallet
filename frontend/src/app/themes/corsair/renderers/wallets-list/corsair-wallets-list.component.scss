@@ -1,5 +1,8 @@
 @use '../../ui/corsair';
 
+/* Corsair `wallets.list` (#163): «Сундуки казны» as compact parchment rows — a small chest with the wallet's pennant,
+   display-font name with badges, balance, «···». The selected row gets the brass edge; a confirmed write a glint. */
+
 :host {
   display: block;
   min-width: 0;
@@ -9,33 +12,27 @@
 @include corsair.buttons;
 
 .chests {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: var(--lw-panel-gap);
+  container: crs-chests / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* The card is a parchment sheet (theme.scss `.wallet-card`); the whole card opens the detail through the name link. */
+/* The row is a parchment sheet (theme.scss `.wallet-card`); the whole row opens the detail through the name link. */
 .chest-card {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
-  padding: 16px 18px;
+  min-height: 52px;
+  padding: 6px 6px 6px 12px;
   touch-action: pan-y;
-  transition: box-shadow var(--lw-motion-fast) ease-out, transform var(--lw-motion-fast) ease-out;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 5px;
-    border: 1px solid rgba(122, 84, 16, .3);
-    border-radius: 2px;
-    pointer-events: none;
-  }
+  transition: box-shadow var(--lw-motion-fast) ease-out;
 
   &:hover {
     box-shadow: var(--lw-shadow), 0 0 0 1.5px var(--cs-edge);
@@ -49,45 +46,48 @@
 .chest-card.is-archived {
   background: repeating-linear-gradient(-45deg, rgba(110, 90, 62, .06) 0 8px, transparent 8px 16px), var(--cs-grain), #e4d8bd;
 
-  .cc-bal strong {
+  .wallet-card__balance {
     color: var(--cs-ink-2);
   }
 }
 
 .chest-card.is-selected {
-  box-shadow: var(--lw-shadow), inset 0 0 0 2px var(--cs-brass-ink);
+  box-shadow: var(--lw-shadow), inset 4px 0 0 var(--cs-brass-ink), inset 0 0 0 2px var(--cs-brass-ink);
 }
 
 .chest-card.is-draggable {
-  cursor: grab;
+  -webkit-touch-callout: none;
 }
 
 .chest-card.is-drag-source {
-  opacity: .55;
+  opacity: .5;
 }
 
 .chest-card.is-drop-target {
-  box-shadow: var(--lw-shadow), 0 0 0 3px var(--cs-transfer);
+  box-shadow: var(--lw-shadow), inset 0 0 0 3px var(--cs-brass-ink);
 }
 
 .chest-card.is-drop-blocked {
-  box-shadow: var(--lw-shadow), 0 0 0 3px var(--cs-neg);
+  opacity: .7;
+  outline: 2px dashed var(--cs-ink-2);
+  outline-offset: -4px;
 }
 
-.cc-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.chests.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .cc-id {
-  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   min-width: 0;
 }
 
 .wallet-card__name {
-  margin: 0;
-  font: 800 20px/1.15 var(--cs-display);
+  font: 800 16px/1.2 var(--cs-display);
   overflow-wrap: anywhere;
 }
 
@@ -95,7 +95,7 @@
   color: var(--cs-ink);
   text-decoration: none;
 
-  /* The whole card is clickable (no button nested in a link: the menu sits above this layer). */
+  /* The whole row is clickable (no button nested in a link: the menu sits above this layer). */
   &::after {
     content: '';
     position: absolute;
@@ -114,117 +114,55 @@
   }
 }
 
-.cc-type {
-  margin: 2px 0 0;
-  color: var(--cs-ink-2);
-  font-size: 13.5px;
-}
-
 .cc-badges {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin: 5px 0 0;
-}
-
-.hexcode {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: 2px;
-  color: var(--cs-ink-2);
-  font: 500 12px ui-monospace, 'DejaVu Sans Mono', monospace;
 }
 
 .cc-flag {
-  display: inline-block;
-  margin-top: 4px;
   color: var(--cs-brass-ink);
   font-size: 12.5px;
   font-weight: 700;
 }
 
+.wallet-card__balance {
+  font: 800 17px var(--cs-display);
+  text-align: right;
+  white-space: nowrap;
+}
+
 .wallet-card__menu {
   position: relative;
   z-index: 1;
-  margin: -4px -6px 0 0;
 }
 
-.cc-bal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 10px;
-  margin-top: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--cs-rule);
-
-  > span {
-    color: var(--cs-ink-2);
-    font-size: 13px;
+@container crs-chests (max-width: 440px) {
+  .chest-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'chest id menu'
+      'chest bal menu';
+    row-gap: 2px;
   }
 
-  strong {
-    font: 800 25px var(--cs-display);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-
-.accounts {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 6px 8px;
-  border: 1px dashed var(--cs-rule);
-  border-radius: 4px;
-  list-style: none;
-  font-size: 14px;
-
-  li {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
+  crs-chest {
+    grid-area: chest;
   }
 
-  .is-archived {
-    color: var(--cs-ink-2);
-  }
-}
-
-.cc-split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 0;
-
-  div {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
+  .cc-id {
+    grid-area: id;
   }
 
-  dt {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--cs-ink-2);
-    font-size: 13px;
+  .wallet-card__balance {
+    grid-area: bal;
+    text-align: left;
   }
 
-  dd {
-    margin: 0;
-    font-weight: 700;
-    font-size: 15.5px;
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .wallet-card__menu {
+    grid-area: menu;
   }
-}
-
-.warnbox {
-  margin: 0;
 }
 
 /* A confirmed write touched this chest: a brass glint (motion full). */

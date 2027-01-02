@@ -14,6 +14,8 @@ import { WalletFreeFunds } from '../../../../data-access/reporting/reporting-api
 import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
+import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
+import { reservePositionView } from '@shared/ui/reserve-positions/reserve-position-view';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import {
   OperationRow,
@@ -25,7 +27,18 @@ import {
   transferSideForWallet,
 } from '@shared/transfers/transfer-rows';
 import { ThemeSlotComponent } from '../../../../core/theme/theme-slot.component';
-import { WalletAccountActionEvent, WalletMenuAction, accountActionFor, isoDate, walletAccentColor, walletIcon } from '../../wallets.models';
+import {
+  WalletAccountActionEvent,
+  WalletMenuAction,
+  WalletReservePosition,
+  WalletReservePositions,
+  WalletShare,
+  accountActionFor,
+  isoDate,
+  walletAccentColor,
+  walletIcon,
+} from '../../wallets.models';
+import { ReserveMissingRate } from '../../../../data-access/reporting/financial-plan.models';
 import {
   WalletDetailAccountViewModel,
   WalletDetailIntent,
@@ -58,8 +71,9 @@ const VISIBLE_ROWS = 8;
 const PAGE_LIMIT = 100;
 
 /**
- * Wallet detail (UI v2, docs/design/v2/03 §3.1 «Деталь»), opened from a card as an in-page drawer
- * (`/wallets?wallet=<id>`): the routes file is outside the wallet feature, see implementation-status W3.
+ * Wallet detail (UI v2, docs/design/v2/03 §3.1 «Деталь»): the panel of the selected wallet beside the rows (#163), or
+ * the drawer over the list on a narrow screen (`/wallets?wallet=<id>`; the routes file is outside the wallet feature).
+ * A quick switch between wallets never shows a late answer: a new wallet cancels the requests in flight (load()).
  *
  * Reads only existing endpoints: `GET /wallets/{id}` (R4 — also works for an archived wallet that is
  * not in the current list; with its accounts, ADR-0012 §1), `GET /wallets/{id}/display-balance-history`
@@ -86,6 +100,12 @@ export class WalletDetailComponent {
   private readonly referenceDataService = inject(ReferenceDataApiService);
 
   readonly walletId = input.required<string>();
+  /** #163: `panel` beside the rows (names the wallet itself) or `drawer` over the list on a narrow screen. */
+  readonly layout = input<'panel' | 'drawer'>('drawer');
+  /** #163: the wallet's share in the summary, null when there is no correct figure (then nothing is shown). */
+  readonly share = input<WalletShare | null>(null);
+  /** #163: the reserve positions of this wallet (the page reads the funds once for every wallet). */
+  readonly reservePositions = input<WalletReservePositions>({ status: 'loading', partial: false, positions: [] });
   /** Bumped by the page after a mutation of this wallet, to re-read it. */
   readonly reloadKey = input(0);
   /** This wallet's entry of `GET /reporting/free-funds`, `null` when the report has none for it. */
@@ -192,6 +212,7 @@ export class WalletDetailComponent {
     const operations = this.operations();
     const history = this.history();
     return {
+      layout: this.layout(),
       status: state.data ? 'success' : state.status,
       error: state.error,
       refreshing: !!state.data && state.status === 'loading',
@@ -383,6 +404,13 @@ export class WalletDetailComponent {
         status: this.freeFundsStatus(),
         values: funds ? { reservedText: this.money(funds.reserved), freeText: this.money(funds.free), freeNegative: this.isNegative(funds.free) } : null,
         deficitText: funds && this.hasDeficit() ? this.money(funds.deficit) : null,
+        missingRates: (funds?.reserveMissingRates ?? []).map((pair) => this.missingRateText(pair)),
+      },
+      share: this.share(),
+      reserves: {
+        status: this.reservePositions().status,
+        partial: this.reservePositions().partial,
+        positions: this.reservePositions().positions.map((position) => this.positionView(wallet, position)),
       },
       accounts: this.accounts().map((account) => this.accountView(wallet, account)),
       links: {
@@ -411,6 +439,24 @@ export class WalletDetailComponent {
       action: accountActionFor(wallet, account),
       statedBalance: { path: '/operations', query: { create: 'stated-balance', walletId: wallet.id, accountId: account.id } },
     };
+  }
+
+  /**
+   * A reserve position through the mapping of the fund card (`reservePositionView`, #161): the same nominal, equivalent,
+   * coverage, shortfall and missing pairs in both places. The label names the fund and the target: «Отпуск · весь
+   * кошелёк» (ADR-0032 §2: a whole-wallet position stays so even when one account covers it) or «Отпуск · USD».
+   */
+  private positionView(wallet: Wallet, position: WalletReservePosition): ReservePositionViewModel {
+    const allocation = position.allocation;
+    const account = allocation.accountId ? wallet.accounts.find((candidate) => candidate.id === allocation.accountId) : undefined;
+    const target = allocation.accountId === null ? 'весь кошелёк' : this.codeOf(account?.currencyId ?? allocation.amount.currencyId) ?? '';
+    const label = target ? `${position.fundName} · ${target}` : position.fundName;
+    return reservePositionView(allocation, position.fundCurrencyId, label, (id) => this.codeOf(id) ?? '');
+  }
+
+  /** «EUR → USD: 300.00 EUR» — the pair without a current rate and the affected amount (in the «from» currency). */
+  private missingRateText(pair: ReserveMissingRate): string {
+    return `${this.codeOf(pair.fromCurrencyId) ?? '?'} → ${this.codeOf(pair.toCurrencyId) ?? '?'}: ${this.money(pair.amount)}`;
   }
 
   private operationView(row: OperationRow): WalletDetailOperationViewModel {

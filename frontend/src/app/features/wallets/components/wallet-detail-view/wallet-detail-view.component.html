@@ -11,7 +11,7 @@
   </app-loading-state>
 } @else {
   @let w = model.wallet;
-  <div class="detail" [style.--wallet-accent]="w.color">
+  <div class="detail" [class.detail--panel]="model.layout === 'panel'" [style.--wallet-accent]="w.color">
     <header
       class="detail__head"
       data-wallet-header
@@ -26,12 +26,15 @@
     >
       <span class="detail__icon" [class.detail__icon--custom]="w.color"><app-icon [name]="w.icon" [size]="24" /></span>
       <div class="detail__title-block">
+        @if (model.layout === 'panel') {
+          <h2 class="detail__name">{{ w.name }}</h2>
+        }
         <p class="detail__meta">
           {{ w.typeName }}@if (w.typeName && w.currencyCode) {<span aria-hidden="true"> · </span>}@if (w.currencyCode) {<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span>{{ w.currencyCode }}</span>}
         </p>
         <div class="detail__badges">
           @if (w.isPrimary) {
-            <app-badge tone="accent">Основной</app-badge>
+            <app-badge tone="accent" data-testid="primary-wallet">Основной кошелёк</app-badge>
           }
           @if (w.isArchived) {
             <app-badge tone="neutral">Архивный</app-badge>
@@ -55,22 +58,41 @@
         }
       </div>
       @let funds = w.funds.values;
-      <div class="metric">
-        <p class="metric__label">Резерв</p>
-        @if (funds) {
-          <p class="metric__value metric__value--small">{{ funds.reservedText }}</p>
-        } @else {
-          <p class="metric__value metric__value--small metric__value--muted">{{ w.funds.status === 'loading' ? 'Загрузка…' : 'нет данных' }}</p>
+      <dl class="detail__lines">
+        <div class="line">
+          <dt>Резерв</dt>
+          @if (funds) {
+            <dd class="line__value">{{ funds.reservedText }}</dd>
+          } @else {
+            <dd class="line__value line__value--muted">{{ w.funds.status === 'loading' ? 'Загрузка…' : 'нет данных' }}</dd>
+          }
+        </div>
+        <div class="line">
+          <dt>Свободно</dt>
+          @if (funds) {
+            <dd class="line__value" [class.amount--negative]="funds.freeNegative">{{ funds.freeText }}</dd>
+          } @else {
+            <dd class="line__value line__value--muted">{{ w.funds.status === 'loading' ? 'Загрузка…' : 'нет данных' }}</dd>
+          }
+        </div>
+        @if (w.funds.deficitText) {
+          <div class="line line--danger">
+            <dt>Дефицит обеспечения</dt>
+            <dd class="line__value">{{ w.funds.deficitText }}</dd>
+          </div>
         }
-      </div>
-      <div class="metric">
-        <p class="metric__label">Свободно</p>
-        @if (funds) {
-          <p class="metric__value metric__value--small" [class.amount--negative]="funds.freeNegative">{{ funds.freeText }}</p>
-        } @else {
-          <p class="metric__value metric__value--small metric__value--muted">{{ w.funds.status === 'loading' ? 'Загрузка…' : 'нет данных' }}</p>
+        @if (w.share; as share) {
+          <div class="line">
+            <dt>Доля общего баланса</dt>
+            <dd class="line__value">{{ share.percentText }}</dd>
+          </div>
+          <div class="share-track" aria-hidden="true"><i [style.width.%]="share.percent"></i></div>
+          <div class="line">
+            <dt>Остальные кошельки</dt>
+            <dd class="line__value">{{ share.restText }}</dd>
+          </div>
         }
-      </div>
+      </dl>
     </section>
 
     @if (w.excludedAccountCodes.length > 0) {
@@ -79,17 +101,14 @@
         <span>Баланс неполный: нет курса к {{ w.currencyCode }} — не учтены счета {{ w.excludedAccountCodes.join(', ') }}.</span>
       </p>
     }
-
-    @if (w.funds.deficitText) {
-      <p class="notice notice--danger" role="status">
+    @if (w.funds.missingRates.length > 0) {
+      <p class="notice notice--warning" role="status">
         <app-icon name="alert" [size]="16" />
-        <span>Дефицит обеспечения резервов: {{ w.funds.deficitText }}. Расходы не блокируются, но резервы фондов покрыты не полностью.</span>
+        <span>Нет курса для резерва: {{ w.funds.missingRates.join('; ') }}.</span>
       </p>
     }
     @if (!funds && (w.funds.status === 'no-primary' || w.funds.status === 'error')) {
-      <p class="notice">
-        {{ w.funds.status === 'no-primary' ? 'Резерв и свободные средства появятся после назначения основного кошелька.' : 'Не удалось загрузить резервы и свободные средства.' }}
-      </p>
+      <p class="notice">{{ w.funds.status === 'no-primary' ? 'Нет основного кошелька.' : 'Не удалось загрузить резервы.' }}</p>
     }
 
     @if (!w.isArchived) {
@@ -104,8 +123,6 @@
           Указать баланс
         </a>
       </nav>
-    } @else {
-      <p class="notice">Кошелёк в архиве: история доступна для просмотра, новые операции из этой панели не предлагаются.</p>
     }
 
     <section class="detail__section" aria-labelledby="wallet-detail-accounts">
@@ -120,7 +137,6 @@
       @if (model.accountNotice; as message) {
         <app-toast [message]="message" tone="success" (dismissed)="dismiss('account')" />
       }
-      <p class="muted small">Счёт — часть кошелька в одной валюте. Расход, которому не хватает денег своего счёта, добирается с других счетов по курсу.</p>
       <ul class="account-list">
         @for (account of w.accounts; track account.id) {
           <li class="account" [class.account--archived]="account.archived" [attr.data-account-id]="account.id">
@@ -128,7 +144,7 @@
               <span class="account__title">
                 <span class="account__code">{{ account.currencyCode }}</span>
                 @if (account.primary) {
-                  <app-badge tone="accent" data-testid="primary-account">Основной</app-badge>
+                  <app-badge tone="accent" data-testid="primary-account">Основной счёт</app-badge>
                 }
                 @if (account.archived) {
                   <app-badge tone="neutral">Архивный</app-badge>
@@ -162,6 +178,33 @@
           </li>
         }
       </ul>
+    </section>
+
+    <section class="detail__section" aria-labelledby="wallet-detail-reserve">
+      <div class="detail__section-head">
+        <h3 class="detail__section-title" id="wallet-detail-reserve">Резервы</h3>
+        <a class="link" [routerLink]="w.links.funds.path" [queryParams]="w.links.funds.query">Фонды <app-icon name="chevron" [size]="16" /></a>
+      </div>
+      @let reserves = w.reserves;
+      @switch (reserves.status) {
+        @case ('loading') {
+          <app-loading-state label="Загрузка резервов…"><app-skeleton height="44px" /></app-loading-state>
+        }
+        @case ('error') {
+          <p class="muted">Не удалось загрузить резервы фондов.</p>
+        }
+        @default {
+          @if (reserves.positions.length === 0) {
+            <p class="muted">Резервов нет.</p>
+          } @else {
+            <!-- The same list as the fund card (#161): one mapping, one component — the same figures in both places. -->
+            <app-reserve-positions class="reserve-list" [positions]="reserves.positions" label="Резервы кошелька" />
+            @if (reserves.partial) {
+              <p class="muted small">Показаны резервы не всех фондов.</p>
+            }
+          }
+        }
+      }
     </section>
 
     <section class="detail__section" aria-labelledby="wallet-detail-ops">
@@ -223,9 +266,6 @@
           @if (hist.points.length === 0) {
             <p class="muted">За последние {{ model.windowDays }} дней баланс не менялся.</p>
           } @else {
-            @if (w.accounts.length > 1) {
-              <p class="muted small">Баланс каждого счёта пересчитан в {{ w.currencyCode }} по курсу своей даты.</p>
-            }
             <table class="history-table">
               <caption class="visually-hidden">Баланс на конец дня за последние {{ model.windowDays }} дней</caption>
               <thead>
@@ -251,14 +291,6 @@
           }
         }
       }
-    </section>
-
-    <section class="detail__section" aria-labelledby="wallet-detail-reserve">
-      <h3 class="detail__section-title" id="wallet-detail-reserve">Резервы</h3>
-      <p class="muted small">
-        Резерв кошелька — сумма, отложенная в фонды; фактический баланс он не меняет.
-        <a class="link link--inline" [routerLink]="w.links.funds.path" [queryParams]="w.links.funds.query">Фонды</a>
-      </p>
     </section>
 
     <section class="detail__section detail__section--settings" aria-labelledby="wallet-detail-settings">

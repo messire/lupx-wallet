@@ -1,14 +1,19 @@
 import { IconName } from '@shared/ui/icon/icon.component';
 
 /**
- * Slot `wallets.list` — the wallet cards of «Кошельки» (docs/design/v2/03 §3.1, ADR-0012, ADR-0015 §4).
- * Owner: pages/wallets-page/WalletsComponent (tabs, loading/error/empty states, the «···» popover, detail drawer,
- * forms, drag-to-transfer state and the transfer dialog). Default renderer: components/wallets-list/WalletsListComponent.
+ * Slot `wallets.list` — the wallet rows of «Кошельки» (docs/design/v2/03 §3.1, ADR-0012, ADR-0015 §4; issue #163: a
+ * compact list — icon, name, marks, the balance in the wallet currency, «···»; free/reserve and accounts are in the
+ * detail panel beside it). The selected row (`selected`) is marked with `aria-current` and its theme's accent.
+ * Owner: pages/wallets-page/WalletsComponent (tabs, loading/error/empty states, the «···» popover, the detail panel /
+ * narrow overlay and the selection, forms, drag-to-transfer state and the transfer dialog). Default renderer:
+ * components/wallets-list/WalletsListComponent.
  *
  * Amounts are formatted server values (ADR-0005), each in its own currency. The wallet colour is user data: show it
  * only as a swatch/line with a contrasting ring, never as text colour (ADR-0015 §6).
  *
  * DOM contract the owner relies on (keep it in a theme renderer, or the feature degrades):
+ * - the wallet name is a link `a[href]` to `?wallet=<id>` (the selection; the owner focuses it after ArrowUp/ArrowDown
+ *   and when the narrow overlay closes);
  * - each card element carries the shared `WalletCardGestureDirective` (`[lwWalletCard]="wallet.id"
  *   (lwWalletCardIntent)="action.emit($event)"`, wallet-card-gesture.directive.ts): it sets `data-wallet-id` and the
  *   marker `data-wallet-card` (the owner's drop target lookup by `elementFromPoint` — never a renderer's own class,

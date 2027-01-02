@@ -6,6 +6,7 @@ import { environment } from '../../../../../environments/environment';
 import { FreeFunds } from '../../../../data-access/reporting/reporting-api.models';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
+import { drainReservePositions } from './wallets-page.testing';
 import { WalletsComponent } from './wallets-page.component';
 import { walletContextMenuEntries } from '../../wallets.models';
 import { isContextMenuSeparator } from '@shared/ui/context-menu/context-menu.models';
@@ -106,12 +107,15 @@ describe('WalletsComponent — wallet context menu', () => {
   });
 
   afterEach(() => {
+    drainReservePositions(httpMock);
     httpMock.verify();
     vi.useRealTimers();
   });
 
   function create(wallets: Wallet[] = [card, cash, euro]): ComponentFixture<WalletsComponent> {
     const fixture = TestBed.createComponent(WalletsComponent);
+    // A narrow content area: the list and the detail drawer (the split layout of #163 is covered by wallets-page.layout.spec.ts).
+    fixture.componentInstance.contentWidth.set(600);
     fixture.detectChanges();
     httpMock.expectOne(`${api}/reporting/free-funds`).flush(funds);
     httpMock.expectOne((r) => r.url === `${api}/wallets`).flush(page(wallets));

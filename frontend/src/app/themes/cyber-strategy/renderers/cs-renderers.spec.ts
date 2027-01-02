@@ -151,7 +151,8 @@ describe('CsWalletsListComponent (wallets.list)', () => {
     trigger.click();
     expect(actions).toContainEqual({ type: 'menu', walletId: 'w-1' });
     expect(el.textContent).toContain('6 120.75 USD');
-    expect(el.textContent).toContain('2 920.75 USD');
+    // #163: compact row — free funds live in the detail panel.
+    expect(el.textContent).not.toContain('2 920.75 USD');
   });
 
   it('shows the wallet colour only as a ringed swatch, never as text colour', () => {

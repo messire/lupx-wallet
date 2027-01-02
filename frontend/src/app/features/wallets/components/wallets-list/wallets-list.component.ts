@@ -7,9 +7,10 @@ import { WalletCardGestureDirective } from '../../view-models/wallet-card-gestur
 import { MotionChangeDirective } from '../../../../core/motion/motion-mark.directive';
 
 /**
- * Default renderer of slot `wallets.list` (Indigo Glass): the grid of wallet cards (a list on phones) — name and
- * type, display currency, badges, balance, accounts of a multi-currency wallet, free/reserved, warnings, the «···»
- * trigger, and the drag-to-transfer gestures forwarded to the page. Presentation only (vm in, intents out).
+ * Default renderer of slot `wallets.list` (Indigo Glass): compact wallet rows (#163) — icon with the wallet colour,
+ * name with its marks (primary, archived, not in the total, no rate), balance with its currency, the «···» trigger,
+ * the selected row of the detail panel, and the drag-to-transfer gestures forwarded to the page. Presentation only
+ * (vm in, intents out).
  */
 @Component({
   selector: 'app-wallets-list',

@@ -6,9 +6,8 @@ import { NoirAmountComponent } from '../ui/noir-amount.component';
 import { noirMotionMarks } from '../ui/noir-motion';
 
 /**
- * Noir renderer of slot `wallets.list`: every wallet is a folder with a tab (name + colour swatch) and a paper
- * dossier inside — balance, the ink/hatch split of free and reserved, accounts of a multi-currency wallet, warnings,
- * «Открыть досье» and «···». Keeps the DOM contract (`data-wallet-id`, `.wallet-card__menu` with
+ * Noir renderer of slot `wallets.list`: every wallet is a compact index card of its dossier (#163) — colour swatch,
+ * name, stamps, balance and «···»; accounts, free/reserved and warnings are in the detail panel of the selected card. Keeps the DOM contract (`data-wallet-id`, `.wallet-card__menu` with
  * `data-wallet-menu-trigger`) and forwards the card gestures of drag-to-transfer. A wallet touched by a confirmed
  * transfer/operation is briefly marked (MotionEventsService only).
  */

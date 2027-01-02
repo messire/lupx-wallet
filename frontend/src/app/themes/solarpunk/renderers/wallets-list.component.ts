@@ -6,9 +6,9 @@ import { SpIconComponent } from '../ui/sp-icon.component';
 import { SpPulseDirective } from '../ui/sp-motion.directives';
 
 /**
- * Solarpunk `wallets.list` — wallet cards as garden beds («Грядки»): a seed swatch of the user colour (double ring,
- * never text colour), balance, accounts of a multi-currency wallet, free / in reserve of funds, warnings; an archived
- * wallet is a hatched bed. Keeps the DOM contract: `data-wallet-id` on the card, the «···» trigger with
+ * Solarpunk `wallets.list` — wallets as garden beds («Грядки»), compact rows since #163: a seed swatch of the user
+ * colour (double ring, never text colour), name with tags, balance; an archived wallet is a hatched bed. Accounts,
+ * reserve and free funds are in the detail panel of the selected row. Keeps the DOM contract: `data-wallet-id` on the card, the «···» trigger with
  * `data-wallet-menu-trigger` inside `.wallet-card__menu`, and forwards the drag-to-transfer gestures as intents.
  */
 @Component({

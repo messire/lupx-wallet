@@ -1,7 +1,9 @@
+<!-- #163: garden beds as compact rows — seed swatch, name with tags, balance, «···»; accounts, reserve and free funds
+     are in the detail panel of the selected row. -->
 <ul class="beds" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
   @for (wallet of vm().wallets; track wallet.id) {
     <li
-      class="sp-card bed wallet-card"
+      class="bed wallet-card"
       [lwWalletCard]="wallet.id"
       (lwWalletCardIntent)="action.emit($event)"
       [class.is-primary]="wallet.isPrimary"
@@ -13,18 +15,19 @@
       [class.is-drop-blocked]="wallet.drag.dropBlocked"
       [spPulse]="{ walletId: wallet.id }"
     >
-      <div class="bed__head">
-        <span class="sp-sw is-seed" [class.is-none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>
-        <div class="bed__t">
-          <h3 class="bed__name">
-            <!-- The whole card opens the detail through this link's ::after; the menu button sits above it. -->
-            <a class="bed__link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
-          </h3>
-          <p class="bed__meta">
-            @if (wallet.typeName) {
-              <span>{{ wallet.typeName }}</span><span aria-hidden="true">·</span>
-            }
-            <span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span>{{ wallet.displayCurrencyCode }}</span>
+      <span class="sp-sw is-seed" [class.is-none]="!wallet.color" [style.--c]="wallet.color" aria-hidden="true"></span>
+      <div class="bed__t">
+        <!-- The whole row opens the detail through this link's ::after; the menu button sits above it. -->
+        <a
+          class="bed__link"
+          [routerLink]="[]"
+          [queryParams]="wallet.detailQueryParams"
+          queryParamsHandling="merge"
+          [attr.aria-current]="wallet.selected ? 'true' : null"
+          >{{ wallet.name }}</a
+        >
+        @if (wallet.isPrimary || wallet.isArchived || !wallet.includeInTotal || wallet.editing || wallet.excludedAccountCodes.length > 0) {
+          <span class="bed__meta">
             @if (wallet.isPrimary) {
               <span class="sp-tag is-leaf">Основной</span>
             }
@@ -34,62 +37,31 @@
             @if (!wallet.includeInTotal) {
               <span class="sp-tag is-sun">Не входит в итог</span>
             }
-          </p>
-          @if (wallet.editing) {
-            <span class="bed__flag">Открыто для редактирования</span>
-          }
-        </div>
-        <div class="wallet-card__menu">
-          <button
-            type="button"
-            class="sp-ibtn bed__menu"
-            [attr.data-wallet-menu-trigger]="wallet.id"
-            [attr.aria-expanded]="wallet.menuOpen"
-            aria-haspopup="true"
-            [attr.aria-label]="'Действия: ' + wallet.name"
-            (click)="action.emit({ type: 'menu', walletId: wallet.id })"
-          >
-            <sp-icon name="more" [size]="20" />
-          </button>
-        </div>
+            @if (wallet.excludedAccountCodes.length > 0) {
+              <span class="sp-tag is-sun">нет курса {{ wallet.excludedAccountCodes.join(', ') }}</span>
+            }
+            @if (wallet.editing) {
+              <span class="bed__flag">Открыто для редактирования</span>
+            }
+          </span>
+        }
       </div>
-
       <p class="bed__bal" [class.is-neg]="wallet.balanceNegative">
         <span class="visually-hidden">Фактический баланс: </span><span class="sp-num">{{ wallet.balanceText }}</span>
       </p>
-
-      <span class="bed__soil" aria-hidden="true"></span>
-
-      @if (wallet.accounts.length > 1) {
-        <ul class="bed__accounts" aria-label="Счета кошелька">
-          @for (account of wallet.accounts; track account.id) {
-            <li [class.is-archived]="account.archived">
-              <span class="sp-tag" [class.is-quiet]="account.archived">{{ account.currencyCode }}@if (account.archived) {<span> · в архиве</span>}</span>
-              <span class="sp-num" [class.is-neg]="account.negative">{{ account.balanceText }}</span>
-            </li>
-          }
-        </ul>
-      }
-
-      @if (wallet.excludedAccountCodes.length > 0) {
-        <p class="sp-banner"><sp-icon name="alert" [size]="16" /><span>Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}</span></p>
-      }
-
-      @if (wallet.funds; as walletFree) {
-        <dl class="bed__dl">
-          <div>
-            <dt><span class="sp-dot is-free" aria-hidden="true"></span>Свободно</dt>
-            <dd class="sp-num" [class.is-neg]="walletFree.freeNegative">{{ walletFree.freeText }}</dd>
-          </div>
-          <div>
-            <dt><span class="sp-dot is-res" aria-hidden="true"></span>Резерв фондов</dt>
-            <dd class="sp-num">{{ walletFree.reservedText }}</dd>
-          </div>
-        </dl>
-        @if (walletFree.deficitText) {
-          <p class="sp-banner is-clay"><sp-icon name="alert" [size]="16" /><span>Дефицит обеспечения: {{ walletFree.deficitText }}</span></p>
-        }
-      }
+      <div class="wallet-card__menu">
+        <button
+          type="button"
+          class="sp-ibtn bed__menu"
+          [attr.data-wallet-menu-trigger]="wallet.id"
+          [attr.aria-expanded]="wallet.menuOpen"
+          aria-haspopup="true"
+          [attr.aria-label]="'Действия: ' + wallet.name"
+          (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+        >
+          <sp-icon name="more" [size]="18" />
+        </button>
+      </div>
     </li>
   }
 </ul>

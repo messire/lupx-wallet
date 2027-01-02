@@ -1,3 +1,4 @@
+import { Locator } from '@playwright/test';
 import { test, expect, login, createWallet, clickWalletMenuTrigger as clickTrigger } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
@@ -51,14 +52,34 @@ test('a click outside closes the menu; only one menu is open at a time', async (
 
   const triggerA = page.locator('.wallet-card', { hasText: nameA }).getByRole('button', { name: `Действия: ${nameA}` });
   const triggerB = page.locator('.wallet-card', { hasText: nameB }).getByRole('button', { name: `Действия: ${nameB}` });
+  const popover = page.locator('.wallet-card__menu-popover');
 
-  await clickTrigger(triggerA);
-  await expect(page.locator('.wallet-card__menu-popover')).toBeVisible();
+  // The compact rows (#163) are one under the other: an open popover can lie over the trigger of the neighbouring row
+  // (it opens down, or up near the bottom of the viewport). A user cannot click a covered trigger — the click lands on
+  // the menu — so the first menu is the one whose popover leaves the other trigger free; when both cover (a short
+  // viewport), the other menu is opened from the keyboard (its trigger focused, Enter), as a user would.
+  let [first, second] = [triggerA, triggerB];
+  await clickTrigger(first);
+  await expect(popover).toBeVisible();
+  if (await covers(popover, second)) {
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    [first, second] = [triggerB, triggerA];
+    await clickTrigger(first);
+    await expect(popover).toBeVisible();
+  }
 
-  // Opening B's menu must close A's — never two popovers at once.
-  await clickTrigger(triggerB);
-  await expect(page.locator('.wallet-card__menu-popover')).toHaveCount(1);
-  await expect(page.locator('.wallet-card__menu-popover').getByRole('button', { name: 'Изменить' })).toBeVisible();
+  // Opening the other menu must close the first — never two popovers at once.
+  if (await covers(popover, second)) {
+    await second.focus();
+    await page.keyboard.press('Enter');
+  } else {
+    await second.click();
+  }
+  await expect(popover).toHaveCount(1);
+  await expect(second).toHaveAttribute('aria-expanded', 'true');
+  await expect(first).not.toHaveAttribute('aria-expanded', 'true');
+  await expect(popover.getByRole('button', { name: 'Изменить' })).toBeVisible();
 
   await page.locator('h1', { hasText: 'Кошельки' }).click();
   await expect(page.locator('.wallet-card__menu-popover')).toBeHidden();
@@ -125,3 +146,9 @@ test('does not offer "Сделать основным" for the wallet that is al
   await expect(popover).toBeVisible();
   await expect(popover.getByRole('button', { name: 'Сделать основным' })).toHaveCount(0);
 });
+
+/** The popover's box overlaps the trigger's box (a click on the trigger would hit the menu). */
+async function covers(popover: Locator, trigger: Locator): Promise<boolean> {
+  const [a, b] = [await popover.boundingBox(), await trigger.boundingBox()];
+  return !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}

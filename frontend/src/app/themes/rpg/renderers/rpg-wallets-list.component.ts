@@ -21,9 +21,9 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
 };
 
 /**
- * `wallets.list` of the RPG theme — «Инвентарь» (rpg.md «Кошельки»): every wallet is an inventory slot with a framed
- * item (the user's colour as a gem with a double ring, display currency), balance, the free/reserve split and
- * accounts. The primary one has a gold frame; archived ones are dimmed. DOM contract kept: `data-wallet-id` on the
+ * `wallets.list` of the RPG theme — «Инвентарь» (rpg.md «Кошельки»): every wallet is a compact inventory row (#163) with
+ * a small framed item (the user's colour as a gem with a double ring), name with tags and balance; accounts, reserve
+ * and free funds are in the detail panel of the selected row. The primary one has a gold frame; archived ones are dimmed. DOM contract kept: `data-wallet-id` on the
  * card, `.wallet-card__menu` with `data-wallet-menu-trigger`; drag-to-transfer gestures are forwarded.
  */
 @Component({
@@ -32,6 +32,7 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
   imports: [WalletCardGestureDirective, RouterLink, RpgIconComponent],
   providers: [RpgMotionFx],
   template: `
+    <!-- #163: compact inventory rows; accounts, reserve and free funds are in the detail panel of the selected row. -->
     <ul class="inv" aria-label="Кошельки" [class.is-dragging]="vm().dragging">
       @for (wallet of vm().wallets; track wallet.id) {
         @let flash = fx.flashes().get(wallet.id);
@@ -56,33 +57,19 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
           }
           <span class="slot__frame" aria-hidden="true">
             <span class="rpg-gem" [class.rpg-gem--none]="!wallet.color" [style.--gem]="wallet.color"></span>
-            <rpg-icon class="slot__art" [name]="art(wallet)" [size]="32" />
-            <span class="slot__cur">{{ wallet.displayCurrencyCode }}</span>
+            <rpg-icon class="slot__art" [name]="art(wallet)" [size]="22" />
           </span>
           <div class="slot__b">
-            <div class="slot__hd">
-              <h3 class="slot__n">
-                <a class="wallet-card__link" [routerLink]="[]" [queryParams]="wallet.detailQueryParams" queryParamsHandling="merge">{{ wallet.name }}</a>
-              </h3>
-              <div class="wallet-card__menu">
-                <button
-                  type="button"
-                  class="slot__menu"
-                  [attr.data-wallet-menu-trigger]="wallet.id"
-                  [attr.aria-expanded]="wallet.menuOpen"
-                  aria-haspopup="true"
-                  [attr.aria-label]="'Действия: ' + wallet.name"
-                  (click)="action.emit({ type: 'menu', walletId: wallet.id })"
-                >
-                  <rpg-icon name="more" [size]="18" />
-                </button>
-              </div>
-            </div>
-            <p class="slot__type">
-              {{ wallet.typeName }}@if (wallet.typeName) {<span aria-hidden="true"> · </span>}<span title="Валюта отображения"><span class="visually-hidden">валюта отображения </span><span aria-hidden="true">в </span>{{ wallet.displayCurrencyCode }}</span>
-            </p>
-            @if (wallet.isPrimary || wallet.isArchived || !wallet.includeInTotal || wallet.editing) {
-              <p class="slot__tags">
+            <a
+              class="wallet-card__link slot__n"
+              [routerLink]="[]"
+              [queryParams]="wallet.detailQueryParams"
+              queryParamsHandling="merge"
+              [attr.aria-current]="wallet.selected ? 'true' : null"
+              >{{ wallet.name }}</a
+            >
+            @if (wallet.isPrimary || wallet.isArchived || !wallet.includeInTotal || wallet.editing || wallet.excludedAccountCodes.length > 0) {
+              <span class="slot__tags">
                 @if (wallet.isPrimary) {
                   <span class="rpg-tag rpg-tag--gold">Основной</span>
                 }
@@ -92,42 +79,28 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
                 @if (!wallet.includeInTotal) {
                   <span class="rpg-tag">Не входит в итог</span>
                 }
+                @if (wallet.excludedAccountCodes.length > 0) {
+                  <span class="rpg-tag">нет курса {{ wallet.excludedAccountCodes.join(', ') }}</span>
+                }
                 @if (wallet.editing) {
                   <span class="rpg-tag rpg-tag--mana">Открыто для редактирования</span>
                 }
-              </p>
+              </span>
             }
-            <p class="slot__bal rpg-num" [class.rpg-neg]="wallet.balanceNegative"><span class="visually-hidden">Фактический баланс: </span>{{ wallet.balanceText }}</p>
-
-            @if (wallet.accounts.length > 1) {
-              <ul class="slot__acc" aria-label="Счета кошелька">
-                @for (account of wallet.accounts; track account.id) {
-                  <li [class.is-arch]="account.archived">
-                    <span>{{ account.currencyCode }}@if (account.archived) {<span> · в архиве</span>}</span>
-                    <b class="rpg-num" [class.rpg-neg]="account.negative">{{ account.balanceText }}</b>
-                  </li>
-                }
-              </ul>
-            }
-            @if (wallet.excludedAccountCodes.length > 0) {
-              <p class="slot__warn"><rpg-icon name="alert" [size]="14" />Без курса не учтены: {{ wallet.excludedAccountCodes.join(', ') }}</p>
-            }
-
-            @if (wallet.funds; as funds) {
-              <dl class="slot__split">
-                <div>
-                  <dt>Свободно</dt>
-                  <dd class="rpg-num" [class.rpg-neg]="funds.freeNegative">{{ funds.freeText }}</dd>
-                </div>
-                <div>
-                  <dt>Резерв</dt>
-                  <dd class="rpg-num rpg-mana">{{ funds.reservedText }}</dd>
-                </div>
-              </dl>
-              @if (funds.deficitText) {
-                <p class="slot__warn slot__warn--neg"><rpg-icon name="alert" [size]="14" />Дефицит обеспечения: {{ funds.deficitText }}</p>
-              }
-            }
+          </div>
+          <p class="slot__bal rpg-num" [class.rpg-neg]="wallet.balanceNegative"><span class="visually-hidden">Фактический баланс: </span>{{ wallet.balanceText }}</p>
+          <div class="wallet-card__menu">
+            <button
+              type="button"
+              class="slot__menu"
+              [attr.data-wallet-menu-trigger]="wallet.id"
+              [attr.aria-expanded]="wallet.menuOpen"
+              aria-haspopup="true"
+              [attr.aria-label]="'Действия: ' + wallet.name"
+              (click)="action.emit({ type: 'menu', walletId: wallet.id })"
+            >
+              <rpg-icon name="more" [size]="18" />
+            </button>
           </div>
         </li>
       }
@@ -138,26 +111,30 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
       display: block;
     }
     .inv {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-      gap: 12px;
+      container: rpg-inv / inline-size;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       margin: 0;
       padding: 0;
       list-style: none;
     }
     .slot {
       position: relative;
-      display: flex;
-      gap: 14px;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 12px;
       min-width: 0;
-      padding: 12px;
+      min-height: 52px;
+      padding: 6px 6px 6px 8px;
       border-radius: 6px;
       background: linear-gradient(180deg, #1f1f3c, #17172f);
-      box-shadow: inset 0 0 0 1px var(--rpg-line), 0 4px 12px rgba(0, 0, 0, 0.25);
+      box-shadow: inset 0 0 0 1px var(--rpg-line);
       transition: box-shadow var(--lw-motion-fast) ease-out;
     }
     .slot:hover {
-      box-shadow: inset 0 0 0 1px var(--rpg-gold-d), 0 4px 12px rgba(0, 0, 0, 0.25);
+      box-shadow: inset 0 0 0 1px var(--rpg-gold-d);
     }
     .slot:has(.wallet-card__link:focus-visible) {
       outline: 2px solid var(--lw-focus);
@@ -165,12 +142,11 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
     }
     .slot--main {
       background:
-        radial-gradient(300px 120px at 0 0, rgba(224, 182, 96, 0.12), transparent 70%),
+        radial-gradient(300px 80px at 0 0, rgba(224, 182, 96, 0.12), transparent 70%),
         linear-gradient(180deg, #24224a, #19193a);
-      box-shadow: inset 0 0 0 1px var(--rpg-gold-d), 0 0 0 1px rgba(224, 182, 96, 0.15), 0 6px 18px rgba(0, 0, 0, 0.3);
     }
     .slot--sel {
-      box-shadow: inset 0 0 0 2px var(--rpg-gold-hi), 0 0 18px rgba(224, 182, 96, 0.25);
+      box-shadow: inset 0 0 0 2px var(--rpg-gold-hi), inset 4px 0 0 var(--rpg-gold), 0 0 14px rgba(224, 182, 96, 0.22);
     }
     .slot--arch {
       opacity: 0.8;
@@ -194,53 +170,33 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
     }
     .slot__frame {
       position: relative;
-      flex: none;
       display: grid;
       place-items: center;
-      width: 84px;
-      height: 84px;
-      border-radius: 6px;
+      width: 40px;
+      height: 40px;
+      border-radius: 5px;
       color: var(--rpg-gold);
       background: radial-gradient(circle at 50% 40%, #2b2950, #0f0f22 75%);
-      box-shadow: inset 0 0 0 1px var(--rpg-gold-d), inset 0 0 0 4px #121229, inset 0 0 0 5px #2e2b4e, inset 0 6px 14px rgba(0, 0, 0, 0.6);
+      box-shadow: inset 0 0 0 1px var(--rpg-gold-d), inset 0 0 0 3px #121229, inset 0 0 0 4px #2e2b4e;
     }
     .slot--main .slot__frame {
-      box-shadow: inset 0 0 0 1.5px var(--rpg-gold), inset 0 0 0 4px #121229, inset 0 0 0 5px var(--rpg-gold-d), inset 0 6px 14px rgba(0, 0, 0, 0.6), 0 0 14px rgba(224, 182, 96, 0.2);
+      box-shadow: inset 0 0 0 1.5px var(--rpg-gold), inset 0 0 0 3px #121229, inset 0 0 0 4px var(--rpg-gold-d), 0 0 10px rgba(224, 182, 96, 0.2);
     }
     .slot__frame .rpg-gem {
       position: absolute;
-      left: 10px;
-      top: 10px;
-    }
-    .slot__art {
-      margin-top: -8px;
-    }
-    .slot__cur {
-      position: absolute;
-      bottom: 6px;
-      left: 0;
-      right: 0;
-      text-align: center;
-      font: 700 11.5px var(--lw-font);
-      letter-spacing: 0.08em;
-      color: var(--lw-text-secondary);
+      left: -4px;
+      top: -4px;
+      transform: scale(0.75);
     }
     .slot__b {
-      flex: 1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
       min-width: 0;
-      display: flex;
-      flex-direction: column;
-    }
-    .slot__hd {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
     }
     .slot__n {
-      flex: 1;
-      min-width: 0;
-      margin: 0;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
       line-height: 1.25;
       overflow-wrap: anywhere;
@@ -260,11 +216,22 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
       outline: 2px solid transparent;
       outline-offset: 2px;
     }
+    .slot__tags {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .slot__bal {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      text-align: right;
+      white-space: nowrap;
+    }
     .wallet-card__menu {
       position: relative;
       z-index: 1;
       flex: none;
-      margin: -6px -6px 0 0;
     }
     .slot__menu {
       display: grid;
@@ -287,99 +254,26 @@ const ITEM_ART: Partial<Record<IconName, RpgIconName>> = {
       outline: 2px solid var(--lw-focus);
       outline-offset: 1px;
     }
-    .slot__type {
-      margin: 1px 0 0;
-      font-size: 12.5px;
-      color: var(--lw-text-muted);
-    }
-    .slot__tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin: 5px 0 0;
-    }
-    .slot__bal {
-      margin: 4px 0 4px;
-      font-size: 22px;
-      font-weight: 700;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .slot__acc {
-      display: grid;
-      gap: 2px;
-      margin: 0 0 4px;
-      padding: 4px 0;
-      list-style: none;
-      border-block: 1px dashed rgba(224, 182, 96, 0.15);
-      font-size: 13px;
-    }
-    .slot__acc li {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      color: var(--lw-text-secondary);
-    }
-    .slot__acc li.is-arch {
-      color: var(--lw-text-muted);
-    }
-    .slot__split {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 2px 10px;
-      margin: auto 0 0;
-      padding-top: 6px;
-      border-top: 1px solid rgba(224, 182, 96, 0.12);
-      font-size: 12.5px;
-    }
-    .slot__split div {
-      display: flex;
-      gap: 5px;
-    }
-    .slot__split dt {
-      color: var(--lw-text-muted);
-    }
-    .slot__split dd {
-      margin: 0;
-      font-weight: 700;
-      color: var(--lw-success);
-    }
-    .slot__split dd.rpg-mana {
-      color: var(--rpg-mana);
-    }
-    .slot__split dd.rpg-neg {
-      color: var(--lw-danger);
-    }
-    .slot__warn {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      margin: 4px 0 0;
-      font-size: 12.5px;
-      color: var(--lw-warning);
-    }
-    .slot__warn--neg {
-      color: var(--lw-danger);
-    }
-    @media (max-width: 767px) {
-      .inv {
-        gap: 8px;
-      }
+    @container rpg-inv (max-width: 440px) {
       .slot {
-        gap: 10px;
-        padding: 10px;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+          'frame body menu'
+          'frame bal menu';
+        row-gap: 2px;
       }
       .slot__frame {
-        width: 64px;
-        height: 64px;
+        grid-area: frame;
       }
-      .slot__frame .rpg-gem {
-        left: 7px;
-        top: 7px;
+      .slot__b {
+        grid-area: body;
       }
       .slot__bal {
-        font-size: 19px;
+        grid-area: bal;
+        text-align: left;
+      }
+      .wallet-card__menu {
+        grid-area: menu;
       }
     }
   `,

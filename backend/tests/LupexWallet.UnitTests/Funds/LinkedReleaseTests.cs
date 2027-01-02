@@ -10,8 +10,9 @@ using Xunit;
 namespace LupexWallet.UnitTests.Funds;
 
 /// <summary>
-/// ADR-0010 §4, B9: a linked payment releases the reserve and remembers it per operation; deleting
-/// the expense restores it within the wallet's free funds; the loan link is validated against Debts.
+/// ADR-0010 §4, B9; ADR-0032 §4 (#159): a linked payment releases the reserve and remembers it per operation, position and paying
+/// account; the lines replace the distribution of the operation; deleting the expense restores exactly the released nominal once
+/// (no free-funds limit); the loan link is validated against Debts.
 /// </summary>
 public sealed class LinkedReleaseTests
 {
@@ -22,7 +23,7 @@ public sealed class LinkedReleaseTests
 
     private static Fund LinkedFund() => Fund.Create(FundId.New(), "На кредит", 1000m, Usd, null, null, Guid.NewGuid());
 
-    // ---- Domain ----
+    // ---- Domain (contract #159 §1.2; D1–D3) ----
 
     [Fact]
     public void ReleaseForPayment_RemembersTheReleasedAmountPerOperation()
@@ -49,61 +50,131 @@ public sealed class LinkedReleaseTests
     }
 
     [Fact]
-    public void RestoreLinkedRelease_GivesBackUpToTheReleasedAmountAndTheLimit()
+    public void D1_ReleaseForPayment_SameLinesAgain_IsANoOpWithoutEvents()
     {
         var fund = LinkedFund();
-        fund.Reserve(WalletA, Usd, 100m);
-        fund.ReleaseForPayment(WalletA, Payment, 60m);
+        var position = fund.Reserve(WalletA, WalletA.Account(), Usd, 100m);
+        var lines = new[] { FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 40m) };
+        fund.ReleaseForPayment(Payment, lines);
+        fund.ClearDomainEvents();
 
-        var restored = fund.RestoreLinkedRelease(Payment, WalletA, maxAmount: 45m);
+        fund.ReleaseForPayment(Payment, lines).Should().ContainSingle().Which.Amount.Should().Be(40m);
 
-        restored.Should().Be(45m);
-        fund.AllocatedOn(WalletA).Should().Be(85m);
-        fund.ReleasedBy(Payment, WalletA).Should().Be(15m, "the part that did not fit stays released");
-        fund.DomainEvents.OfType<FundReserved>().Last().Should().Match<FundReserved>(e =>
-            e.Reason == FundReserveReason.LinkedPaymentDeleted && e.OperationId == Payment && e.Amount == 45m);
+        fund.DomainEvents.Should().BeEmpty();
+        position.Amount.Should().Be(60m);
     }
 
     [Fact]
-    public void RestoreLinkedRelease_ClosedFund_RestoresNothing()
+    public void D2_RestorePaymentRelease_Twice_RestoresExactlyOnce()
     {
         var fund = LinkedFund();
-        fund.Reserve(WalletA, Usd, 100m);
-        fund.ReleaseForPayment(WalletA, Payment, 60m);
+        var position = fund.Reserve(WalletA, WalletA.Account(), Usd, 100m);
+        var general = fund.Reserve(WalletA, null, Eur, 200m);
+        fund.ReleaseForPayment(Payment,
+        [
+            FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 100m),
+            new PaymentReleaseLine(general.Id, WalletA.Account(), 165m, 150m, 0.909090909m, ReleaseRateKind.Historical, new DateOnly(2026, 1, 1)),
+        ]);
+        fund.ClearDomainEvents();
+
+        fund.RestorePaymentRelease(Payment).Should().Be(250m);
+        fund.RestorePaymentRelease(Payment).Should().Be(0m);
+
+        position.Amount.Should().Be(100m);
+        general.Amount.Should().Be(200m);
+        fund.DomainEvents.OfType<FundReserved>().Should().HaveCount(2)
+            .And.OnlyContain(e => e.Reason == FundReserveReason.LinkedPaymentDeleted && e.OperationId == Payment);
+        fund.LinkedReleases.Should().HaveCount(2).And.OnlyContain(r => r.Amount == 0m, "the lines stay as the history");
+    }
+
+    [Fact]
+    public void D3_ClosedFund_ReleaseAndRestoreAreNoOps()
+    {
+        var fund = LinkedFund();
+        var position = fund.Reserve(WalletA, WalletA.Account(), Usd, 100m);
+        fund.ReleaseForPayment(Payment, [FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 60m)]);
         fund.Close();
+        fund.ClearDomainEvents();
 
-        fund.RestoreLinkedRelease(Payment, WalletA, 1000m).Should().Be(0m);
+        fund.ReleaseForPayment(OperationId.New(), [FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 1m)]).Should().BeEmpty();
+        fund.RestorePaymentRelease(Payment).Should().Be(0m);
+        fund.DomainEvents.Should().BeEmpty();
     }
 
     [Fact]
-    public void ReleaseAgainAfterRestore_AccumulatesOnTheSameRecord()
+    public void ReleaseForPayment_NewLines_CancelTheOldDistributionAndApplyTheNewOne()
     {
         var fund = LinkedFund();
-        fund.Reserve(WalletA, Usd, 100m);
-        fund.ReleaseForPayment(WalletA, Payment, 60m);
-        fund.RestoreLinkedRelease(Payment, WalletA, 1000m);
+        var position = fund.Reserve(WalletA, WalletA.Account(), Usd, 100m);
+        fund.ReleaseForPayment(Payment, [FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 100m)]);
+        fund.ClearDomainEvents();
 
-        fund.ReleaseForPayment(WalletA, Payment, 60m);
+        fund.ReleaseForPayment(Payment, [FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 50m)]);
 
-        fund.LinkedReleases.Should().ContainSingle().Which.Amount.Should().Be(60m);
-        fund.AllocatedOn(WalletA).Should().Be(40m);
+        position.Amount.Should().Be(50m);
+        fund.DomainEvents.OfType<FundReserved>().Should().ContainSingle().Which.Amount.Should().Be(100m);
+        fund.DomainEvents.OfType<FundReleased>().Should().ContainSingle().Which.Amount.Should().Be(50m);
+        fund.LinkedReleases.Should().ContainSingle().Which.Amount.Should().Be(50m);
     }
 
-    // ---- RestoreLinkedReserveCommand ----
+    [Fact]
+    public void ReleaseForPayment_LinesAboveTheNominalAfterTheCancellation_ThrowAndChangeNothing()
+    {
+        var fund = LinkedFund();
+        var position = fund.Reserve(WalletA, WalletA.Account(), Usd, 100m);
+        fund.ReleaseForPayment(Payment, [FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 60m)]);
+        fund.ClearDomainEvents();
+
+        var act = () => fund.ReleaseForPayment(Payment, [FundTestExtensions.SameCurrencyLine(position.Id, WalletA.Account(), 101m)]);
+
+        act.Should().Throw<FundReleaseExceedsAllocationException>().Which.Allocated.Should().Be(100m);
+        position.Amount.Should().Be(40m);
+        fund.DomainEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ReleaseForPayment_PositionOfAnotherFund_Throws()
+    {
+        var fund = LinkedFund();
+
+        var act = () => fund.ReleaseForPayment(Payment, [FundTestExtensions.SameCurrencyLine(Guid.NewGuid(), WalletA.Account(), 1m)]);
+
+        act.Should().Throw<FundReleasePositionNotFoundException>();
+    }
+
+    [Fact]
+    public void ReleaseForPayment_TwoSourceAccountsOfOnePosition_OneEventWithTheSum()
+    {
+        var fund = LinkedFund();
+        var general = fund.Reserve(WalletA, null, Usd, 100m);
+        var other = AccountId.New();
+        fund.ClearDomainEvents();
+
+        fund.ReleaseForPayment(Payment,
+        [
+            FundTestExtensions.SameCurrencyLine(general.Id, WalletA.Account(), 30m),
+            new PaymentReleaseLine(general.Id, other, 20m, 22m, 1.1m, ReleaseRateKind.Payment, null),
+        ]);
+
+        fund.DomainEvents.OfType<FundReleased>().Should().ContainSingle().Which.Amount.Should().Be(52m);
+        fund.LinkedReleases.Should().HaveCount(2);
+        general.Amount.Should().Be(48m);
+    }
+
+    // ---- RestoreLinkedReserveCommand (ADR-0032 §4: exactly, once, without the free-funds limit) ----
 
     private static (RestoreLinkedReserveCommandHandler Handler, IFundsUnitOfWork UnitOfWork) RestoreHandler(
-        decimal balance, decimal reservedOnWallet, params Fund[] funds)
+        IWalletBalanceGateway? gateway, params Fund[] funds)
     {
         var repository = Substitute.For<IFundRepository>();
         repository.GetActiveWithLinkedReleaseAsync(Payment, Arg.Any<CancellationToken>()).Returns(funds);
-        repository.GetReservedOnAccountAsync(WalletA.Account(), Arg.Any<CancellationToken>()).Returns(reservedOnWallet);
-        var gateway = FundsTestDoubles.Gateway(FundsTestDoubles.AccountInfo(WalletA.Account(), WalletA, Usd, balance));
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
-        return (new RestoreLinkedReserveCommandHandler(repository, unitOfWork, gateway), unitOfWork);
+        var service = FundsTestDoubles.ReleaseService(repository, unitOfWork, gateway: gateway);
+        return (new RestoreLinkedReserveCommandHandler(unitOfWork, service), unitOfWork);
     }
 
     [Fact]
-    public async Task Restore_EnoughFreeFunds_RestoresEverythingOldestFirst()
+    public async Task Restore_RestoresEverythingOldestFirstAndSaves()
     {
         var first = LinkedFund();
         first.Reserve(WalletA, Usd, 10m);
@@ -111,8 +182,7 @@ public sealed class LinkedReleaseTests
         var second = LinkedFund();
         second.Reserve(WalletA, Usd, 20m);
         second.ReleaseForPayment(WalletA, Payment, 5m);
-        // Balance 100 after the deletion; still reserved: 0 + 15 → free 85.
-        var (handler, unitOfWork) = RestoreHandler(balance: 100m, reservedOnWallet: 15m, first, second);
+        var (handler, unitOfWork) = RestoreHandler(null, first, second);
 
         var restored = await handler.Handle(new RestoreLinkedReserveCommand(Payment.Value), CancellationToken.None);
 
@@ -124,41 +194,49 @@ public sealed class LinkedReleaseTests
     }
 
     [Fact]
-    public async Task Restore_NotEnoughFreeFunds_RestoresWhatFitsOldestFirst()
+    public async Task Restore_NotEnoughFreeFunds_StillRestoresTheExactNominal()
     {
+        // Before #159 (ADR-0010 §4, R8) only what fitted into the free funds (12) came back; ADR-0032 §4 («ровно эти суммы один
+        // раз») and §5 example 3 supersede that: the nominal comes back, the deficit is shown by the coverage.
         var first = LinkedFund();
         first.Reserve(WalletA, Usd, 10m);
         first.ReleaseForPayment(WalletA, Payment, 10m);
         var second = LinkedFund();
         second.Reserve(WalletA, Usd, 10m);
         second.ReleaseForPayment(WalletA, Payment, 10m);
-        // Free = 12 − 0 = 12: the oldest gets 10, the next 2.
-        var (handler, _) = RestoreHandler(balance: 12m, reservedOnWallet: 0m, first, second);
+        var gateway = FundsTestDoubles.Gateway(FundsTestDoubles.AccountInfo(WalletA.Account(), WalletA, Usd, 12m));
+        var (handler, _) = RestoreHandler(gateway, first, second);
 
         var restored = await handler.Handle(new RestoreLinkedReserveCommand(Payment.Value), CancellationToken.None);
 
-        restored.Should().Be(12m);
+        restored.Should().Be(20m);
         first.AllocatedOn(WalletA).Should().Be(10m);
-        second.AllocatedOn(WalletA).Should().Be(2m);
-        second.ReleasedBy(Payment, WalletA).Should().Be(8m);
+        second.AllocatedOn(WalletA).Should().Be(10m);
+        second.ReleasedBy(Payment, WalletA).Should().Be(0m);
     }
 
     [Fact]
-    public async Task Restore_NoFreeFunds_RestoresNothingAndDoesNotSave()
+    public async Task Restore_Repeated_WritesNothing()
     {
         var fund = LinkedFund();
         fund.Reserve(WalletA, Usd, 50m);
         fund.ReleaseForPayment(WalletA, Payment, 20m);
-        var (handler, unitOfWork) = RestoreHandler(balance: 30m, reservedOnWallet: 30m, fund);
+        var (handler, unitOfWork) = RestoreHandler(null, fund);
+        (await handler.Handle(new RestoreLinkedReserveCommand(Payment.Value), CancellationToken.None)).Should().Be(20m);
+        fund.ClearDomainEvents();
+        unitOfWork.ClearReceivedCalls();
 
         (await handler.Handle(new RestoreLinkedReserveCommand(Payment.Value), CancellationToken.None)).Should().Be(0m);
+
+        fund.DomainEvents.Should().BeEmpty();
+        fund.AllocatedOn(WalletA).Should().Be(50m);
         await unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Restore_OperationReleasedNothing_IsANoOp()
     {
-        var (handler, unitOfWork) = RestoreHandler(balance: 30m, reservedOnWallet: 0m);
+        var (handler, unitOfWork) = RestoreHandler(null);
 
         (await handler.Handle(new RestoreLinkedReserveCommand(Payment.Value), CancellationToken.None)).Should().Be(0m);
         await unitOfWork.DidNotReceive().AcquireWalletLockAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>());

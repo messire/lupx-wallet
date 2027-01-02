@@ -189,18 +189,21 @@ public sealed class FundMultiCurrencyViewTests
         var repository = Substitute.For<IFundRepository>();
         repository.GetActiveLinkedAsync(null, loanId, Arg.Any<CancellationToken>()).Returns([fund]);
         var unitOfWork = Substitute.For<IFundsUnitOfWork>();
-        var operationId = Guid.NewGuid();
+        var operationId = OperationId.New();
+        var context = new PaymentReleaseContext(
+            operationId, Wallet, Usd, new DateOnly(2026, 1, 1),
+            [
+                new PostingFact(UsdAccount, Wallet, Usd, -25m, PostingRole.Main),
+                new PostingFact(EurAccount, Wallet, Eur, -45m, PostingRole.Spill, 50m, 0.9m),
+            ]);
 
-        var released = await new ReleaseLinkedReserveCommandHandler(repository, unitOfWork).Handle(
-            new ReleaseLinkedReserveCommand(
-                null, loanId, Wallet.Value, operationId,
-                [new LinkedReleaseShare(UsdAccount, 25m), new LinkedReleaseShare(EurAccount, 45m)]),
-            CancellationToken.None);
+        var released = await new ReleaseLinkedReserveCommandHandler(repository, unitOfWork, FundsTestDoubles.ReleaseService(repository, unitOfWork))
+            .Handle(new ReleaseLinkedReserveCommand(null, loanId, context), CancellationToken.None);
 
         released.Should().Be(55m, "25 USD + 30 EUR (the EUR allocation)");
         fund.AllocatedOn(UsdAccount).Should().Be(15m);
         fund.AllocatedOn(EurAccount).Should().Be(0m);
-        fund.ReleasedBy(new OperationId(operationId), EurAccount).Should().Be(30m);
+        fund.LinkedReleases.Where(r => r.OperationId == operationId && r.AccountId == EurAccount).Sum(r => r.Amount).Should().Be(30m);
         await unitOfWork.Received(1).AcquireWalletLockAsync(Wallet, Arg.Any<CancellationToken>());
     }
 }

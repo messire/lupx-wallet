@@ -133,6 +133,7 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
         var mergedFundId = Guid.NewGuid();
         await InsertFundAsync(mergedFundId, "Копилка на долг", 1500m, wallet.CurrencyId, linkedDebtId, null, T0.AddMinutes(3));
         var secondLinkedFundId = Guid.NewGuid();
+        var mergedPositionId = Guid.NewGuid();
         await InsertFundAsync(secondLinkedFundId, "Ещё фонд на долг", 100m, wallet.CurrencyId, linkedDebtId, null, T0.AddMinutes(4));
         await ExecAsync(
             // Stage 2 shape (AllocationsPerAccount): the account of a migrated wallet has the wallet's id.
@@ -140,15 +141,15 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
             INSERT INTO funds.fund_allocations (id, fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at)
             VALUES (@id, @fund, @wallet, @wallet, @currency, 400, @t, @t)
             """,
-            ("id", Guid.NewGuid()), ("fund", mergedFundId), ("wallet", wallet.Id), ("currency", wallet.CurrencyId), ("t", T0));
+            ("id", mergedPositionId), ("fund", mergedFundId), ("wallet", wallet.Id), ("currency", wallet.CurrencyId), ("t", T0));
         var linkedRepaymentOperationId = await CreateExpenseAsync(wallet.Id, expenseTypeId, 250m);
         await InsertRepaymentAsync(Guid.NewGuid(), linkedDebtId, linkedRepaymentOperationId, wallet.Id, 250m, FundsTestHelpers.Today);
         await ExecAsync(
             """
-            INSERT INTO funds.fund_linked_releases (id, fund_id, wallet_id, account_id, operation_id, amount, created_at, updated_at)
-            VALUES (@id, @fund, @wallet, @wallet, @operation, 250, @t, @t)
+            INSERT INTO funds.fund_linked_releases (id, fund_id, allocation_id, wallet_id, account_id, operation_id, amount, created_at, updated_at)
+            VALUES (@id, @fund, @position, @wallet, @wallet, @operation, 250, @t, @t)
             """,
-            ("id", Guid.NewGuid()), ("fund", mergedFundId), ("wallet", wallet.Id), ("operation", linkedRepaymentOperationId), ("t", T0));
+            ("id", Guid.NewGuid()), ("position", mergedPositionId), ("fund", mergedFundId), ("wallet", wallet.Id), ("operation", linkedRepaymentOperationId), ("t", T0));
 
         // Cancelled debt with a repayment and an active linked fund: becomes a separate closed fund; the active fund stays as is.
         var cancelledDebtId = Guid.NewGuid();

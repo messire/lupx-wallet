@@ -17,9 +17,13 @@ public sealed record FundSpendingResponse(
     string? ManualRate = null,
     MoneyResponse? ConvertedAmount = null);
 
-/// <summary>Stage 2 (ADR-0012 М3): the amount is in the account currency; ConvertedAmount — in the fund currency, null without a rate.</summary>
+/// <summary>
+/// A reserve position (#157, ADR-0032 §2): Id — stable; the amount is in the position currency (the account currency for an
+/// addressed position written by the public API); ConvertedAmount — in the fund currency, null without a rate.
+/// </summary>
 public sealed record FundAllocationResponse(
-    Guid WalletId, MoneyResponse Amount, MoneyResponse Deficit, Guid AccountId = default, MoneyResponse? ConvertedAmount = null);
+    Guid WalletId, MoneyResponse Amount, MoneyResponse Deficit, Guid AccountId = default, MoneyResponse? ConvertedAmount = null,
+    Guid Id = default);
 
 /// <summary>Fund as in docs/api/openapi.yaml (schema Fund) after debts were merged into funds (ADR-0010 B13).</summary>
 public sealed record FundResponse(

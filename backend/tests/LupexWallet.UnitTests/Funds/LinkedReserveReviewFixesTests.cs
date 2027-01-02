@@ -380,6 +380,21 @@ public sealed class LinkedReserveReviewFixesTests
     }
 
     [Fact]
+    public async Task OperationUpdated_ExpenseWithNoMoneyFactChanged_SendsNothing()
+    {
+        // #159 (critic GPT_FIX 0201): a description-only edit never distributes, with or without a processed-facts row.
+        var (handler, sender) = UpdatedHandler(
+            new LinkedObligationPayment(Guid.NewGuid(), 100m, IsObligationCancelled: false, RemainingWithoutPayment: 400m),
+            Expense(Payment, 100m));
+        var updated = Updated(OperationKind.Expense, OperationKind.Expense);
+
+        await handler.Handle(new(updated.DomainEvent with { MoneyFactsChanged = false }), CancellationToken.None);
+
+        await sender.DidNotReceiveWithAnyArgs().Send(Arg.Any<ReleaseLinkedReserveCommand>(), default);
+        await sender.DidNotReceiveWithAnyArgs().Send(Arg.Any<RestoreLinkedReserveCommand>(), default);
+    }
+
+    [Fact]
     public async Task OperationRestored_LoanPaymentThatIsNoLongerAnExpense_ReleasesNothing()
     {
         var (handler, sender) = RestoredHandler(

@@ -86,6 +86,13 @@ public sealed record OperationUpdated : DomainEvent
     public IReadOnlyList<WalletId> WalletIds { get; init; }
     public IReadOnlyList<WalletId> PreviousWalletIds { get; init; }
 
+    /// <summary>
+    /// Issue #159: the money facts changed — the kind, currency, amount, date or any posting (wallet, account, currency, amount,
+    /// covered amount, rate). False — only the type (of the same kind) or the description was edited: Funds release nothing new,
+    /// whether or not the payment has processed facts (ADR-0032, «Реализация #159»). True by default (a replaced stated balance).
+    /// </summary>
+    public bool MoneyFactsChanged { get; init; } = true;
+
 
 }
 

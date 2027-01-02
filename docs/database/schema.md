@@ -826,20 +826,24 @@ CREATE INDEX ix_funds_created_at  ON funds.funds (created_at);
 CREATE INDEX ix_funds_currency    ON funds.funds (currency_id);
 CREATE INDEX ix_funds_linked_loan ON funds.funds (linked_loan_id) WHERE linked_loan_id IS NOT NULL;
 
+-- #157 (ADR-0032 §2; миграция 20270102043715_ReservePositions): строка — позиция резерва фонда.
 CREATE TABLE funds.fund_allocations (
-    id          uuid        NULL,                    -- issue #46: устарела, не маппится (contract-миграция — вопрос 1)
+    id          uuid        NOT NULL,                -- #157: стабильный ID позиции (прежний суррогатный id сохранён, пустые заполнены)
     fund_id     uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
-    wallet_id   uuid        NOT NULL,                -- wallets.wallets.id (без FK между схемами); с этапа 2 — денормализация
-    account_id  uuid        NOT NULL,                -- этап 2: счёт, с которого зарезервировано (wallets.accounts.id, без FK)
-    currency_id uuid        NOT NULL,                -- этап 2: валюта счёта = валюта amount
-    amount      numeric     NOT NULL,                -- в валюте счёта (ADR-0012 М3)
+    wallet_id   uuid        NOT NULL,                -- wallets.wallets.id (без FK между схемами)
+    account_id  uuid        NULL,                    -- счёт адресной позиции (wallets.accounts.id, без FK); NULL — весь кошелёк (#157)
+    currency_id uuid        NOT NULL,                -- валюта позиции = валюта amount (до #157 — валюта счёта; миграция её сохранила)
+    amount      numeric     NOT NULL,                -- номинал в валюте позиции
     initial_amount numeric  NOT NULL DEFAULT 0,      -- #97: резерв на дату перехода R3 (начальный факт сверки), не меняется
     created_at  timestamptz NOT NULL,
     updated_at  timestamptz NOT NULL,
-    CONSTRAINT pk_fund_allocations PRIMARY KEY (fund_id, account_id),  -- issue #46: естественный ключ, заменил PK по id и ux_fund_allocations_fund_account
+    CONSTRAINT pk_fund_allocations PRIMARY KEY (id),  -- #157: заменил ключ (fund_id, account_id) issue #46
     CONSTRAINT ck_fund_allocations_amount_non_negative CHECK (amount >= 0),
     CONSTRAINT ck_fund_allocations_initial_amount_non_negative CHECK (initial_amount >= 0)  -- #97
 );
+-- #157: одна позиция на фонд, область и валюту — и при NULL в account_id.
+CREATE UNIQUE INDEX ux_fund_allocations_account_position ON funds.fund_allocations (fund_id, account_id, currency_id) WHERE account_id IS NOT NULL;
+CREATE UNIQUE INDEX ux_fund_allocations_wallet_position  ON funds.fund_allocations (fund_id, wallet_id, currency_id)  WHERE account_id IS NULL;
 CREATE INDEX ix_fund_allocations_account ON funds.fund_allocations (account_id);
 CREATE INDEX ix_fund_allocations_wallet ON funds.fund_allocations (wallet_id);
 
@@ -868,10 +872,11 @@ CREATE INDEX ix_fund_spendings_fund ON funds.fund_spendings (fund_id);
 CREATE TABLE funds.fund_reserve_entries (
     id            uuid        PRIMARY KEY,
     fund_id       uuid        NOT NULL,              -- funds.funds.id (без FK: журнал — история, строки не удаляются вместе с аллокациями)
-    wallet_id     uuid        NOT NULL,              -- кошелёк аллокации (без FK)
-    account_id    uuid        NOT NULL,              -- счёт аллокации (без FK)
-    currency_id   uuid        NOT NULL,              -- валюта счёта = валюта amount
-    amount        numeric     NOT NULL,              -- со знаком: > 0 — резерв, < 0 — снятие; в валюте счёта
+    allocation_id uuid        NOT NULL,              -- #157: позиция строки (fund_allocations.id, без FK — журнал история)
+    wallet_id     uuid        NOT NULL,              -- кошелёк позиции (без FK)
+    account_id    uuid        NULL,                  -- счёт позиции (без FK); NULL — общая позиция кошелька (#157)
+    currency_id   uuid        NOT NULL,              -- валюта позиции = валюта amount
+    amount        numeric     NOT NULL,              -- со знаком: > 0 — резерв, < 0 — снятие; в валюте позиции
     business_date date        NOT NULL,              -- бизнес-дата сохранения изменения (пояс пользователя), не дата наступления
     reason        varchar(48) NOT NULL,              -- 'Reserve:<FundReserveReason>' | 'Release:<FundReleaseReason>'
     operation_id  uuid,                              -- операция, снявшая/вернувшая резерв (расход фонда, платёж кредита), иначе NULL
@@ -882,22 +887,24 @@ CREATE TABLE funds.fund_reserve_entries (
 );
 CREATE INDEX ix_fund_reserve_entries_fund ON funds.fund_reserve_entries (fund_id);
 CREATE INDEX ix_fund_reserve_entries_date ON funds.fund_reserve_entries (business_date);
+CREATE INDEX ix_fund_reserve_entries_allocation ON funds.fund_reserve_entries (allocation_id);
 
 -- В9: сколько резерва фонда сейчас «снято» одной операцией — расходом фонда или платежом связанного кредита.
 CREATE TABLE funds.fund_linked_releases (
     id            uuid        NULL,                  -- issue #46: устарела, не маппится
     fund_id       uuid        NOT NULL REFERENCES funds.funds (id) ON DELETE CASCADE,
     operation_id  uuid        NOT NULL,              -- operations.transactions.id — расход-платёж (без FK между схемами)
-    wallet_id     uuid        NOT NULL,              -- кошелёк аллокации, с которой снят резерв (без FK)
-    account_id    uuid        NOT NULL,              -- этап 2: счёт аллокации (без FK)
-    amount        numeric     NOT NULL,              -- снято сейчас (уменьшается при возврате резерва), в валюте счёта
+    allocation_id uuid        NOT NULL REFERENCES funds.fund_allocations (id) ON DELETE CASCADE,  -- #157: позиция
+    wallet_id     uuid        NOT NULL,              -- кошелёк позиции, с которой снят резерв (без FK)
+    account_id    uuid        NULL,                  -- счёт позиции (без FK); NULL — общая позиция (#157)
+    amount        numeric     NOT NULL,              -- снято сейчас (уменьшается при возврате резерва), в валюте позиции
     created_at    timestamptz NOT NULL,
     updated_at    timestamptz NOT NULL,
-    -- issue #46: естественный ключ, заменил PK по id и ux_fund_linked_releases_fund_operation_account
-    CONSTRAINT pk_fund_linked_releases PRIMARY KEY (fund_id, operation_id, account_id),
+    CONSTRAINT pk_fund_linked_releases PRIMARY KEY (fund_id, operation_id, allocation_id),  -- #157: вместо (…, account_id) issue #46
     CONSTRAINT ck_fund_linked_releases_amount_non_negative CHECK (amount >= 0)
 );
 CREATE INDEX ix_fund_linked_releases_operation ON funds.fund_linked_releases (operation_id);
+CREATE INDEX ix_fund_linked_releases_allocation ON funds.fund_linked_releases (allocation_id);
 
 -- ADR-0017 §14 (миграция 20261206192340_AddFundReservePlans): планы резервирования — плановые пополнения фонда.
 CREATE TABLE funds.fund_reserve_plans (
@@ -960,6 +967,7 @@ CREATE UNIQUE INDEX ux_fund_contribution_executions_key
 - **Атрибуция сверки (release blocker #97, ADR-0023 §6).** Миграция `20261213133132_ReconciliationAttribution` — только добавление: `fund_allocations.initial_amount` (резерв на счёте на дату перехода; для фондов с legacy-планами — `amount` минус `executed_amount − reconciled_amount` исполнений этого счёта, иначе 0) и `fund_contribution_executions.reconciled_amount` (у существующих сверок = `executed_amount`), CHECK-ограничения. Сверка не может поднять свою часть выше `initial_amount` минус части других сверок фонда на этом счёте. Строки и ID не удаляются и не переименовываются. Миграция `20261213140350_ReconciliationObligation` — только добавление: `fund_contribution_executions.awaits_reconciliation` (существующие строки — `false`) и CHECK. Строка с `awaits_reconciliation = true` создаётся, когда план с несверенным взносом дня перехода получает новую ревизию, дату окончания раньше перехода или фонд переходит на автоматическую стратегию: взнос сохраняется под прежним ключом и ждёт сверки (ADR-0023 §6, решение владельца 2026-12-13); первая сверка снимает пометку.
 - **Тип фонда и журнал резервов (#125/#126, [ADR-0027](../architecture/adr/0027-fund-kinds-debt-queue-and-plan-budget-items.md) §1, §4, §8).** Миграция `20261216215106_FundKindAndReserveJournal` — только добавление: `funds.kind` (у всех существующих фондов `'Unclassified'`, тип не угадывается — в том числе по `linked_debt_id`; инвентаризация legacy-связей — `backend/scripts/issue125-legacy-fund-links-inventory.sql`, только чтение), `funds.reserve_journal_from` (у существующих — бизнес-дата миграции в поясе `reference_data.user_settings.time_zone_id`, без таблицы/пояса — UTC; критик N3), `fund_spendings.fund_kind` (существующие — `'Unclassified'`), таблица `fund_reserve_entries`, CHECK и индексы. Журнал пишется `FundsUnitOfWork` в той же транзакции из событий `FundReserved`/`FundReleased`; строка получает бизнес-дату сохранения и тип фонда в этот момент (`fund_kind`), расход фонда — тип при записи (`fund_spendings.fund_kind`): смена типа позже не переписывает факт и возвраты закрытых месяцев статьи плана (критик C2). Факт взносов статьи — причины `Reserve:Manual`, `Reserve:Contribution`, `Release:ContributionUndone`; ручное снятие (`Release:Manual`), закрытие фонда (`Release:FundClosed`) и снятие расходом или платежом (`Release:LinkedPayment`) взносами не считаются (критик C1). Месяц, начавшийся раньше `reserve_journal_from`, по факту — `Partial`. **`Down`** отказывает (`RAISE EXCEPTION`, ничего не меняя), если у фонда выбран тип, в журнале есть хотя бы одна строка или у расхода записан тип ≠ `Unclassified` (критик N7 — как `AddOperationDescription.Down`); иначе удаляет таблицу, колонки и CHECK.
 - **Графики взносов удалены (#139, [ADR-0028](../architecture/adr/0028-fund-contribution-schedules-removed.md)).** Схема не меняется, новой миграции нет: таблицы `fund_reserve_plans`, `fund_contribution_executions` и колонки `funds.strategy`, `contribution_*`, `schedule_revision`, `schedule_effective_from` (с их CHECK-ограничениями) остаются и кодом больше не пишутся — EF отображает колонки фонда теневыми свойствами, таблицы — конфигурациями только для чтения. `fund_contribution_executions` читается Reporting'ом как история: плановый номинал прошлых месяцев legacy-ссылки `Fund` и часть исполнения до `reserve_journal_from` (факт закрытых месяцев); `fund_reserve_plans` не читается. Факт взносов — `fund_reserve_entries`. Удаление этих таблиц и колонок — отдельное решение с миграцией, отказывающей в `Down` (данные теряются).
+- **Позиции резерва (#157, [ADR-0032](../architecture/adr/0032-wallet-reserves.md) §2, §5).** Миграция `20270102043715_ReservePositions` (Funds): `fund_allocations.id` — стабильный ID позиции (непустой прежний id сохраняется, пустой заполняется `gen_random_uuid()`), PK по `id`; `account_id` допускает NULL (позиция всего кошелька); уникальность — два частичных индекса (`ux_fund_allocations_account_position`, `ux_fund_allocations_wallet_position`); `fund_reserve_entries.allocation_id` и `fund_linked_releases.allocation_id` (FK на позицию, PK `(fund_id, operation_id, allocation_id)`) заполняются по (фонд, счёт). Суммы, валюты и счета не меняются, нулевые позиции с историей остаются. До записи миграция проверяет `ReservePositions.ProblemsReportSql` (строка журнала или снятие без позиции, журнал в другой валюте, дубли прежних id) и при находках останавливается с `RAISE EXCEPTION` и списком ID; итоги по валютам (`PositionTotalsReportSql`) выводятся `RAISE NOTICE` до и после. **`Down`** отказывает при общей позиции или второй позиции фонда на счёте (откат — только из согласованной копии, §5); иначе возвращает прежние ключи, `id` остаётся NULL-допустимой колонкой, не отображаемой EF.
 - **Конкурентный доступ.** Создание и увеличение резерва выполняются под тем же advisory lock кошелька, что и команды Operations/Wallets (`pg_advisory_xact_lock(hashtextextended(wallet_id, 0))`), поэтому два резерва на один кошелек не могут оба пройти проверку свободных средств. Параллельное изменение одного фонда отсекается проверкой `updated_at` (EF Core concurrency token) → `409`.
 
 ## Схема `debts`

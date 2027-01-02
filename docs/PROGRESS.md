@@ -38,6 +38,14 @@
 - **Осталось владельцу.** OAuth-клиенты Google для staging и production, переменные Railway, получение subject и проверка реального входа на staging (телефон/PWA) — `backend/README.md`, «Вход через Google». Production в `GoogleOnly` не переводился.
 - **Ограничения.** Попытки и коды в памяти одного экземпляра: перезапуск во время входа требует повторного нажатия; при нескольких экземплярах нужен общий кэш.
 
+## Issue #157 — позиции резерва фонда: стабильный ID, необязательный счёт, своя валюта (2027-01-02)
+
+Ветка `i157` поверх #156 ([ADR-0032](architecture/adr/0032-wallet-reserves.md) §2, §5; подробности — раздел «Реализация» ADR).
+
+- **Что сделано.** `FundAllocation` — позиция резерва (`Id`, `WalletId`, `AccountId?`, `CurrencyId`, `Amount`); журнал и снятия платежами ссылаются на позицию; поиск по `AccountId` в домене заменён на ID позиции (пути уровня счёта — на единственную позицию счёта). Миграция Funds `ReservePositions`: PK по `id`, частичные уникальные индексы (и при NULL счёта), `allocation_id` в `fund_reserve_entries`/`fund_linked_releases`; останов до записи при несогласованных данных, отчёт итогов по валютам, `Down` с границей обратимости. `FundAllocation` в API: + `id`, `accountId` nullable. Публичная запись новых вариантов не включена (вместе с покрытием, #158).
+- **Тесты.** Unit `FundReservePositionTests`; integration `ReservePositionsMigrationTests` (переход с данными v0.20.0, останов, уникальность и конкурентная вставка, отказ отката, общая позиция через EF); обновлены `NaturalKeysAndFactsOnlyMigrationTests`, `AllocationsPerAccountTransferTests`, `DebtsToFundsTransferTests` под новые ключи. Интеграционный набор целиком — 923/923; `SqlCommandBaselineTests` S1–S4b без изменений.
+- **Открыто.** Строки журнала без позиции (если есть на рабочей БД) останавливают миграцию — перед выкладкой выполнить `ReservePositions.ProblemsReportSql` на копии; UI позиций — #161.
+
 ## Issue #156 — основной счёт кошелька вместо отдельной валюты кошелька (2027-01-02)
 
 Ветка `group-a` от `staging` ([ADR-0032](architecture/adr/0032-wallet-reserves.md) §1, §5; подробности — раздел «Реализация» ADR).

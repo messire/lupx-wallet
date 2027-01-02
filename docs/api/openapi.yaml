@@ -7244,13 +7244,21 @@ components:
         kind: { type: string, enum: [DebtRepayment, GoalSaving] }
     FundAllocation:
       type: object
-      required: [walletId, accountId, amount, convertedAmount, deficit]
+      description: >
+        Позиция резерва фонда (ADR-0032 §2, #157): стабильный id, кошелёк, необязательный счёт и номинал в валюте позиции.
+        Публичная запись (POST /funds/{id}/reserve) пока создаёт только адресные позиции в валюте счёта; позиции всего
+        кошелька и в другой валюте будут записываться вместе с расчётом покрытия (#158).
+      required: [id, walletId, accountId, amount, convertedAmount, deficit]
       properties:
+        id: { type: string, format: uuid, description: "Стабильный идентификатор позиции (#157)." }
         walletId: { type: string, format: uuid }
-        accountId: { type: string, format: uuid }
+        accountId:
+          type: [string, "null"]
+          format: uuid
+          description: Счёт адресной позиции; null — позиция всего кошелька (ADR-0032 §2).
         amount:
           $ref: "#/components/schemas/Money"
-          description: Резерв в валюте счёта (ADR-0012 М3, вопрос 9).
+          description: Номинал в валюте позиции (amount.currencyId); для позиций, записанных до #157 и через текущий API, — валюта счёта.
         convertedAmount:
           $ref: "#/components/schemas/NullableMoney"
           description: Резерв в валюте фонда по текущему курсу; null — курса нет.
@@ -7258,7 +7266,8 @@ components:
           $ref: "#/components/schemas/Money"
           description: >
             Дефицит обеспечения счёта (его резервы всех фондов − баланс, не больше резервов),
-            ограниченный суммой этой аллокации, в валюте счёта.
+            ограниченный суммой этой аллокации, в валюте позиции; для позиции всего кошелька — 0
+            до расчёта покрытия (#158).
     FundSpending:
       type: object
       description: >

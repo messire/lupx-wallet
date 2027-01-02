@@ -161,11 +161,36 @@ fake-provider-спека пропускаются.
   390 px — the browser's «Назад» after a bottom-bar jump returns each screen with its data, and closes an open wallet detail.
   The #161 control examples (`wallet-reserves.spec.ts`) and the #163 checks (`wallets-layout.spec.ts`) are not repeated;
   menus and DnD stay in `wallet-card-menu.spec.ts` / `wallet-drag-transfer.spec.ts`. Cleans up its data in `afterAll`
-  (wallets without history are deleted, others archived; the previous primary wallet is restored). One `login()`.
+  (wallets without history are deleted, others archived; the previous primary wallet is restored). One `login()`. With the
+  rates stub (`E2E_RATES_STUB_URL`) EUR → USD 1.50 is also set at the stub behind the refresh barrier of `wallet-reserves.spec.ts`
+  (`e2e/support/rates-stub-client.ts`), so no background refresh brings its rate back after the reference answers are read; the
+  stub is reset after the file. The measurements live in `e2e/support/layout-measure.ts` (shared with the state scenarios below):
+  a control inside a closed `<details>`/`content-visibility: hidden` block or fully clipped by an ancestor is not counted as «under
+  the bottom bar».
 
   ```bash
-  E2E_BASE_URL=http://localhost:4200 E2E_LAYOUT_DIR=/tmp/issue165 npm run e2e:layout-matrix
+  E2E_BASE_URL=http://localhost:4200 E2E_LAYOUT_DIR=/tmp/issue165 E2E_COMMIT=$(git rev-parse HEAD) \
+    E2E_RATES_STUB_URL=http://127.0.0.1:5967 npm run e2e:layout-matrix -- --retries=0
   ```
+- `layout-state-no-primary.spec.ts`, `layout-state-empty.spec.ts`, `layout-state-missing-rate.spec.ts` — issue #165, the states
+  the filled matrix does not cover, **in every CI run** (not opt-in). Each: «Главная», «Кошельки», «Финансовый план» × every
+  released theme of `themes.json` × 1440/768/390 × 900 = 72 combinations (216 in all), opened the same way as the matrix (size,
+  theme, route directly; theme, fonts and the state awaited, a loading placeholder fails), the same measurements (horizontal page
+  scroll, clipped amounts, amounts outside the viewport, overlaps of the key blocks, actions under the fixed bottom bar); the last
+  test of each file checks 72 unique combinations, writes `manifest.json` and fails on any deviation, listed by id. First screens
+  and `<id>.json` go to `E2E_LAYOUT_DIR` (default `e2e/screenshots/issue165`) `/states/<state>/` — in CI that is inside the
+  uploaded `playwright-report-shard-N` artifact. Not serial: a failing theme does not hide the others.
+  (1) `no-primary`: the real wallets with `isPrimary: false` and every `GET /reporting/**` answered as the server answers without
+  a primary wallet (404 «Основной кошелёк не найден.») — a shard's database has a primary wallet with history, which cannot be
+  deleted; «Главная» shows «Назначьте основной кошелёк» and no daily block (quick entry stays), «Кошельки» the rows and «Сводка
+  появится после назначения основного кошелька», «Финансовый план» the alert with the server's reason and no summary values.
+  (2) `empty`: `GET /wallets` is the real answer with an empty page, reports 404 as above; «Создайте первый кошелёк» without quick
+  entry, «Кошельков пока нет» without rows and panel, the plan's alert. (3) `missing-rate`: real data, nothing intercepted — a
+  wallet of 50 000 JPY (the stub lists JPY without a rate) next to the primary wallet: «Главная» — «Счета без курса не учтены»,
+  «Кошельки» — «Сумма неполная: без курса не учтены — <wallet>» and the row in JPY, «Финансовый план» — «Нет курса JPY → …» with
+  the four summary values; needs `E2E_RATES_STUB_URL` (skipped locally without it, fails in CI); the wallets it made are deleted.
+  Menus and drag-and-drop of the wallet rows are covered by `wallet-card-menu.spec.ts`, `context-menus.spec.ts` and
+  `wallet-drag-transfer.spec.ts`, not repeated here. ~1 min per file.
 - `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, against the rates stub (see above; the
   file runs serially; works with either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at
   «Весь кошелёк» (the default with one account): coverage 330 USD, «Свободно» 670 USD at 1.10 and 655 USD at 1.15; the nominal

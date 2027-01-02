@@ -2,6 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureAvailableCurrency, ensureOperationType, isoDateDaysAgo, removePlansNamed } from './fixtures';
+import { RATES_STUB_URL, ratesStub, setStubEurUsd } from './support/rates-stub-client';
+import { catalog, layoutProblems, measure, ROUTES, SIZES, THEMES, type RouteId, type ThemeMeta } from './support/layout-measure';
 
 /**
  * Issue #165 (preparation) — the new composition of «Главная» (#162), «Кошельки» (#163) and «Финансовый план» (#164) in every
@@ -37,31 +39,6 @@ import { test, expect, login, apiRequest, archiveOpenPlansOverlapping, ensureAva
 const ENABLED = process.env['E2E_LAYOUT_MATRIX'] === '1';
 test.skip(!ENABLED, 'issue #165 layout matrix: set E2E_LAYOUT_MATRIX=1');
 test.describe.configure({ mode: 'serial' });
-
-interface ThemeMeta {
-  readonly id: string;
-  readonly label: string;
-  readonly released?: boolean;
-}
-
-const catalog = JSON.parse(readFileSync(path.join(__dirname, '../src/app/themes/themes.json'), 'utf8')) as {
-  storageKey: string;
-  themes: ThemeMeta[];
-};
-/** The released themes of the registry, in the picker's order. */
-const THEMES: readonly ThemeMeta[] = catalog.themes.filter((theme) => theme.released !== false);
-
-type RouteId = 'dashboard' | 'wallets' | 'planning';
-const ROUTES: readonly { id: RouteId; heading: RegExp }[] = [
-  { id: 'dashboard', heading: /^Главная/ },
-  { id: 'wallets', heading: /^Кошельки/ },
-  { id: 'planning', heading: /^Финансовый план/ },
-];
-const SIZES: readonly { width: number; height: number }[] = [
-  { width: 1440, height: 900 },
-  { width: 768, height: 900 },
-  { width: 390, height: 900 },
-];
 
 interface Combination {
   readonly id: string;
@@ -211,6 +188,9 @@ async function seedFixture(page: Page): Promise<Fixture> {
   await post(page, `/funds/${fund.id}/reserve`, { walletId: walletIds[2], accountId: null, currencyId: eurId, amount: '200' }, 200);
   // The plan values the start of the month on the day before it: that date gets the rate too (no «Нет курса» in the fixture).
   const dayBeforeMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
+  // With the rates stub (CI, the README command): the source answers 1.50 too, so no background refresh started by the
+  // wallets above can bring its rate back over the manual one after the reference answers are read.
+  if (RATES_STUB_URL) await setStubEurUsd(page, '1.50');
   for (const date of [today, dayBeforeMonth, null]) {
     const rate = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: eurId, toCurrencyId: usdId, rate: '1.50', date });
     expect(rate.status, `PUT /exchange-rates/manual: ${JSON.stringify(rate.body)}`).toBe(200);
@@ -376,132 +356,6 @@ async function expectFilled(page: Page, route: RouteId): Promise<Record<string, 
   return { ...f.reference.plan };
 }
 
-interface Measurements {
-  viewport: { width: number; height: number };
-  horizontalOverflow: number;
-  clipped: string[];
-  outsideViewport: string[];
-  overlaps: string[];
-  underFixedBars: string[];
-  firstScreen: Record<string, { top: number; bottom: number; fullyVisible: boolean } | null>;
-}
-
-/** The measurements of the first screen (scroll 0) and of the end of the page (actions under the fixed bottom bars). */
-async function measure(page: Page, route: RouteId): Promise<Measurements> {
-  return page.evaluate((routeId) => {
-    const doc = document.documentElement;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const visible = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
-    };
-    const label = (el: Element) => `${el.tagName.toLowerCase()}${el.getAttribute('data-summary') ? `[data-summary=${el.getAttribute('data-summary')}]` : ''}${el.getAttribute('data-metric') ? `[data-metric=${el.getAttribute('data-metric')}]` : ''}.${(typeof el.className === 'string' ? el.className : '').trim().split(/\s+/).slice(0, 2).join('.')} «${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40)}»`;
-    window.scrollTo(0, 0);
-    const main = document.querySelector('#main-content') ?? document.body;
-
-    // Amounts: not cut by their own box, not past the viewport.
-    const clipped: string[] = [];
-    const outsideViewport: string[] = [];
-    const amounts = Array.from(
-      main.querySelectorAll<HTMLElement>(
-        '.money, .metric-value, .pos__value, [data-metric] dd, [data-summary] dd, .summary__value, .line dd, [data-wallet-card] [class*="amount"], [data-wallet-card] [class*="balance"], [data-wallet-card] [class*="bal"]',
-      ),
-    ).filter(visible);
-    for (const el of amounts) {
-      const style = getComputedStyle(el);
-      if (el.scrollWidth > el.clientWidth + 1 && style.overflowX !== 'visible') clipped.push(label(el));
-      else if (style.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) clipped.push(label(el));
-      const r = el.getBoundingClientRect();
-      // An amount of a table in its own horizontal scroll area (e.g. the daily schedule) is reachable by that scroll.
-      let inScroller = false;
-      for (let parent = el.parentElement; parent && parent !== main.parentElement; parent = parent.parentElement) {
-        if (/(auto|scroll)/.test(getComputedStyle(parent).overflowX)) {
-          inScroller = true;
-          break;
-        }
-      }
-      if (!inScroller && (r.left < -1 || r.right > vw + 1)) outsideViewport.push(`${label(el)} ${Math.round(r.left)}…${Math.round(r.right)}`);
-    }
-
-    // Overlaps of the key blocks of the screen.
-    const blockSelector =
-      routeId === 'dashboard'
-        ? '.dash-grid > .dash-cell, .dash-grid > app-financial-summary'
-        : routeId === 'wallets'
-          ? '[data-wallet-card], [data-wallet-panel]'
-          : '[data-overview-summary] [data-summary], [data-overview-details-toggle]';
-    const blocks = Array.from(main.querySelectorAll(blockSelector)).filter(visible);
-    const overlaps: string[] = [];
-    for (let i = 0; i < blocks.length; i++) {
-      for (let j = i + 1; j < blocks.length; j++) {
-        if (blocks[i].contains(blocks[j]) || blocks[j].contains(blocks[i])) continue;
-        const a = blocks[i].getBoundingClientRect();
-        const b = blocks[j].getBoundingClientRect();
-        const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-        const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-        if (w > 2 && h > 2) overlaps.push(`${label(blocks[i])} × ${label(blocks[j])} (${Math.round(w)}×${Math.round(h)})`);
-      }
-    }
-
-    // The first screen (1440 acceptance of #162/#163/#164): positions at scroll 0.
-    const box = (el: Element | null) => {
-      if (!el || !visible(el)) return null;
-      const r = el.getBoundingClientRect();
-      return { top: Math.round(r.top), bottom: Math.round(r.bottom), fullyVisible: r.top >= -1 && r.bottom <= vh + 1 && r.left >= -1 && r.right <= vw + 1 };
-    };
-    const firstScreen: Record<string, ReturnType<typeof box>> = {};
-    if (routeId === 'dashboard') {
-      firstScreen['quickSubmit'] = box(main.querySelector('.dash-cell--quick button[type="submit"]'));
-      firstScreen['dailyLimit'] = box(main.querySelector('[data-metric="daily-limit"]'));
-    } else if (routeId === 'wallets') {
-      Array.from(main.querySelectorAll('[data-wallet-card]'))
-        .slice(0, 5)
-        .forEach((row, index) => (firstScreen[`row${index + 1}`] = box(row)));
-      const panel = main.querySelector('[data-wallet-panel]');
-      firstScreen['panelName'] = box(panel?.querySelector('.detail__name') ?? null);
-      const freeLine = Array.from(panel?.querySelectorAll('.line') ?? []).find((line) => /^Свободно/.test(line.querySelector('dt')?.textContent?.trim() ?? ''));
-      firstScreen['panelFree'] = box(freeLine ?? null);
-    } else {
-      for (const id of ['free-now', 'net-flow', 'free-end', 'min-free']) firstScreen[id] = box(main.querySelector(`[data-summary="${id}"]`));
-      const chart = Array.from(main.querySelectorAll('svg[role="img"]')).filter(visible)[0] ?? null;
-      const chartBox = chart?.getBoundingClientRect();
-      firstScreen['chartStart'] = chartBox ? { top: Math.round(chartBox.top), bottom: Math.round(chartBox.bottom), fullyVisible: chartBox.top < vh - 40 } : null;
-    }
-
-    // Fixed bottom bars: at the end of the page, no action of the content is under them.
-    const bars = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => {
-      const s = getComputedStyle(el);
-      if (s.position !== 'fixed' || !visible(el)) return false;
-      const r = el.getBoundingClientRect();
-      return r.height < 160 && r.bottom >= vh - 2 && r.width > vw / 2 && !el.closest('#main-content');
-    });
-    const underFixedBars: string[] = [];
-    if (bars.length > 0) {
-      window.scrollTo(0, doc.scrollHeight);
-      const barTop = Math.min(...bars.map((bar) => bar.getBoundingClientRect().top));
-      for (const action of Array.from(main.querySelectorAll<HTMLElement>('a[href], button, input, select, [tabindex="0"]')).filter(visible)) {
-        const r = action.getBoundingClientRect();
-        // Unreachable at the end of the page: most of a control (or the start of a tall scroll region) is under the bar.
-        const hidden = r.height < 100 ? r.bottom > barTop + 1 && (barTop - r.top) / r.height < 0.5 : r.top >= barTop - 1;
-        if (hidden && r.top < vh) underFixedBars.push(`${label(action)} bottom=${Math.round(r.bottom)} bar=${Math.round(barTop)}`);
-      }
-      window.scrollTo(0, 0);
-    }
-
-    return {
-      viewport: { width: vw, height: vh },
-      horizontalOverflow: Math.max(0, doc.scrollWidth - vw),
-      clipped,
-      outsideViewport,
-      overlaps,
-      underFixedBars,
-      firstScreen,
-    };
-  }, route);
-}
-
 async function runCombination(page: Page, combo: Combination): Promise<void> {
   // The size first, then a fresh document of the route: the screen is opened directly at the target size.
   await page.setViewportSize({ width: combo.width, height: combo.height });
@@ -517,12 +371,7 @@ async function runCombination(page: Page, combo: Combination): Promise<void> {
   await page.screenshot({ path: path.join(OUT_DIR, screenshot) });
   const measurements = await measure(page, combo.route);
 
-  const problems: string[] = [];
-  if (measurements.horizontalOverflow > 0) problems.push(`horizontal scroll of the page: ${measurements.horizontalOverflow}px`);
-  problems.push(...measurements.clipped.map((text) => `clipped amount: ${text}`));
-  problems.push(...measurements.outsideViewport.map((text) => `amount outside the viewport: ${text}`));
-  problems.push(...measurements.overlaps.map((text) => `overlap: ${text}`));
-  problems.push(...measurements.underFixedBars.map((text) => `action under a fixed bar: ${text}`));
+  const problems = layoutProblems(measurements);
   if (combo.width === 1440) {
     for (const [key, value] of Object.entries(measurements.firstScreen)) {
       if (!value?.fullyVisible) problems.push(`1440 first screen: ${key} ${value ? `not fully visible (${value.top}…${value.bottom})` : 'missing'}`);
@@ -698,6 +547,8 @@ test('замеры: ни в одном из 72 сочетаний нет отк�
 
 /** Cleanup also after a failure (a serial failure skips the remaining tests). */
 test.afterAll(async ({ browser }, testInfo) => {
+  // Other spec files of the same run see the stub's fixed data again.
+  if (RATES_STUB_URL && ENABLED) await ratesStub('POST', '/__stub/reset').catch(() => undefined);
   const f = created;
   if (f.walletIds.length === 0) return;
   const page = await browser.newPage({ baseURL: testInfo.project.use.baseURL });

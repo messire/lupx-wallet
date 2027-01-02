@@ -92,9 +92,17 @@ jobs:
           TESTCONTAINERS_RYUK_CONTAINER_IMAGE: mirror.gcr.io/testcontainers/ryuk:0.6.0
         run: dotnet test tests/LupexWallet.IntegrationTests/LupexWallet.IntegrationTests.csproj --configuration Release
 
-  e2e:
-    name: Browser smoke tests (Playwright)
+  e2e-shard:
+    # Sharded pilot (#174): every matrix job is its own runner, so each shard has its own
+    # Postgres service, backend process and controllable clock (E2E__ControllableClock) —
+    # shards share no state. Playwright `--shard` puts every test into exactly one shard
+    # (by spec file, since fullyParallel is off), so coverage equals the unsharded run.
+    name: Browser smoke tests (Playwright) — shard ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         # Google mirror of Docker Hub: Docker Hub rate-limits (429) the shared runners.
@@ -169,7 +177,7 @@ jobs:
         env:
           CI: 'true'
           E2E_BASE_URL: http://localhost:4200
-        run: npm run e2e
+        run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Show backend/frontend logs on failure
         if: failure()
@@ -183,8 +191,23 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: |
             frontend/playwright-report/
             frontend/e2e/screenshots/
           retention-days: 14
+
+  e2e:
+    # Aggregating job with the historical check name, so anything that waits for
+    # «Browser smoke tests (Playwright)» keeps working: green only if every shard passed.
+    name: Browser smoke tests (Playwright)
+    runs-on: ubuntu-latest
+    needs: e2e-shard
+    if: always()
+    steps:
+      - name: All e2e shards passed
+        env:
+          SHARDS_RESULT: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e shards result: $SHARDS_RESULT"
+          test "$SHARDS_RESULT" = "success"

@@ -46,6 +46,10 @@ A spec that uses the clock runs serially (`test.describe.configure({ mode: 'seri
 Login is limited to 5 requests/minute and every test logs in: run spec files one at a time with a pause
 of about a minute between them.
 
+CI splits the suite into three shards (`--shard=N/3`, by spec file), each against its own fresh database, backend and
+clock: a spec must not rely on data or state left by another spec — seed what it needs through the `ensure*`/`create*`
+helpers of `fixtures.ts`.
+
 ### Вход через Google (#166, ADR-0033)
 
 Настоящий Google в e2e не используется. `google-sign-in.spec.ts` подменяет ответы `/auth/config`, `/auth/google/start`

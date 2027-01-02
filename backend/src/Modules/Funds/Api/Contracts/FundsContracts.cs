@@ -104,10 +104,17 @@ public sealed record FundUpdateRequest(
     string? Kind = null);
 
 /// <summary>
-/// The account (required; issue #46, Р3 — the deprecated walletId form of ADR-0013 §10 is removed) and the amount in the
-/// account currency. Nullable fields so a missing value is answered with 400.
+/// POST /funds/{id}/reserve and /release (nullable fields so a missing value is answered with 400). The legacy body —
+/// AccountId and Amount in the account currency (issue #46, Р3) — keeps working. #161 (ADR-0032 §2, §4): a reserve may name
+/// WalletId and CurrencyId — without AccountId it is a position of the whole wallet, with AccountId an addressed position in
+/// CurrencyId (default — the account currency); a release may name AllocationId — that position, in its own currency.
 /// </summary>
-public sealed record FundAllocationRequest(Guid? AccountId, decimal? Amount);
+public sealed record FundAllocationRequest(
+    Guid? AccountId,
+    decimal? Amount,
+    Guid? WalletId = null,
+    Guid? CurrencyId = null,
+    Guid? AllocationId = null);
 
 /// <summary>
 /// POST /funds/{id}/spendings — the body of the former debt repayment; fields are nullable to answer a missing one with

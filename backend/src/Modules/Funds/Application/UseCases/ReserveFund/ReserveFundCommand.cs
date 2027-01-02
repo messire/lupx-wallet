@@ -1,4 +1,5 @@
 using LupexWallet.Funds.Domain;
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using MediatR;
 
@@ -9,8 +10,8 @@ namespace LupexWallet.Funds.Application;
 /// <paramref name="AccountId"/> and <paramref name="Amount"/> — is an addressed position in the account currency (ADR-0010 §4,
 /// B7; ADR-0012 М3). <paramref name="CurrencyId"/> — a position in another currency; <paramref name="AccountId"/> null with
 /// <paramref name="WalletId"/> — a general position of the whole wallet. The check is the coverage of ADR-0032 §3
-/// (<see cref="ReservationPolicy"/>). The HTTP contract exposes only the legacy request until the consumers of #160/#161 follow
-/// (criterion «new write scenarios ship with the updated consumers»).
+/// (<see cref="ReservationPolicy"/>). POST /funds/{id}/reserve exposes WalletId/CurrencyId since #161 (the reserve form of the UI);
+/// a named currency must be an active one (400 otherwise).
 /// </summary>
 public sealed record ReserveFundCommand(Guid FundId, Guid? AccountId, decimal Amount, Guid? WalletId = null, Guid? CurrencyId = null)
     : IRequest<FundDto>, ICommand<FundDto>;
@@ -20,10 +21,16 @@ public sealed class ReserveFundCommandHandler(
     IFundsUnitOfWork unitOfWork,
     FundAccountResolver accountResolver,
     ReservationPolicy reservationPolicy,
+    ICurrencyLookup currencyLookup,
     FundViewBuilder viewBuilder) : IRequestHandler<ReserveFundCommand, FundDto>
 {
     public async Task<FundDto> Handle(ReserveFundCommand request, CancellationToken cancellationToken)
     {
+        if (request.CurrencyId is { } currencyId)
+        {
+            _ = await currencyLookup.GetAsync(new CurrencyId(currencyId), cancellationToken) ?? throw new FundCurrencyNotFoundException();
+        }
+
         var target = await ResolveTargetAsync(request, cancellationToken);
 
         // Serializes all reserves of this wallet (and wallet/account archive/delete); ReservationPolicy reads the data again.

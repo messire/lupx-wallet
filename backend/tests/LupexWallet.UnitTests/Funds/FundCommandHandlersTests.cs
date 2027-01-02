@@ -142,7 +142,7 @@ public sealed class FundCommandHandlersTests
         unitOfWork.When(u => u.AcquireWalletLockAsync(WalletA, Arg.Any<CancellationToken>())).Do(_ => calls.Add("lock"));
         unitOfWork.When(u => u.SaveChangesAsync(Arg.Any<CancellationToken>())).Do(_ => calls.Add("save"));
         var handler = new ReserveFundCommandHandler(
-            repository, unitOfWork, Resolver(WalletA, 100m), new ReservationPolicy(FundsTestDoubles.Coverage(repository, Wallets((WalletA, 100m)), FundsTestDoubles.NoRates()), Wallets((WalletA, 100m))), new FundViewBuilder(FundsTestDoubles.Coverage(repository, Wallets((WalletA, 100m)), FundsTestDoubles.NoRates()), Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
+            repository, unitOfWork, Resolver(WalletA, 100m), new ReservationPolicy(FundsTestDoubles.Coverage(repository, Wallets((WalletA, 100m)), FundsTestDoubles.NoRates()), Wallets((WalletA, 100m))), Substitute.For<ICurrencyLookup>(), new FundViewBuilder(FundsTestDoubles.Coverage(repository, Wallets((WalletA, 100m)), FundsTestDoubles.NoRates()), Wallets((WalletA, 100m)), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var dto = await handler.Handle(new ReserveFundCommand(fund.Id.Value, WalletA.Account().Value, 40m), CancellationToken.None);
 
@@ -155,7 +155,7 @@ public sealed class FundCommandHandlersTests
     {
         var repository = RepositoryReturning(null);
         var handler = new ReserveFundCommandHandler(
-            repository, Substitute.For<IFundsUnitOfWork>(), Resolver(WalletA, 100m), new ReservationPolicy(FundsTestDoubles.Coverage(repository, Wallets((WalletA, 100m)), FundsTestDoubles.NoRates()), Wallets((WalletA, 100m))), new FundViewBuilder(FundsTestDoubles.Coverage(repository, Wallets(), FundsTestDoubles.NoRates()), Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
+            repository, Substitute.For<IFundsUnitOfWork>(), Resolver(WalletA, 100m), new ReservationPolicy(FundsTestDoubles.Coverage(repository, Wallets((WalletA, 100m)), FundsTestDoubles.NoRates()), Wallets((WalletA, 100m))), Substitute.For<ICurrencyLookup>(), new FundViewBuilder(FundsTestDoubles.Coverage(repository, Wallets(), FundsTestDoubles.NoRates()), Wallets(), NoFacts(), FundsTestDoubles.NoRates(), TestBusinessDate.Utc));
 
         var act = () => handler.Handle(new ReserveFundCommand(Guid.NewGuid(), WalletA.Account().Value, 1m), CancellationToken.None);
 

@@ -4152,8 +4152,11 @@ paths:
         Баланс счёта не меняется. Резерв — со счёта любой валюты (ADR-0012 М3, ADR-0010 §4):
         сумма в валюте счёта, хранится в ней; в валюту фонда пересчитывается по текущему
         курсу при чтении (вопрос 9). Сумма не больше свободных средств счёта = текущий баланс
-        счёта − резервы всех активных фондов на этом счёте (ADR-0010, В7). Тело — только
-        { accountId, amount }: старая форма { walletId, amount } удалена (ADR-0014 §7).
+        счёта − резервы всех активных фондов на этом счёте (ADR-0010, В7). Тело { accountId, amount } —
+        адресная позиция в валюте счёта (прежняя форма, работает). #161 (ADR-0032 §2): { walletId, currencyId, amount }
+        без accountId — позиция всего кошелька в выбранной валюте (даже при одном счёте); { walletId?, accountId,
+        currencyId, amount } — адресная позиция в currencyId (валюта резерва может не совпадать с валютой счёта).
+        Проверка — покрытие ADR-0032 §3 (#158).
       requestBody:
         required: true
         content:
@@ -4167,9 +4170,9 @@ paths:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
           description: >
-            accountId не указан; сумма не указана или не больше нуля; счёт не найден (type
-            fund-validation-error). Ограничения «валюта кошелька = валюте фонда» больше нет
-            (ADR-0012 М3).
+            Не указаны ни accountId, ни walletId; без accountId не указан currencyId; сумма не указана или не больше
+            нуля; счёт, кошелёк или валюта не найдены; счёт не принадлежит walletId (type fund-validation-error).
+            Ограничения «валюта кошелька = валюте фонда» больше нет (ADR-0012 М3).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -4192,8 +4195,9 @@ paths:
       summary: Снять резерв фонда со счёта (уменьшить аллокацию)
       operationId: releaseFund
       description: >
-        Сумма — в валюте счёта. Тело — только { accountId, amount }: старая форма
-        { walletId, amount } удалена (ADR-0014 §7).
+        #161 (ADR-0032 §4): { allocationId, amount } — освобождает выбранную позицию фонда в её валюте (курс не
+        нужен; accountId, если передан, не используется). Прежняя форма { accountId, amount } — сумма в валюте счёта,
+        позиция этого счёта.
       requestBody:
         required: true
         content:
@@ -4207,14 +4211,16 @@ paths:
               schema: { $ref: "#/components/schemas/Fund" }
         "400":
           description: >
-            accountId не указан; сумма не указана или не больше нуля; счёт не найден (type
+            Не указаны ни allocationId, ни accountId; сумма не указана или не больше нуля; счёт не найден (type
             fund-validation-error).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Сумма больше резерва фонда на этом счёте; фонд закрыт; параллельное изменение.
+          description: >
+            Сумма больше позиции (резерва фонда на этом счёте); allocationId — не позиция этого фонда; фонд закрыт;
+            параллельное изменение.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -7293,8 +7299,8 @@ components:
       type: object
       description: >
         Позиция резерва фонда (ADR-0032 §2, #157): стабильный id, кошелёк, необязательный счёт и номинал в валюте позиции.
-        Публичная запись (POST /funds/{id}/reserve) пока создаёт только адресные позиции в валюте счёта; позиции всего
-        кошелька и в другой валюте записываются через HTTP вместе с обновлёнными отчётами и UI (#160, #161). Покрытие
+        POST /funds/{id}/reserve создаёт адресные позиции и позиции всего кошелька в любой валюте, POST
+        /funds/{id}/release освобождает позицию по id (#161). Покрытие
         (coverage, deficit, missingRates) считается единым расчётом ADR-0032 §3 (#158) по текущим курсам, без записи.
       required: [id, walletId, accountId, amount, convertedAmount, deficit, coverage, missingRates]
       properties:
@@ -7437,10 +7443,16 @@ components:
         priority: { type: [integer, "null"], minimum: 0, maximum: 100, description: "По умолчанию 0." }
     FundAllocationRequest:
       type: object
-      required: [accountId, amount]
+      description: >
+        Тело резерва и освобождения. Резерв: accountId или walletId (без accountId нужен currencyId — позиция всего
+        кошелька). Освобождение: allocationId или accountId (#161, ADR-0032 §2, §4).
+      required: [amount]
       properties:
-        accountId: { type: string, format: uuid, description: "Счёт любой валюты (ADR-0012 М3)." }
-        amount: { type: string, format: decimal, description: "Больше нуля, в валюте счёта" }
+        accountId: { type: [string, "null"], format: uuid, description: "Счёт любой валюты (ADR-0012 М3); null/нет — резерв всего кошелька." }
+        walletId: { type: [string, "null"], format: uuid, description: "#161: кошелёк резерва; с accountId — счёт должен принадлежать ему." }
+        currencyId: { type: [string, "null"], format: uuid, description: "#161: валюта позиции резерва; нет — валюта счёта." }
+        allocationId: { type: [string, "null"], format: uuid, description: "#161, только release: id позиции фонда." }
+        amount: { type: string, format: decimal, description: "Больше нуля, в валюте позиции (прежняя форма — в валюте счёта)." }
     FundPage:
       type: object
       required: [data, pagination]

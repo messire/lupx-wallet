@@ -73,7 +73,20 @@ public sealed record FundReserveView(
 
     /// <summary>#126: the reserve journal of the fund is complete from this business date; null — from its start.</summary>
     public DateOnly? ReserveJournalFrom { get; init; }
+
+    /// <summary>
+    /// Contract #159/#160 (C0, ADR-0032 §2): all non-zero positions of the fund, addressed and general (AccountId null), nominal in
+    /// the position currency. Filled by #160 (FundReserveViewBuilder); until then empty. <see cref="Allocations"/> (addressed only)
+    /// stays until #160 moves its consumers to this list.
+    /// </summary>
+    public IReadOnlyList<FundReservePosition> Positions { get; init; } = [];
 }
 
 /// <summary>A current allocation of the fund on one account (ADR-0012 М3): the amount is in the account currency.</summary>
 public sealed record FundReserveAllocation(WalletId WalletId, AccountId AccountId, CurrencyId CurrencyId, decimal Amount);
+
+/// <summary>
+/// A non-zero reserve position of the fund (ADR-0032 §2; contract #159/#160, C0): AccountId null — the whole wallet; Amount — the
+/// nominal in CurrencyId (the position currency).
+/// </summary>
+public sealed record FundReservePosition(Guid AllocationId, WalletId WalletId, AccountId? AccountId, CurrencyId CurrencyId, decimal Amount);

@@ -102,6 +102,8 @@ export interface PlanningOverviewAlert {
 export interface PlanningOverviewSummary {
   readonly metrics: readonly PlanningOverviewSummaryMetric[];
   readonly alerts: readonly PlanningOverviewAlert[];
+  /** «Расчёт и исполнение». */
+  readonly detailsTitle: string;
 }
 
 /** Title of the disclosure row with the eight groups of the calculation (#164). */
@@ -685,9 +687,19 @@ export function buildSummary(
   const { schedule, forecast, balances } = plan.totals;
   const money = (value: Money) => formatPlanMoney(value, codeOf);
   const targets = planTargets(plan);
-  const noteOf = (metric: FinancialPlanMetric, key: string): PlanningOverviewNote | null => {
-    const note = valueNote(targets.find((target) => target.metric === metric), plan.exclusions, names, plan.currencyId);
-    return note ? { key, text: note.text, tone: note.tone } : null;
+  // The reasons of every metric behind the value, each once; a warning wins over an info note.
+  const noteOf = (metrics: FinancialPlanMetric[], key: string, extra: string | null = null): PlanningOverviewNote | null => {
+    const texts: string[] = [];
+    let tone: PlanningOverviewNote['tone'] = 'info';
+    for (const metric of metrics) {
+      const note = valueNote(targets.find((target) => target.metric === metric), plan.exclusions, names, plan.currencyId);
+      if (note && !texts.includes(note.text)) {
+        texts.push(note.text);
+        tone = note.tone === 'warning' ? 'warning' : tone;
+      }
+    }
+    if (extra) texts.push(extra);
+    return texts.length > 0 ? { key, text: texts.join('; '), tone } : null;
   };
   const metric = (
     id: PlanningOverviewSummaryId,
@@ -714,16 +726,22 @@ export function buildSummary(
       PLANNING_TERMS.netPlannedFlow,
       `${formatDateText(plan.from)} — ${formatDateText(plan.to)}`,
       schedule.netPlannedFlow,
-      noteOf('Schedule', 'net-flow-note'),
+      noteOf(['Schedule'], 'net-flow-note'),
       formatSignedMoney(schedule.netPlannedFlow, codeOf),
     ),
-    metric('free-end', 'Свободно на конец периода', formatDateText(plan.to), balances.freeEnd, noteOf('FreeBalance', 'free-end-note')),
+    metric(
+      'free-end',
+      'Свободно на конец периода',
+      formatDateText(plan.to),
+      balances.freeEnd,
+      noteOf(['FreeBalance'], 'free-end-note', plan.reserves.reserveNotReleasedAssumption ? 'без высвобождения резерва' : null),
+    ),
     metric(
       'min-free',
       'Минимум свободных средств',
       balances.minFree.date ? formatDateText(balances.minFree.date) : null,
       balances.minFree.amount,
-      noteOf('FreeBalance', 'min-free-note'),
+      noteOf(['FreeBalance', 'Forecast'], 'min-free-note'),
     ),
   ];
 
@@ -740,7 +758,7 @@ export function buildSummary(
   if (!isZeroAmount(forecast.plannedReserveShortfall.amount)) {
     alerts.push({ key: 'reserve-shortfall', label: `${PLANNING_TERMS.shortfall} · ${PLANNING_TERMS.fundTopUps.toLowerCase()}`, text: money(forecast.plannedReserveShortfall), link: null });
   }
-  return { metrics, alerts };
+  return { metrics, alerts, detailsTitle: PLANNING_DETAILS_TITLE };
 }
 
 function buildChart(plan: FinancialPlan, codeOf: CurrencyCodeOf): PlanningOverviewChart | null {

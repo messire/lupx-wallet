@@ -98,7 +98,7 @@
     <app-issue-list [issues]="vm().issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
     @if (vm().summary; as summary) {
-      <app-planning-overview-summary [summary]="summary" [expanded]="vm().detailsOpen" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+      <app-planning-overview-summary [summary]="summary" [expanded]="vm().detailsOpen" [count]="vm().cards.length" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
     }
 
     @if (vm().detailsOpen) {

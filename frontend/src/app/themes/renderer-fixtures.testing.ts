@@ -455,6 +455,7 @@ export const overviewFixture: PlanningOverviewViewModel = {
     alerts: [
       { key: 'cash-gap', label: 'Кассовый разрыв', text: 'с 17.12.2026 · минимум денег -1 015 USD на 20.12.2026', link: { path: '/planning/calendar', query: { month: '2026-12' } } },
     ],
+    detailsTitle: 'Расчёт и исполнение',
   },
   detailsOpen: true,
   cards: [

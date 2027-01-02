@@ -14,7 +14,7 @@ import {
   PlanningOverviewViewModel,
 } from '../../view-models/planning-overview.view-model';
 import { PlanTrajectoryChartComponent } from './plan-trajectory-chart.component';
-import { PlanningOverviewSummaryComponent } from './planning-overview-summary.component';
+import { OverviewSummaryComponent } from '@shared/ui/overview-summary/overview-summary.component';
 
 /**
  * Default renderer of slot `planning.overview` (Indigo Glass): the period panel, the cards, the issues of the calculation (#142), the trajectory
@@ -24,7 +24,7 @@ import { PlanningOverviewSummaryComponent } from './planning-overview-summary.co
 @Component({
   selector: 'app-planning-overview-view',
   standalone: true,
-  imports: [RouterLink, IssueListComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent, PlanTrajectoryChartComponent, PlanningOverviewSummaryComponent],
+  imports: [RouterLink, IssueListComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent, PlanTrajectoryChartComponent, OverviewSummaryComponent],
   templateUrl: './planning-overview-view.component.html',
   styleUrl: './planning-overview-view.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

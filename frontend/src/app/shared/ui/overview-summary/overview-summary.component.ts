@@ -1,9 +1,36 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { PLANNING_DETAILS_TITLE, PlanningOverviewSummary } from '../../view-models/planning-overview.view-model';
+import { IssueListLink } from '../issue-list/issue-list.component';
+
+/** A headline value of the summary: `text` as formatted by the view model; `unavailable` — no value (never 0). */
+export interface OverviewSummaryMetric {
+  readonly id: string;
+  readonly label: string;
+  readonly dateText: string | null;
+  readonly text: string;
+  readonly state: 'value' | 'unavailable';
+  readonly negative: boolean;
+  readonly note: { readonly key: string; readonly text: string; readonly tone: 'info' | 'warning' } | null;
+}
+
+/** A risk shown with the summary (also while the details are collapsed): a label and a text, the tone only adds. */
+export interface OverviewSummaryAlert {
+  readonly key: string;
+  readonly label: string;
+  readonly text: string;
+  readonly link: IssueListLink | null;
+}
+
+export interface OverviewSummary {
+  readonly metrics: readonly OverviewSummaryMetric[];
+  readonly alerts: readonly OverviewSummaryAlert[];
+  /** Title of the disclosure row with the details («Расчёт и исполнение»). */
+  readonly detailsTitle: string;
+}
 
 /**
- * Summary of slot `planning.overview` (#164), shared by every theme renderer: one row of four headline values (2×2 or
+ * Summary of slot `planning.overview` (#164), shared by every theme renderer (in shared/ui: themes import no feature
+ * components, ADR-0015 §4): one row of four headline values (2×2 or
  * one column by the available width — a container query, the content width already excludes the menu), the risks of
  * the period (visible while the details are collapsed) and the keyboard-accessible disclosure row «Расчёт и исполнение».
  * Only --lw-* tokens of the active theme; the renderer keeps its own composition around it. Presentation only: the
@@ -56,11 +83,16 @@ import { PLANNING_DETAILS_TITLE, PlanningOverviewSummary } from '../../view-mode
         class="pos__toggle"
         data-overview-details-toggle
         [attr.aria-expanded]="expanded()"
-        [attr.aria-controls]="controls()"
+        [attr.aria-controls]="expanded() ? controls() : null"
         (click)="toggle.emit(!expanded())"
       >
         <span class="pos__chevron" [class.is-open]="expanded()" aria-hidden="true"></span>
-        {{ title }}
+        <span
+          >{{ summary().detailsTitle }}
+          @if (count() > 0) {
+            <span class="pos__count">&nbsp;· {{ countText() }}</span>
+          }
+        </span>
       </button>
     </section>
   `,
@@ -109,8 +141,8 @@ import { PLANNING_DETAILS_TITLE, PlanningOverviewSummary } from '../../view-mode
 
     .pos__label {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0 var(--lw-space-2);
+      flex-direction: column;
+      gap: 0;
       color: var(--lw-text-secondary);
       font-size: var(--lw-type-small);
     }
@@ -123,8 +155,10 @@ import { PLANNING_DETAILS_TITLE, PlanningOverviewSummary } from '../../view-mode
     .pos__value {
       margin: 0;
       color: var(--lw-text);
-      font-size: var(--lw-type-section);
+      /* A headline amount: never smaller than 22px, even where the section token is a small caps heading (Ronin 13px). */
+      font-size: max(var(--lw-type-section), 1.375rem);
       font-weight: 600;
+      line-height: 1.2;
       font-variant-numeric: tabular-nums;
       overflow-wrap: anywhere;
 
@@ -227,6 +261,12 @@ import { PLANNING_DETAILS_TITLE, PlanningOverviewSummary } from '../../view-mode
       }
     }
 
+    .pos__count {
+      color: var(--lw-text-secondary);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+
     .pos__chevron {
       width: 0.5em;
       height: 0.5em;
@@ -242,14 +282,26 @@ import { PLANNING_DETAILS_TITLE, PlanningOverviewSummary } from '../../view-mode
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PlanningOverviewSummaryComponent {
-  readonly summary = input.required<PlanningOverviewSummary>();
+export class OverviewSummaryComponent {
+  readonly summary = input.required<OverviewSummary>();
   /** «Расчёт и исполнение» is expanded (the owner's state). */
   readonly expanded = input(false);
   /** Id of the element with the eight groups. */
   readonly controls = input('planning-overview-details');
+  /** Number of the groups behind the disclosure («· 8 разделов»); 0 — not shown. */
+  readonly count = input(0);
   /** The requested state of the disclosure. */
   readonly toggle = output<boolean>();
 
-  readonly title = PLANNING_DETAILS_TITLE;
+  readonly countText = computed(() => `${this.count()} ${sectionsWord(this.count())}`);
+}
+
+/** «1 раздел», «2 раздела», «8 разделов». */
+function sectionsWord(count: number): string {
+  const tens = count % 100;
+  const ones = count % 10;
+  if (tens >= 11 && tens <= 14) return 'разделов';
+  if (ones === 1) return 'раздел';
+  if (ones >= 2 && ones <= 4) return 'раздела';
+  return 'разделов';
 }

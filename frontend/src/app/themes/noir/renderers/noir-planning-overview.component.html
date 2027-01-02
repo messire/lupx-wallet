@@ -103,7 +103,7 @@
     <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
     @if (view.summary; as summary) {
-      <app-planning-overview-summary [summary]="summary" [expanded]="view.detailsOpen" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+      <app-planning-overview-summary [summary]="summary" [expanded]="view.detailsOpen" [count]="view.cards.length" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
     }
 
     @if (view.detailsOpen) {

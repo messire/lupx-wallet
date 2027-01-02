@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
-import { PlanningOverviewSummaryComponent } from '../../../features/planning/components/planning-overview/planning-overview-summary.component';
+import { OverviewSummaryComponent } from '@shared/ui/overview-summary/overview-summary.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
@@ -66,7 +66,7 @@ function routes(chart: PlanningOverviewChart) {
 @Component({
   selector: 'cs-planning-overview',
   standalone: true,
-  imports: [RouterLink, IssueListComponent, PlanningOverviewSummaryComponent, ErrorStateComponent, LoadingStateComponent, MonthPickerComponent, CsIconComponent],
+  imports: [RouterLink, IssueListComponent, OverviewSummaryComponent, ErrorStateComponent, LoadingStateComponent, MonthPickerComponent, CsIconComponent],
   templateUrl: './cs-planning-overview.component.html',
   styleUrl: './cs-planning-overview.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

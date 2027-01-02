@@ -76,6 +76,10 @@ public sealed class PaymentReleaseLinesMigrationTests(ApiTestFixture fixture) : 
         await connection.CountAsync(
             "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'funds' AND table_name = 'fund_linked_releases' AND column_name = 'source_account_id'") == 1;
 
+    private static async Task<bool> FactsTableExistsAsync(NpgsqlConnection connection) =>
+        await connection.CountAsync(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'funds' AND table_name = 'payment_release_facts'") == 1;
+
     private async Task<Guid> SpendAsync(Guid fundId, Guid walletId, Guid typeId, decimal amount)
     {
         var response = await Client.SpendAsync(fundId, walletId, typeId, amount);
@@ -105,6 +109,7 @@ public sealed class PaymentReleaseLinesMigrationTests(ApiTestFixture fixture) : 
         try
         {
             (await SourceColumnExistsAsync(connection)).Should().BeFalse("Down drops the new columns");
+            (await FactsTableExistsAsync(connection)).Should().BeFalse("Down drops funds.payment_release_facts");
             // The old R8 limit left part of a deleted payment released: 30 of 80 (v0.21.0 data).
             await ExecAsync(connection, "UPDATE funds.fund_linked_releases SET amount = 30 WHERE operation_id = @o", ("o", partial));
             before = await RowsAsync(connection, OldLines);
@@ -124,6 +129,9 @@ public sealed class PaymentReleaseLinesMigrationTests(ApiTestFixture fixture) : 
             $"{partial}|True|True|True|Same|True",
             $"{active}|True|True|True|Same|True");
         (await RowsAsync(connection, PaymentReleaseLines.DownProblemsReportSql)).Should().BeEmpty();
+        (await FactsTableExistsAsync(connection)).Should().BeTrue();
+        (await connection.CountAsync("SELECT count(*) FROM funds.payment_release_facts"))
+            .Should().Be(0, "created empty: the existing lines keep the former repeat rule until the payment is processed again");
 
         // Down and Up again: the same rows (zero and partly restored included).
         await MigrateFundsAsync(Previous);

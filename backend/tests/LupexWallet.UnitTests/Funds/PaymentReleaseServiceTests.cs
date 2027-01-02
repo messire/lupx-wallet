@@ -30,11 +30,31 @@ public sealed class PaymentReleaseServiceTests
 
     private readonly OperationId _operation = OperationId.New();
     private readonly IFundsUnitOfWork _unitOfWork = Substitute.For<IFundsUnitOfWork>();
+    private readonly IFundRepository _repository = Substitute.For<IFundRepository>();
+    private readonly Dictionary<OperationId, PaymentReleaseFact> _facts = [];
+    private readonly List<Fund> _funds = [];
 
-    private static Fund NewFund(CurrencyId? currency = null) => Fund.Create(FundId.New(), "Отпуск", 10_000m, currency ?? Eur, null, null, null);
+    public PaymentReleaseServiceTests()
+    {
+        // The processed payment facts live across the calls of one test (as in the database); RestoreAsync sees _funds.
+        _repository.FindPaymentReleaseFactAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>())
+            .Returns(ci => _facts.GetValueOrDefault(ci.Arg<OperationId>()));
+        _repository.When(r => r.AddPaymentReleaseFact(Arg.Any<PaymentReleaseFact>()))
+            .Do(ci => _facts.Add(ci.Arg<PaymentReleaseFact>().OperationId, ci.Arg<PaymentReleaseFact>()));
+        _repository.GetActiveWithLinkedReleaseAsync(Arg.Any<OperationId>(), Arg.Any<CancellationToken>())
+            .Returns(ci => (IReadOnlyList<Fund>)_funds.Where(f => f.ActivePaymentReleases(ci.Arg<OperationId>()).Count > 0).ToList());
+    }
+
+    private Fund NewFund(CurrencyId? currency = null)
+    {
+        var fund = Fund.Create(FundId.New(), "Отпуск", 10_000m, currency ?? Eur, null, null, null);
+        _funds.Add(fund);
+        return fund;
+    }
 
     private PaymentReleaseService Service(IExchangeRateLookup? rates = null, IWalletBalanceGateway? gateway = null) =>
         FundsTestDoubles.ReleaseService(
+            repository: _repository,
             unitOfWork: _unitOfWork,
             rates: rates ?? FundsTestDoubles.HistoricalRates((Eur, Usd, 1.10m)),
             codes: FundsTestDoubles.Codes((Usd, "USD"), (Eur, "EUR"), (Gbp, "GBP")),
@@ -244,8 +264,8 @@ public sealed class PaymentReleaseServiceTests
         var fund = NewFund();
         var general = fund.Reserve(Wallet, null, Eur, 300m);
         await Service().ReleaseAsync(Expense(110m), [fund], CancellationToken.None);
-        fund.RestorePaymentRelease(_operation).Should().Be(100m);
-        fund.RestorePaymentRelease(_operation).Should().Be(0m);
+        (await Service().RestoreAsync(_operation, CancellationToken.None)).Should().Be(100m);
+        (await Service().RestoreAsync(_operation, CancellationToken.None)).Should().Be(0m);
         fund.ClearDomainEvents();
 
         (await Service().ReleaseAsync(Expense(110m, intent: PaymentReleaseIntent.Restore), [fund], CancellationToken.None)).Should().Be(100m);
@@ -253,6 +273,127 @@ public sealed class PaymentReleaseServiceTests
 
         general.Amount.Should().Be(200m);
         fund.DomainEvents.OfType<FundReleased>().Should().ContainSingle();
+    }
+
+    // ---- Repeat by the payment facts as a whole (critic GPT_FIX 0201 of #174) ----
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(0)]
+    public async Task PartlyOrNotReleasedPayment_TopUpAndRateChange_RepeatEditOrRestoreRepeat_TakeNothingMore(int reserved)
+    {
+        // 110 USD = 100 EUR paid; the fund held 30 EUR (or nothing): 30 (or 0) released, 70 (or 100) EUR of the payment uncovered.
+        // The reserve is topped up by 100 EUR and the rate changes: a repeated payment, an edit with the same facts (a description
+        // edit) and a repeated restore change neither the nominal nor the journal.
+        var fund = NewFund();
+        if (reserved > 0)
+        {
+            fund.Reserve(Wallet, null, Eur, reserved);
+        }
+
+        (await Service().ReleaseAsync(Expense(110m), [fund], CancellationToken.None)).Should().Be(reserved);
+        _facts.Should().ContainKey(_operation, "the payment is processed even when it released nothing");
+        var general = fund.Reserve(Wallet, null, Eur, 100m);
+        var nominal = general.Amount;
+        var lines = fund.LinkedReleases.Select(r => r.ToLine()).ToList();
+        fund.ClearDomainEvents();
+        var later = Service(FundsTestDoubles.HistoricalRates((Eur, Usd, 1.15m)));
+
+        (await later.ReleaseAsync(Expense(110m), [fund], CancellationToken.None)).Should().Be(0m, "a repeated payment");
+        (await later.ReleaseAsync(Expense(110m, intent: PaymentReleaseIntent.Edit) with { PreviousWalletIds = [Wallet] }, [fund], CancellationToken.None))
+            .Should().Be(0m, "an edit of the description only: the same payment facts");
+        (await later.ReleaseAsync(Expense(110.00m, intent: PaymentReleaseIntent.Restore), [fund], CancellationToken.None))
+            .Should().Be(0m, "a restore of a payment that still counts");
+
+        general.Amount.Should().Be(nominal);
+        fund.LinkedReleases.Select(r => r.ToLine()).Should().Equal(lines);
+        fund.DomainEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PartlyReleasedPayment_ChangedFacts_ArePlannedAgainFromTheToppedUpReserve()
+    {
+        // The counterpart: a changed payment (110 → 99 USD) is no repeat — planned again over 30 + 100 EUR: 90 EUR.
+        var fund = NewFund();
+        var general = fund.Reserve(Wallet, null, Eur, 30m);
+        await Service().ReleaseAsync(Expense(110m), [fund], CancellationToken.None);
+        fund.Reserve(Wallet, null, Eur, 100m);
+
+        await Service().ReleaseAsync(Expense(99m, intent: PaymentReleaseIntent.Edit), [fund], CancellationToken.None);
+
+        general.Amount.Should().Be(40m, "130 − 99 / 1.10");
+        _facts[_operation].Fingerprint.Should().Be(PaymentReleaseService.FingerprintOf(Expense(99m)));
+    }
+
+    [Fact]
+    public async Task TwoFunds30And70_RepeatIsANoOp_DecreaseTo30ReleasesAtMost30InTotal()
+    {
+        var older = NewFund(Usd);
+        var newer = NewFund(Usd);
+        var first = older.Reserve(Wallet, null, Usd, 30m);
+        var second = newer.Reserve(Wallet, null, Usd, 70m);
+        (await Service().ReleaseAsync(Expense(100m), [older, newer], CancellationToken.None)).Should().Be(100m);
+        older.Reserve(Wallet, null, Usd, 50m);
+        newer.Reserve(Wallet, null, Usd, 50m);
+        older.ClearDomainEvents();
+        newer.ClearDomainEvents();
+
+        (await Service().ReleaseAsync(Expense(100m, intent: PaymentReleaseIntent.Edit), [older, newer], CancellationToken.None)).Should().Be(0m);
+        (await Service().ReleaseAsync(Expense(100m), [older, newer], CancellationToken.None)).Should().Be(0m);
+        older.DomainEvents.Concat(newer.DomainEvents).Should().BeEmpty("the repeat touches neither fund");
+
+        await Service().ReleaseAsync(Expense(30m, intent: PaymentReleaseIntent.Edit), [older, newer], CancellationToken.None);
+
+        var active = older.ActivePaymentReleases(_operation).Concat(newer.ActivePaymentReleases(_operation)).ToList();
+        active.Sum(r => r.SourceAmount).Should().Be(30m, "the whole payment is planned once over both funds, not per fund");
+        (first.Amount, second.Amount).Should().Be((50m, 120m), "the older fund takes the 30 (80 − 30); the newer one gets its 70 back");
+    }
+
+    [Fact]
+    public async Task Restore_OfAPaymentThatReleasedNothing_AfterTheDeletion_DistributesOnce()
+    {
+        var fund = NewFund(Usd);
+        var service = Service();
+        await service.ReleaseAsync(Expense(100m), [fund], CancellationToken.None);
+        (await service.RestoreWithOutcomeAsync(_operation, CancellationToken.None)).Should().Be(new PaymentReleaseOutcome(0m, true), "the facts are cancelled");
+        (await service.RestoreWithOutcomeAsync(_operation, CancellationToken.None)).Changed.Should().BeFalse("a repeated deletion writes nothing");
+        var general = fund.Reserve(Wallet, null, Usd, 40m);
+
+        (await service.ReleaseAsync(Expense(100m, intent: PaymentReleaseIntent.Restore), [fund], CancellationToken.None)).Should().Be(40m);
+        (await service.ReleaseAsync(Expense(100m, intent: PaymentReleaseIntent.Restore), [fund], CancellationToken.None)).Should().Be(0m);
+
+        general.Amount.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task WithoutProcessedFacts_TheFormerRuleOverAllTheFundsApplies()
+    {
+        // A payment processed before the facts were kept (no row after the migration): an edit whose lines of both funds together
+        // fully explain the payment is a repeat; the first processing stores the facts.
+        var older = NewFund(Usd);
+        var newer = NewFund(Usd);
+        older.Reserve(Wallet, null, Usd, 30m);
+        newer.Reserve(Wallet, null, Usd, 70m);
+        await Service().ReleaseAsync(Expense(100m), [older, newer], CancellationToken.None);
+        _facts.Clear();
+        older.ClearDomainEvents();
+        newer.ClearDomainEvents();
+
+        (await Service().ReleaseAsync(Expense(100m, intent: PaymentReleaseIntent.Edit), [older, newer], CancellationToken.None)).Should().Be(0m);
+
+        older.DomainEvents.Concat(newer.DomainEvents).Should().BeEmpty();
+        _facts.Should().BeEmpty("a repeat writes nothing");
+    }
+
+    [Fact]
+    public void Fingerprint_IsOfThePaymentFacts_NotOfTheScale()
+    {
+        PaymentReleaseService.FingerprintOf(Expense(100m)).Should().Be(PaymentReleaseService.FingerprintOf(Expense(100.00m)));
+        PaymentReleaseService.FingerprintOf(Expense(100m) with { Factor = 0.5m }).Should().Be(PaymentReleaseService.FingerprintOf(Expense(100m)));
+        PaymentReleaseService.FingerprintOf(Expense(100m)).Should().NotBe(PaymentReleaseService.FingerprintOf(Expense(99.99m)));
+        PaymentReleaseService.FingerprintOf(Expense(100m)).Should().NotBe(PaymentReleaseService.FingerprintOf(Expense(100m, account: EurAccount)));
+        PaymentReleaseService.FingerprintOf(Expense(100m)).Should().NotBe(PaymentReleaseService.FingerprintOf(Expense(100m) with { OperationDate = Date.AddDays(1) }));
+        PaymentReleaseService.FingerprintOf(Expense(100m)).Should().NotBe(PaymentReleaseService.FingerprintOf(Expense(100m) with { ManualRate = 1.2m, ManualRateCurrencyId = Eur }));
     }
 
     [Fact]

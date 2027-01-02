@@ -605,6 +605,36 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LupexWallet.Funds.Domain.PaymentReleaseFact", b =>
+                {
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<bool>("IsReleased")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_released");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("OperationId")
+                        .HasName("pk_payment_release_facts");
+
+                    b.ToTable("payment_release_facts", "funds");
+                });
+
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundAllocation", b =>
                 {
                     b.HasOne("LupexWallet.Funds.Domain.Fund", null)

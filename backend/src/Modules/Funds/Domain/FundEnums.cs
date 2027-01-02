@@ -44,3 +44,18 @@ public enum FundKind
     Goal,
     Debt,
 }
+
+/// <summary>
+/// Where the rate of a linked payment release comes from (ADR-0032 §4; contract #159/#160): Same — one currency; Payment — the
+/// rate of the payment itself (a spill part: amount / covered); Manual — the manual rate of the fund spending; Historical — the
+/// rate on the operation date; Current — the current rate, the forecast only (ADR-0004: a future date has no rate).
+/// In the domain so that the stored release lines (#159) and the planner share one type.
+/// </summary>
+public enum ReleaseRateKind
+{
+    Same,
+    Payment,
+    Manual,
+    Historical,
+    Current,
+}

@@ -138,6 +138,23 @@ public sealed class CrossModuleContractsRegistrationTests(ApiTestFixture fixture
             "ADR-0010 §4: резервы кошелька хранит только модуль Funds");
     }
 
+    /// <summary>
+    /// #174 R3: one reserve coverage read port — <see cref="IFundReservationsLookup"/> (Reporting) and
+    /// <see cref="IAccountReservedAmountSource"/> (Operations) have exactly one registration each and resolve to the same
+    /// scoped instance of Funds.Infrastructure.FundReserveCoverageSource.
+    /// </summary>
+    [Fact]
+    public void ReserveCoverageSource_IsOneImplementationBehindBothPorts()
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+
+        var forReporting = scope.ServiceProvider.GetServices<IFundReservationsLookup>().Should().ContainSingle().Subject;
+        var forOperations = scope.ServiceProvider.GetServices<IAccountReservedAmountSource>().Should().ContainSingle().Subject;
+
+        forReporting.GetType().FullName.Should().Be("LupexWallet.Funds.Infrastructure.FundReserveCoverageSource");
+        forOperations.Should().BeSameAs(forReporting, "#174 R3: Operations и Reporting читают резервы через одну реализацию");
+    }
+
     // ---- Planning (issue #58, ADR-0017 §8) ----
 
     /// <summary>ADR-0017 §8: <see cref="LupexWallet.Planning.Application.IPlanScheduleSource"/> — exactly one implementation, Planning.Infrastructure.PlanScheduleSource.</summary>

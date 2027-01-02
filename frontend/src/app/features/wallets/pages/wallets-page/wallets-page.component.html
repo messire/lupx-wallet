@@ -85,15 +85,13 @@
     <p class="form-error" role="alert">{{ actionError() }}</p>
   }
 
-  @if (isLoading()) {
+  @if (isLoading() && visibleWallets().length === 0) {
     <app-loading-state label="Загрузка…">
-      <div class="wallets-grid" aria-hidden="true">
+      <div class="wallets-rows-skeleton" aria-hidden="true">
         @for (placeholder of [0, 1, 2]; track placeholder) {
-          <div class="wallet-card-skeleton">
-            <app-skeleton width="60%" height="22px" />
-            <app-skeleton width="40%" height="14px" />
-            <app-skeleton width="70%" height="28px" />
-            <app-skeleton width="90%" height="14px" />
+          <div class="wallet-row-skeleton">
+            <app-skeleton width="45%" height="18px" />
+            <app-skeleton width="25%" height="18px" />
           </div>
         }
       </div>
@@ -101,12 +99,27 @@
   } @else if (loadError()) {
     <app-error-state [message]="loadError()!" (retry)="loadWallets()" />
   } @else if (visibleWallets().length === 0 && tab() === 'archived') {
-    <app-empty-state title="Архивных кошельков нет" description="Архивированные кошельки появятся здесь — с историей и балансом" />
+    <app-empty-state title="Архивных кошельков нет" />
   } @else if (visibleWallets().length === 0) {
     <!-- Без кнопки: «Добавить кошелек» уже есть в заголовке страницы (не дублировать действие, ui-kit §5). -->
-    <app-empty-state title="Кошельков пока нет" description="Создайте первый кошелек, чтобы начать учет" />
+    <app-empty-state title="Кошельков пока нет" />
   } @else {
-    <lw-theme-slot name="wallets.list" [fallback]="walletsListRenderer" [vm]="walletsListVm()" (action)="onWalletsListAction($event)" />
+    <!-- #163: compact rows on the left, one detail panel of the selected wallet on the right (a narrow content area:
+         the rows, the detail over them). -->
+    <div class="wallets-layout" [class.wallets-layout--split]="splitLayout()">
+      <section class="wallets-panel wallets-layout__list" aria-labelledby="wallets-list-title">
+        <h2 class="wallets-panel__title" id="wallets-list-title">{{ tab() === 'archived' ? 'Архивные кошельки' : 'Активные кошельки' }}</h2>
+        <lw-theme-slot name="wallets.list" [fallback]="walletsListRenderer" [vm]="walletsListVm()" (action)="onWalletsListAction($event)" />
+      </section>
+
+      @if (splitLayout()) {
+        @if (selectedWalletId(); as walletId) {
+          <section class="wallets-panel wallets-layout__detail" data-wallet-panel [attr.aria-label]="'Кошелёк «' + detailTitle() + '»'">
+            <ng-container *ngTemplateOutlet="walletDetail; context: { $implicit: walletId, layout: 'panel' }" />
+          </section>
+        }
+      }
+    </div>
 
     @if (cardDrag(); as dragged) {
       <div class="wallet-drag-ghost" aria-hidden="true" [style.left.px]="ghostLeft(dragged.x)" [style.top.px]="dragged.y + 12">
@@ -119,6 +132,30 @@
       </div>
     }
   }
+
+  <ng-template #walletDetail let-walletId let-layout="layout">
+    <app-wallet-detail
+      [walletId]="walletId"
+      [layout]="layout"
+      [reloadKey]="detailReloadKey()"
+      [freeFunds]="walletFunds(walletId)"
+      [freeFundsStatus]="freeFunds().status"
+      [share]="selectedShare()"
+      [reservePositions]="selectedPositions()"
+      [currencies]="currencies()"
+      [walletTypes]="walletTypes()"
+      [wallets]="wallets()"
+      [notice]="accountActionNotice()"
+      (noticeDismissed)="accountActionNotice.set(null)"
+      [walletNotice]="walletDetailNotice()"
+      [walletError]="walletDetailError()"
+      (walletNoticeDismissed)="walletDetailNotice.set(null)"
+      (action)="onDetailAction($event)"
+      (accountAction)="onDetailAccountAction($event)"
+      (missing)="onDetailMissing()"
+      (contextMenu)="onDetailContextMenu($event)"
+    />
+  </ng-template>
 
   <!-- Rendered once at page level, positioned via the open trigger's own
        getBoundingClientRect() (see toggleWalletMenu), rather than nested inside
@@ -203,47 +240,33 @@
     }
   }
 
-  <!-- Wallet detail (03 §3.1 «Деталь») — an in-page drawer bound to ?wallet=<id>. -->
+  <!-- Wallet detail over the list on a narrow content area (#163): the drawer of the selected wallet, opened by a tap on
+       its row (or ?wallet= on entry); closing it returns to the same row. -->
   <app-dialog
-    [open]="detailWalletId() !== null"
+    [open]="!splitLayout() && narrowDetailOpen() && selectedWalletId() !== null"
     [titleText]="detailTitle()"
     variant="drawer"
     size="md"
     closeLabel="Закрыть"
-    (closed)="detailWalletId() !== null && closeDetail()"
+    (closed)="closeDetail()"
   >
-    @if (detailWalletId(); as walletId) {
-      <app-wallet-detail
-        [walletId]="walletId"
-        [reloadKey]="detailReloadKey()"
-        [freeFunds]="walletFunds(walletId)"
-        [freeFundsStatus]="freeFunds().status"
-        [currencies]="currencies()"
-        [walletTypes]="walletTypes()"
-        [wallets]="wallets()"
-        [notice]="accountActionNotice()"
-        (noticeDismissed)="accountActionNotice.set(null)"
-        [walletNotice]="walletDetailNotice()"
-        [walletError]="walletDetailError()"
-        (walletNoticeDismissed)="walletDetailNotice.set(null)"
-        (action)="onDetailAction($event)"
-        (accountAction)="onDetailAccountAction($event)"
-        (missing)="onDetailMissing()"
-        (contextMenu)="onDetailContextMenu($event)"
-      />
-      <!-- The wallet menu of the detail header: inside the modal drawer, where it is not inert. -->
-      @if (walletContextMenu(); as menu) {
-        @if (menu.inDetail) {
-          <app-context-menu
-            [attr.data-wallet-context-menu]="menu.walletId"
-            [entries]="menu.entries"
-            [x]="menu.request.x"
-            [y]="menu.request.y"
-            [returnFocus]="menu.request.returnFocus"
-            [label]="'Действия с кошельком «' + menu.name + '»'"
-            (selected)="onWalletContextSelect(menu.walletId, $event, menu.wallet)"
-            (closed)="walletContextMenu.set(null)"
-          />
+    @if (!splitLayout() && narrowDetailOpen()) {
+      @if (selectedWalletId(); as walletId) {
+        <ng-container *ngTemplateOutlet="walletDetail; context: { $implicit: walletId, layout: 'drawer' }" />
+        <!-- The wallet menu of the detail header: inside the modal drawer, where it is not inert. -->
+        @if (walletContextMenu(); as menu) {
+          @if (menu.inDetail) {
+            <app-context-menu
+              [attr.data-wallet-context-menu]="menu.walletId"
+              [entries]="menu.entries"
+              [x]="menu.request.x"
+              [y]="menu.request.y"
+              [returnFocus]="menu.request.returnFocus"
+              [label]="'Действия с кошельком «' + menu.name + '»'"
+              (selected)="onWalletContextSelect(menu.walletId, $event, menu.wallet)"
+              (closed)="walletContextMenu.set(null)"
+            />
+          }
         }
       }
     }

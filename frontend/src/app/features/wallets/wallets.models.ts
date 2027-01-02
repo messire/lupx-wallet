@@ -1,9 +1,13 @@
 // Wallets screen view helpers (UI v2, docs/design/v2/03 §3.1). Pure presentation: no business rules,
-// no amounts computed here — balances, reserves and free funds come from the server as they are.
+// no amounts computed here — balances, reserves and free funds come from the server as they are (the one display
+// figure derived on the client is the share of a wallet in the summary, walletShare, #163).
 
 import { IconName } from '@shared/ui/icon/icon.component';
 import { addDays, todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { Account, Wallet } from '../../data-access/wallets/wallets-api.models';
+import { FundAllocation } from '../../data-access/funds/funds-api.models';
+import { FreeFunds, WalletFreeFunds } from '../../data-access/reporting/reporting-api.models';
+import { Money, compareAmounts, isPositiveAmount, subtractAmounts } from '@shared/money/money';
 
 /**
  * Actions of a wallet card's «···» menu and of the wallet detail panel. The currency of a wallet is no longer
@@ -143,3 +147,78 @@ export {
   walletContextMenuEntries,
   walletContextRoute,
 } from '@shared/wallets/wallet-context-menu';
+
+/** A reserve position of a fund in one wallet (ADR-0032 §2): the fund's name and the server's allocation. */
+export interface WalletReservePosition {
+  readonly fundId: string;
+  readonly fundName: string;
+  /** The fund currency: the equivalent of the position and its missing pair are in it (the same as the fund card). */
+  readonly fundCurrencyId: string;
+  readonly allocation: FundAllocation;
+}
+
+/** The reserve positions of one wallet for its detail (#163), with the state of the funds request. */
+export interface WalletReservePositions {
+  readonly status: 'loading' | 'success' | 'error';
+  /** More funds than one page: the positions may be incomplete. */
+  readonly partial: boolean;
+  readonly positions: readonly WalletReservePosition[];
+}
+
+/** «Доля общего баланса» and «Остальные кошельки» of the wallet detail (#163, the «Стало» prototype). */
+export interface WalletShare {
+  /** «18.2%», rounded down to one decimal. */
+  readonly percentText: string;
+  /** The same share for the width of a bar, 0…100. */
+  readonly percent: number;
+  /** The actual balance of the other wallets of the summary, in its currency. */
+  readonly restText: string;
+}
+
+/**
+ * The share of a wallet in the summary's actual balance (#163), or null when it would not be a correct figure: only for
+ * a wallet included in the total, when the summary is complete (no wallet or account left out for a missing rate), the
+ * wallet is whole (no account left out) and in the summary currency (so no currencies are added), the denominator is
+ * positive and the wallet's balance is between 0 and the total. Display only: both amounts are the server's; the
+ * division is exact on decimal strings (never through `number`).
+ */
+export function walletShare(summary: FreeFunds, wallet: WalletFreeFunds, format: (value: Money) => string): WalletShare | null {
+  const total = summary.actualAmount;
+  const balance = wallet.balance;
+  if (
+    !wallet.includeInTotal ||
+    summary.excludedWallets.length > 0 ||
+    summary.excludedAccounts.length > 0 ||
+    wallet.excludedAccountIds.length > 0 ||
+    balance.currencyId !== total.currencyId ||
+    wallet.displayCurrencyId !== total.currencyId ||
+    !isPositiveAmount(total.amount) ||
+    compareAmounts(balance.amount, '0') < 0 ||
+    compareAmounts(balance.amount, total.amount) > 0
+  ) {
+    return null;
+  }
+  const permille = permilleOf(balance.amount, total.amount);
+  const whole = permille / 10n;
+  const tenth = permille % 10n;
+  return {
+    percentText: `${whole}.${tenth}%`,
+    percent: Number(permille) / 10,
+    restText: format({ ...total, amount: subtractAmounts(total.amount, balance.amount) }),
+  };
+}
+
+/** floor(part / whole × 1000) on scaled BigInts; both are valid non-negative amounts, `whole` > 0. */
+function permilleOf(part: string, whole: string): bigint {
+  const [partUnits, partScale] = scaled(part);
+  const [wholeUnits, wholeScale] = scaled(whole);
+  const scale = Math.max(partScale, wholeScale);
+  const left = partUnits * 10n ** BigInt(scale - partScale);
+  const right = wholeUnits * 10n ** BigInt(scale - wholeScale);
+  return (left * 1000n) / right;
+}
+
+function scaled(amount: string): [bigint, number] {
+  const [integerPart, fractionPart = ''] = amount.trim().replace(/^-/, '').split('.');
+  return [BigInt(`${integerPart}${fractionPart}` || '0'), fractionPart.length];
+}

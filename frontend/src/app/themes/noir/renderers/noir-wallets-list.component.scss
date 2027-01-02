@@ -1,54 +1,53 @@
+/* Noir `wallets.list` (#163): the dossier folders as compact index-card rows on paper — swatch, head-font name, stamps,
+   balance with the pencil underline of a confirmed write, «···». The selected card gets the red edge on the left. */
+
 :host {
   display: block;
 }
 
 .folders {
-  list-style: none;
+  container: nr-folders / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
-  padding: 14px 0 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: 30px 18px;
+  padding: 0;
+  list-style: none;
 }
 
 .folder {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
+  min-height: 52px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid #a99f88;
+  border-radius: 3px;
+  background: var(--nr-paper) var(--nr-grain);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .2);
+  color: var(--nr-ink);
   touch-action: pan-y;
   user-select: none;
 }
 
-.folder__tab {
-  align-self: flex-start;
+.folder__t {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  max-width: 82%;
-  min-height: 32px;
-  padding: 0 14px;
-  border: 1px solid #a99f88;
-  border-bottom: 0;
-  border-radius: 5px 5px 0 0;
-  background: var(--nr-paper-3) var(--nr-grain);
-  color: var(--nr-ink);
-}
-
-.folder__name {
-  margin: 0;
+  gap: 4px 10px;
   min-width: 0;
-  font: 700 15px/1 var(--nr-font-head);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .folder__link {
   color: inherit;
+  font: 700 15px/1.2 var(--nr-font-head);
   text-decoration: none;
+  overflow-wrap: anywhere;
 
-  /* The whole folder opens the dossier; the actions sit above this layer. */
+  /* The whole card opens the dossier; the actions sit above this layer. */
   &::after {
     content: '';
     position: absolute;
@@ -73,53 +72,19 @@
   }
 }
 
-.folder__body {
-  flex: 1;
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid #a99f88;
-  border-radius: 0 4px 4px 4px;
-  background: var(--nr-paper-3) var(--nr-grain);
-  box-shadow: var(--nr-sheet-shadow);
-  color: var(--nr-ink);
-}
-
-.folder__sheet {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  padding: 12px 14px;
-  background: var(--nr-paper) var(--nr-grain);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-.folder__meta {
-  display: flex;
+.folder__tags {
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
   align-items: center;
-  margin: 0;
-  padding-right: 96px;
-  font-size: 12px;
-  color: var(--nr-ink-2);
-}
-
-.folder__stamp {
-  position: absolute;
-  right: 12px;
-  top: 10px;
-}
-
-.folder__label {
-  display: block;
+  gap: 4px 6px;
 }
 
 .folder__balance {
   position: relative;
-  display: inline-block;
-  margin-top: 4px;
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .nr-pencil-host {
@@ -133,77 +98,64 @@
   display: block;
 }
 
-.folder .nr-ledger li {
-  padding: 3px 0;
-  font-size: 12.5px;
-}
-
-.folder .nr-ledger .nr-amt {
-  font-size: 13.5px;
-}
-
-.folder__accounts li.is-archived {
-  color: var(--nr-ink-3);
-}
-
-.folder__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-}
-
-.folder__acts {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .wallet-card__menu {
   position: relative;
+  z-index: 1;
 }
 
-.folder.is-archived .folder__sheet > :not(.folder__stamp) {
-  opacity: 0.78;
+.folder.is-archived > :not(.wallet-card__menu) {
+  opacity: .7;
 }
 
-.folder.is-selected .folder__body {
-  box-shadow: var(--nr-sheet-shadow), inset 0 0 0 2px var(--nr-red);
+.folder.is-selected {
+  border-color: var(--nr-ink);
+  box-shadow: inset 4px 0 0 var(--nr-red), 3px 3px 0 rgba(0, 0, 0, .35);
 }
 
 .folder.is-draggable {
-  cursor: grab;
+  -webkit-touch-callout: none;
 }
 
 .folder.is-drag-source {
-  opacity: 0.5;
+  opacity: .5;
 }
 
-.folder.is-drop-target .folder__body {
-  outline: 3px dashed var(--nr-red-on-desk);
-  outline-offset: 3px;
+.folder.is-drop-target {
+  box-shadow: inset 0 0 0 2px var(--nr-red);
 }
 
-.folder.is-drop-blocked .folder__body {
-  outline: 3px dashed var(--nr-on-desk-2);
-  outline-offset: 3px;
-  opacity: 0.7;
+.folder.is-drop-blocked {
+  border-style: dashed;
+  opacity: .7;
 }
 
 .folders.is-dragging .folder:not(.is-drag-source) {
   cursor: copy;
 }
 
-@media (max-width: 767px) {
-  .folders {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
+@container nr-folders (max-width: 440px) {
+  .folder {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'sw t menu'
+      'sw bal menu';
+    row-gap: 2px;
   }
 
-  .folder__acts .nr-btn {
-    min-height: 44px;
+  .nr-sw {
+    grid-area: sw;
+  }
+
+  .folder__t {
+    grid-area: t;
+  }
+
+  .folder__balance {
+    grid-area: bal;
+    text-align: left;
+  }
+
+  .wallet-card__menu {
+    grid-area: menu;
   }
 }

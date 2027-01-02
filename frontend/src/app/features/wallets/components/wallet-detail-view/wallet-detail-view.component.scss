@@ -1,5 +1,6 @@
-// Default renderer of slot `wallets.detail` (Indigo Glass): the wallet detail drawer content (UI v2, docs/design/v2/03
-// §3.1 «Деталь»). Colours: --lw-* tokens only; the wallet's own validated colour arrives as --wallet-accent (user data).
+// Default renderer of slot `wallets.detail` (Indigo Glass; the one renderer of every theme — colours and fonts come from
+// the theme tokens): the detail panel beside the wallet rows, or the drawer over them on a narrow screen (#163, UI v2,
+// docs/design/v2/03 §3.1 «Деталь»). Colours: --lw-* tokens only; the wallet's own validated colour arrives as --wallet-accent (user data).
 
 :host {
   display: block;
@@ -55,22 +56,92 @@
   gap: var(--lw-space-1);
 }
 
+.detail__name {
+  margin: 0;
+  color: var(--lw-text);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* The «Стало» panel: the balance as the big number, then lines «label … amount» (#163). */
 .detail__metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: var(--lw-space-3);
-  padding: var(--lw-panel-padding);
-  border: 1px solid var(--lw-surface-border);
-  border-radius: var(--lw-radius-panel);
-  background: var(--lw-surface-raised);
+  min-width: 0;
 }
 
 .metric {
   min-width: 0;
 }
 
+/* Aligned with the lines below; a theme that draws .metric as a tile (Corsair, RPG) keeps its text off the edge. */
 .metric--main {
-  grid-column: 1 / -1;
+  padding: 8px 10px;
+}
+
+.detail__lines {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lw-space-1) var(--lw-space-3);
+  padding: 12px 10px;
+  border-top: 1px solid var(--lw-divider, var(--lw-surface-border));
+
+  > dt {
+    color: var(--lw-text);
+  }
+
+  > dd {
+    margin: 0 0 0 auto;
+  }
+}
+
+.line__value {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.line__value--muted {
+  color: var(--lw-text-muted);
+  font-weight: 400;
+}
+
+.line--danger {
+  color: var(--lw-negative);
+
+  > dt {
+    color: inherit;
+  }
+}
+
+.share-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--lw-divider, var(--lw-surface-border));
+
+  > i {
+    display: block;
+    height: 100%;
+    background: var(--lw-accent);
+  }
+}
+
+.reserve-list {
+  display: block;
 }
 
 .metric__label {
@@ -82,7 +153,7 @@
 
 .metric__value {
   margin: 0;
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;

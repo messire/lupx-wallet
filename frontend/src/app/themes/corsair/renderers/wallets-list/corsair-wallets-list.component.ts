@@ -7,9 +7,9 @@ import { CsIconComponent } from '../../ui/cs-icon.component';
 import { latestChange } from '../../ui/motion-marks';
 
 /**
- * Corsair renderer of slot `wallets.list`: «Сундуки казны» — every wallet is a parchment card with a chest (the wallet
- * colour is only its pennant and a ringed swatch next to the HEX code), the actual balance, a purse bar of
- * free/reserved, accounts of a multi-currency wallet and warnings. Keeps the DOM contract of the slot
+ * Corsair renderer of slot `wallets.list`: «Сундуки казны» — every wallet is a compact parchment row (#163) with a
+ * small chest (the wallet colour is only its pennant), name with badges and the actual balance; the purse of
+ * free/reserved, accounts and warnings are in the detail panel of the selected row. Keeps the DOM contract of the slot
  * (`data-wallet-id`, `.wallet-card__menu` with `data-wallet-menu-trigger`, pointer events for drag-to-transfer).
  * A confirmed transfer briefly highlights the two chests (motion `full`, ADR-0015 §5). Presentation only.
  */

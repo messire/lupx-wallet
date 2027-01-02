@@ -1,4 +1,4 @@
-import { test, expect, login, apiRequest, ensureOperationType, isoDateDaysAgo, ruDate } from './fixtures';
+import { test, expect, login, apiRequest, ensureOperationType, isoDateDaysAgo, ruDate, primaryWalletCurrency } from './fixtures';
 
 /**
  * Release blocker #96 (ADR-0020 §2, §4): a planned payment linked to a fund is paid from the fund. The calendar offers
@@ -39,17 +39,9 @@ test('pays a fund-linked planned expense from the fund: one operation, the reser
   const stamp = Date.now();
   const today = isoDateDaysAgo(0);
 
-  const listCurrencies = async () => {
-    const response = await apiRequest<{ data: CurrencyDto[] } | CurrencyDto[]>(page, 'GET', '/currencies?limit=100');
-    return Array.isArray(response.body) ? response.body : (response.body?.data ?? []);
-  };
-  let currencies = await listCurrencies();
-  if (currencies.length === 0) {
-    const activated = await apiRequest(page, 'POST', '/currencies', { code: 'EUR' });
-    expect([201, 409], 'POST /currencies EUR').toContain(activated.status);
-    currencies = await listCurrencies();
-  }
-  const currency = currencies[0];
+  // The primary wallet currency, not the first active one: a currency without a rate (JPY of the layout-state specs) would
+  // leave this wallet, kept in the shared database, out of the totals of the specs that follow.
+  const currency: CurrencyDto = await primaryWalletCurrency(page);
   const walletType = await apiRequest<IdDto>(page, 'POST', '/wallet-types', { name: `E2E #96 тип ${stamp}` });
   const wallet = await apiRequest<IdDto & { accounts: IdDto[] }>(page, 'POST', '/wallets', {
     name: `E2E #96 кошелёк ${stamp}`,

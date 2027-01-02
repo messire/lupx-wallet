@@ -1,4 +1,4 @@
-import { test, expect, login, apiRequest, chooseOption, ensureOperationType } from './fixtures';
+import { test, expect, login, apiRequest, chooseOption, ensureOperationType, primaryWalletCurrency } from './fixtures';
 
 /**
  * R1b (issue #83, ADR-0020 §2/§8): explicit links instead of guessing. A planned expense is linked to a loan and the
@@ -38,19 +38,9 @@ test.beforeEach(async ({ page }) => {
 
 /** A wallet in an already active currency, created through the API (no rates service needed). */
 async function arrange(page: import('@playwright/test').Page, stamp: number) {
-  const listCurrencies = async () => {
-    const response = await apiRequest<{ data: CurrencyDto[] } | CurrencyDto[]>(page, 'GET', '/currencies?limit=100');
-    return Array.isArray(response.body) ? response.body : (response.body?.data ?? []);
-  };
-  let list = await listCurrencies();
-  if (list.length === 0) {
-    // An empty stand: EUR must be in the available list (seeded or refreshed, see e2e/README.md).
-    const activated = await apiRequest(page, 'POST', '/currencies', { code: 'EUR' });
-    expect([201, 409], 'POST /currencies EUR').toContain(activated.status);
-    list = await listCurrencies();
-  }
-  expect(list.length, 'an active currency is needed').toBeGreaterThan(0);
-  const currency = list[0];
+  // The primary wallet currency, not the first active one: a currency without a rate (JPY of the layout-state specs) would
+  // leave this wallet and loan, kept in the shared database, out of the totals and forecasts of the specs that follow.
+  const currency: CurrencyDto = await primaryWalletCurrency(page);
   const walletType = await apiRequest<IdDto>(page, 'POST', '/wallet-types', { name: `E2E R1b тип ${stamp}` });
   const wallet = await apiRequest<IdDto>(page, 'POST', '/wallets', {
     name: `E2E R1b кошелёк ${stamp}`,

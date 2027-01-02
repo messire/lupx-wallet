@@ -286,6 +286,7 @@ public static class FundsEndpointsExtensions
         dto.HasSpendings,
         dto.Allocations
             .Select(a => new FundAllocationResponse(
+                a.Id,
                 a.WalletId,
                 a.AccountId,
                 Money(a.Amount, a.CurrencyId),

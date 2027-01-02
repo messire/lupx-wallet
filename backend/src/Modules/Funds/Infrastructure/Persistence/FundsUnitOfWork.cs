@@ -25,7 +25,11 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
             throw new FundModifiedConcurrentlyException(ex);
         }
         catch (DbUpdateException ex) when (
-            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AllocationIndex })
+            ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: FundAllocationConfiguration.AccountPositionIndexName or FundAllocationConfiguration.WalletPositionIndexName,
+            })
         {
             throw new FundModifiedConcurrentlyException(ex);
         }
@@ -56,10 +60,10 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
             var entry = e switch
             {
                 FundReserved r when r.Amount != 0m => FundReserveEntry.Create(
-                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, r.Amount, today, $"Reserve:{r.Reason}", r.OperationId?.Value, now,
+                    r.FundId, r.AllocationId, r.WalletId, r.AccountId, r.CurrencyId, r.Amount, today, $"Reserve:{r.Reason}", r.OperationId?.Value, now,
                     kindOf.GetValueOrDefault(r.FundId)),
                 FundReleased r when r.Amount != 0m => FundReserveEntry.Create(
-                    r.FundId, r.WalletId, r.AccountId, r.CurrencyId, -r.Amount, today, $"Release:{r.Reason}", r.OperationId?.Value, now,
+                    r.FundId, r.AllocationId, r.WalletId, r.AccountId, r.CurrencyId, -r.Amount, today, $"Release:{r.Reason}", r.OperationId?.Value, now,
                     kindOf.GetValueOrDefault(r.FundId)),
                 _ => null,
             };
@@ -69,8 +73,6 @@ public sealed class FundsUnitOfWork(FundsDbContext dbContext, IBusinessDateProvi
             }
         }
     }
-
-    private const string AllocationIndex = FundAllocationConfiguration.PrimaryKeyName;
 
     // R3: two first executions of the same occurrence at once — one wins, the other is a conflict, not a second record.
 }

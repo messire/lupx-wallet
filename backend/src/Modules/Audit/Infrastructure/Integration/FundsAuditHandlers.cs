@@ -43,7 +43,7 @@ public sealed class FundReservedAuditHandler(AuditRecorder recorder, DispatchDom
     {
         var e = notification.DomainEvent;
         return FundAllocationAudit.RecordAsync(
-            recorder, interceptor, e, e.FundId.Value, "Reserved", e.AccountId.Value, e.OldAllocation, e.NewAllocation,
+            recorder, interceptor, e, e.FundId.Value, "Reserved", e.AccountId?.Value ?? e.AllocationId, e.OldAllocation, e.NewAllocation,
             e.Reason == FundReserveReason.Manual ? null : ("ReserveReason", e.Reason.ToString()), e.OperationId?.Value, cancellationToken);
     }
 }
@@ -55,7 +55,7 @@ public sealed class FundReleasedAuditHandler(AuditRecorder recorder, DispatchDom
     {
         var e = notification.DomainEvent;
         return FundAllocationAudit.RecordAsync(
-            recorder, interceptor, e, e.FundId.Value, "Released", e.AccountId.Value, e.OldAllocation, e.NewAllocation,
+            recorder, interceptor, e, e.FundId.Value, "Released", e.AccountId?.Value ?? e.AllocationId, e.OldAllocation, e.NewAllocation,
             ("ReleaseReason", e.Reason.ToString()), e.OperationId?.Value, cancellationToken);
     }
 }
@@ -109,6 +109,7 @@ internal static class FundAllocationAudit
         LupexWallet.SharedKernel.IDomainEvent domainEvent,
         Guid fundId,
         string action,
+        // The account of an addressed position (as before #157); the position id for a general position (ADR-0032 §2).
         Guid accountId,
         decimal oldAmount,
         decimal newAmount,

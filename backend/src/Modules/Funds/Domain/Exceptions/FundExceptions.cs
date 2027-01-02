@@ -41,6 +41,9 @@ public sealed class FundWalletNotFoundException() : FundValidationException("К�
 
 public sealed class FundAccountNotFoundException() : FundValidationException("Счёт не найден.");
 
+/// <summary>ADR-0032 §2: the account of an addressed reserve position must belong to the position's wallet.</summary>
+public sealed class FundAccountNotInWalletException() : FundValidationException("Счёт не принадлежит кошельку резерва.");
+
 /// <summary>
 /// ADR-0012 М8: a spending in another currency without a known current rate to the fund currency and without a
 /// manual rate (HTTP 400, type rate-required).

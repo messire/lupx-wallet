@@ -6,9 +6,12 @@ namespace LupexWallet.Funds.Api;
 
 public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
-/// <summary>Amount and Deficit — in the account currency; ConvertedAmount — in the fund currency, null without a rate.</summary>
+/// <summary>
+/// A reserve position (#157): Id — stable; AccountId null — the whole wallet. Amount and Deficit — in the position currency;
+/// ConvertedAmount — in the fund currency, null without a rate.
+/// </summary>
 public sealed record FundAllocationResponse(
-    Guid WalletId, Guid AccountId, MoneyResponse Amount, MoneyResponse? ConvertedAmount, MoneyResponse Deficit);
+    Guid Id, Guid WalletId, Guid? AccountId, MoneyResponse Amount, MoneyResponse? ConvertedAmount, MoneyResponse Deficit);
 
 /// <summary>Amount — in the operation currency; ConvertedAmount — in the fund currency, null without a rate.</summary>
 public sealed record FundSpendingResponse(

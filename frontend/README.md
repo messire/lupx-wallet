@@ -79,7 +79,7 @@ The production build includes a web app manifest (`public/manifest.webmanifest`,
 npm run e2e
 ```
 
-Runs against the real running app (Angular dev server + .NET API + Postgres), not a mock — see [e2e/README.md](e2e/README.md) for what each scenario covers, required setup, and known limitations. Wired into CI as the `e2e` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+Runs against the real running app (Angular dev server + .NET API + Postgres), not a mock — see [e2e/README.md](e2e/README.md) for what each scenario covers, required setup, and known limitations. Wired into CI in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) as three `e2e-shard` matrix jobs (`playwright test --shard=N/3`, each with its own Postgres, backend and controllable clock) plus the aggregating `e2e` job «Browser smoke tests (Playwright)», green only when every shard passed.
 
 ## Additional Resources
 

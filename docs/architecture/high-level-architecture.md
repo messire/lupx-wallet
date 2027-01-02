@@ -86,7 +86,7 @@ frontend/
 | `IAccountBalanceConverter` | 4 | объявлен в Wallets, реализует ExchangeRates | Wallets | Баланс кошелька в валюте отображения; счёт без курса — отдельно |
 | `IAccountHistorySource` | 4 | реализует Operations | Wallets | Есть ли у счёта история (удаление счёта) |
 | `IAccountReservationProbe` | 4 | реализует Funds | Wallets | Есть ли у счёта резервы (удаление и архивирование счёта) |
-| `IAccountReservedAmountSource` | 4 | объявлен в Operations, реализует Funds | Operations | Резервы по счёту — для свободных средств в очереди добирания расхода |
+| `IAccountReservedAmountSource` | 4 | объявлен в Operations, реализует Funds | Operations | Резервы по счёту и свободный остаток (`GetFreeAsync`, считает единый калькулятор `Funds.Application.ReservationCoverage`) — для свободных средств в очереди добирания расхода |
 | `IWalletOperationsLookup` | 3 | Operations | BalanceHistory | `GetDailyAccountDeltasUpToAsync` — дневные дельты счёта; с 0.9.0 — сумма проводок неудалённых транзакций (ADR-0014 §1) |
 | `IOperationRecorder` | 3 | Operations | Funds, Planning, Debts | `RecordAsync(OperationRecordRequest)` — операция в любой валюте (`CurrencyId` обязателен), при необходимости с явными частями списания (`Parts`); с 0.9.0 возвращает `RecordedOperation` (`OperationId`, `Kind`, `Amount`, `CurrencyId`, `OperationDate`, `Postings`) |
 | `IOperationFactsLookup` | 3 | Operations | Debts, Planning, Budgeting | `GetByIdsAsync`, `ListInRangeAsync` — факты транзакций (`OperationFact`: вид `Kind`, проводки `Postings`); расход определяется по `Kind`, не по знаку суммы; модули-потребители не хранят копий сумм и валют (ADR-0014 §4, §5) |

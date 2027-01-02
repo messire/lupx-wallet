@@ -7,7 +7,7 @@ namespace LupexWallet.Operations.Application;
 
 /// <summary>
 /// Prepares the spill of an expense (ADR-0012 §2, ADR-0013 §5) with the data of other modules: free funds of the
-/// accounts (balance − reserves, <see cref="IAccountReservedAmountSource"/>, К2 = Б) and current rates
+/// accounts (balance − reserves, <see cref="IAccountReservedAmountSource.GetFreeAsync"/>, К2 = Б) and current rates
 /// (<see cref="IExchangeRateLookup"/>, cross rates included). Computes the parts with <see cref="ExpenseSplitPolicy"/>
 /// or validates the parts sent by the client (М7). Used by POST/PATCH /operations, POST /operations/expense-split and
 /// <see cref="IOperationRecorder"/>.
@@ -29,12 +29,14 @@ public sealed class ExpenseSplitPlanner(IAccountReservedAmountSource reservedAmo
         IReadOnlyDictionary<AccountId, decimal> excludedEffects,
         CancellationToken cancellationToken)
     {
-        var reserved = await reservedAmountSource.GetReservedAsync(walletAccounts.Select(a => a.Id).ToList(), cancellationToken);
-
         decimal BalanceOf(AccountBalanceInfo account) =>
             account.CurrentBalance.Amount - excludedEffects.GetValueOrDefault(account.Id);
 
-        decimal FreeOf(AccountBalanceInfo account) => BalanceOf(account) - reserved.GetValueOrDefault(account.Id);
+        // Free funds come from the single calculator of Funds (through the port), for the balances without the edited effect.
+        var freeByAccount = await reservedAmountSource.GetFreeAsync(
+            walletAccounts.ToDictionary(a => a.Id, BalanceOf), cancellationToken);
+
+        decimal FreeOf(AccountBalanceInfo account) => freeByAccount[account.Id];
 
         var own = ownAccountId is { } ownId ? walletAccounts.FirstOrDefault(a => a.Id == ownId) : null;
 

@@ -13,18 +13,18 @@ public sealed record PositionAccount(WalletId WalletId, AccountId AccountId, Cur
 /// </summary>
 public sealed record PositionResult(decimal Cash, decimal Reserved, decimal Deficit, IReadOnlyList<PositionAccount> Excluded)
 {
-    public decimal Free => Cash - Reserved;
+    public decimal Free => ReservationCoverage.Free(Cash, Reserved);
     public bool IsPartial => Excluded.Count > 0;
 }
 
-/// <summary>The single cash/reserved/free rule of Reporting over the accounts of one scope.</summary>
+/// <summary>The cash/reserved/free position of Reporting over the accounts of one scope (calculator: Funds.Application.ReservationCoverage).</summary>
 public static class PositionPolicy
 {
     /// <summary>Free of an account in its currency (reserves never leave the account; free may be negative).</summary>
-    public static decimal Free(PositionAccount account) => ReservationCoverage.Free(account.Balance, account.Reserved);
+    public static decimal Free(PositionAccount account) => ReservationCoverage.ForAccount(account.Balance, account.Reserved).Free;
 
     /// <summary>Deficit of an account in its currency: max(0, reserved − max(0, balance)).</summary>
-    public static decimal Deficit(PositionAccount account) => ReservationCoverage.WalletDeficit(account.Balance, account.Reserved);
+    public static decimal Deficit(PositionAccount account) => ReservationCoverage.ForAccount(account.Balance, account.Reserved).Deficit;
 
     /// <summary>
     /// Sums the accounts in the calculation currency. <paramref name="rateOf"/> gives the rate of an account currency to the
@@ -32,7 +32,7 @@ public static class PositionPolicy
     /// </summary>
     public static PositionResult Calculate(IEnumerable<PositionAccount> accounts, Func<CurrencyId, decimal?> rateOf)
     {
-        decimal cash = 0m, reserved = 0m, deficit = 0m;
+        var summary = default(CoverageSummary);
         var excluded = new List<PositionAccount>();
         foreach (var account in accounts)
         {
@@ -42,11 +42,9 @@ public static class PositionPolicy
                 continue;
             }
 
-            cash += account.Balance * rate;
-            reserved += account.Reserved * rate;
-            deficit += Deficit(account) * rate;
+            summary = summary.Add(account.Balance * rate, account.Reserved * rate, Deficit(account) * rate);
         }
 
-        return new PositionResult(cash, reserved, deficit, excluded);
+        return new PositionResult(summary.Balance, summary.Reserved, summary.Deficit, excluded);
     }
 }

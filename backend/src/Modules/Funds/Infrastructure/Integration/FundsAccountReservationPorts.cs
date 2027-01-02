@@ -23,11 +23,19 @@ public sealed class FundsAccountReservationProbe(FundsDbContext dbContext) : IAc
 
 /// <summary>
 /// The only implementation of Operations.Application.IAccountReservedAmountSource (ADR-0012 М10, К2 = Б; ADR-0013 §3):
-/// reserves of active funds per account, in the account currency — the expense spill takes only free funds.
+/// reserves of active funds per account, in the account currency, and free funds by the calculator
+/// <see cref="ReservationCoverage"/> — the expense spill takes only free funds.
 /// </summary>
 public sealed class FundsAccountReservedAmountSource(IFundRepository repository) : IAccountReservedAmountSource
 {
     public Task<IReadOnlyDictionary<AccountId, decimal>> GetReservedAsync(
         IReadOnlyCollection<AccountId> accountIds, CancellationToken cancellationToken) =>
         repository.GetReservedOnAccountsAsync(accountIds, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<AccountId, decimal>> GetFreeAsync(
+        IReadOnlyDictionary<AccountId, decimal> balances, CancellationToken cancellationToken)
+    {
+        var reserved = await repository.GetReservedOnAccountsAsync(balances.Keys.ToList(), cancellationToken);
+        return ReservationCoverage.FreeByAccount(balances, reserved);
+    }
 }

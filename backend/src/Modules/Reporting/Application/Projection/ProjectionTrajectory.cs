@@ -1,3 +1,5 @@
+using LupexWallet.Funds.Application;
+
 namespace LupexWallet.Reporting.Application;
 
 /// <summary>
@@ -13,7 +15,7 @@ public readonly record struct TrajectoryChange(DateOnly Date, decimal Cash, deci
 /// </summary>
 public sealed record TrajectoryPoint(DateOnly Date, decimal CashChange, decimal ReservedChange, decimal Cash, decimal Reserved)
 {
-    public decimal Free => Cash - Reserved;
+    public decimal Free => ReservationCoverage.Free(Cash, Reserved);
 }
 
 /// <summary>Minimum of the day-end balances of a range and the first dates with a negative balance.</summary>
@@ -66,7 +68,7 @@ public sealed class ProjectionTrajectory
     public DateOnly AsOf { get; }
     public decimal CashNow { get; }
     public decimal ReservedNow { get; }
-    public decimal FreeNow => CashNow - ReservedNow;
+    public decimal FreeNow => ReservationCoverage.Free(CashNow, ReservedNow);
 
     /// <summary>Builds the trajectory; changes may be given in any order, several per date.</summary>
     public static ProjectionTrajectory Build(DateOnly asOf, decimal cashNow, decimal reservedNow, IEnumerable<TrajectoryChange> changes) =>
@@ -79,7 +81,7 @@ public sealed class ProjectionTrajectory
     public decimal ReservedAt(DateOnly date) => ReservedNow + UpTo(_reserved, date);
 
     /// <summary>Free at the end of <paramref name="date"/> = cash − reserved.</summary>
-    public decimal FreeAt(DateOnly date) => CashAt(date) - ReservedAt(date);
+    public decimal FreeAt(DateOnly date) => ReservationCoverage.Free(CashAt(date), ReservedAt(date));
 
     /// <summary>
     /// The lowest free of <paramref name="date"/> (date ≥ asOf): the obligation checkpoint — free at the end of the day before
@@ -151,7 +153,7 @@ public sealed class ProjectionTrajectory
         foreach (var date in _dates.Where(d => d > from && d <= to).Prepend(from))
         {
             var cash = CashAt(date);
-            var free = cash - ReservedAt(date);
+            var free = ReservationCoverage.Free(cash, ReservedAt(date));
             if (minCash is null || cash < minCash)
             {
                 minCash = cash;

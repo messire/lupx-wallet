@@ -1,4 +1,5 @@
 using LupexWallet.ExchangeRates.Application;
+using LupexWallet.Funds.Application;
 using LupexWallet.Operations.Application;
 using LupexWallet.Operations.Domain;
 using LupexWallet.ReferenceData.Application;
@@ -69,6 +70,9 @@ internal static class AccountTestSupport
     {
         var source = Substitute.For<IAccountReservedAmountSource>();
         source.GetReservedAsync(Arg.Any<IReadOnlyCollection<AccountId>>(), Arg.Any<CancellationToken>()).Returns(reserves);
+        // As the Funds implementation: free by the single calculator of Funds.Application (#174 R2).
+        source.GetFreeAsync(Arg.Any<IReadOnlyDictionary<AccountId, decimal>>(), Arg.Any<CancellationToken>())
+            .Returns(call => ReservationCoverage.FreeByAccount(call.Arg<IReadOnlyDictionary<AccountId, decimal>>(), reserves));
         return source;
     }
 

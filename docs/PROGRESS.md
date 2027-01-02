@@ -1,5 +1,10 @@
 # Прогресс проекта
 
+## R2: единый расчёт свободного остатка и резервов (#174, 2027-01-02)
+
+- **Что сделано (без изменения поведения).** Калькулятор текущей семантики — `Funds.Application.ReservationCoverage`: свободный остаток счёта = баланс − резерв, дефицит счёта = непокрытая часть резерва, `ForAccount` (баланс/резерв/свободно/дефицит счёта), `FreeByAccount` (свободно по счетам), `CoverageSummary` (сводка в одной валюте: Σ баланс, Σ резерв, свободно, дефицит = Σ дефицитов счетов). Им пользуются Funds (`FundViewBuilder` — сводка резервов кошелька) и Reporting (`PositionPolicy`, `ProjectionTrajectory`). Operations не ссылается на Funds.Application (иначе цикл): инлайн-копия `FreeOf` в `ExpenseSplitPlanner` заменена значением из существующего порта `IAccountReservedAmountSource.GetFreeAsync` (реализация в Funds.Infrastructure вызывает калькулятор). OpenAPI не менялся; новых правил покрытия ADR-0032 нет (они в #158). Чтение сумм резервов (R3) не трогалось.
+- **Потребители до/после** — `/mnt/project-files/issue174/r2-result.md` (вне репозитория) и описание PR.
+
 ## R1: кэш курсов на запрос и базовые замеры SQL (#174, 2027-01-02)
 
 - **Замеры.** `backend/tests/LupexWallet.IntegrationTests/Performance/SqlCommandBaselineTests.cs` считает реальные SQL-команды сценариев S1–S4b (Npgsql ActivityListener). Тест проверяет, что счётчик работает: ноль или меньше минимума сценария роняет тест. Для S3 сверяются суммы ответа `daily-finance` на фикстуре, а не только HTTP 200.

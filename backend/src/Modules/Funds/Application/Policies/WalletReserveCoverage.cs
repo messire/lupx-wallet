@@ -110,7 +110,9 @@ public static partial class ReservationCoverage
     /// into the last part that completes a position, never above the account's free part. The uncovered rest of the general
     /// positions is valued in the wallet currency and added to the primary account, so that
     /// available = Σ balance − full value of all reserves, subtracted once. A missing rate is never taken as 0 or 1:1 — the
-    /// pair and the amount are reported, the affected account's free part is unproven.
+    /// pair and the amount are reported, the affected account's free part is unproven. An account with an addressed position
+    /// that cannot be valued has an unknown free part: it covers no general positions (they go to the other accounts), and
+    /// an uncovered rest of a general position that it might have covered is unproven (the blocking pair is named on it).
     /// </summary>
     public static WalletCoverage ForWallet(WalletCoverageInput input, CoverageRates rates)
     {
@@ -119,6 +121,8 @@ public static partial class ReservationCoverage
         var reserved = input.Accounts.ToDictionary(a => a.AccountId, _ => 0m);
         var addressedValue = input.Accounts.ToDictionary(a => a.AccountId, _ => 0m);
         var unproven = new HashSet<AccountId>();
+        // Accounts with an addressed position that could not be valued (no rate): their free part is unknown (Codex P2 on #183).
+        var unvalued = new Dictionary<AccountId, List<MissingCoverageRate>>();
         var walletMissing = new List<MissingCoverageRate>();
         var results = new List<PositionCoverage>();
 
@@ -144,6 +148,12 @@ public static partial class ReservationCoverage
                 var missing = new MissingCoverageRate(position.CurrencyId, account.CurrencyId, position.Amount);
                 walletMissing.Add(missing);
                 unproven.Add(account.AccountId);
+                if (!unvalued.TryGetValue(account.AccountId, out var blocking))
+                {
+                    unvalued[account.AccountId] = blocking = [];
+                }
+
+                blocking.Add(missing);
                 results.Add(new PositionCoverage(position, [], position.Amount, [missing]));
                 continue;
             }
@@ -174,6 +184,7 @@ public static partial class ReservationCoverage
         var remaining = general.ToDictionary(p => p.Id, p => p.Amount);
         var generalParts = general.ToDictionary(p => p.Id, _ => new List<CoveragePart>());
         var generalMissing = general.ToDictionary(p => p.Id, _ => new List<MissingCoverageRate>());
+        var generalBlocked = general.ToDictionary(p => p.Id, _ => new List<MissingCoverageRate>());
         var active = input.Accounts.Where(a => a.IsActive).OrderBy(a => a.AccountId.Value).ToList();
         var primary = input.PrimaryAccountId is { } primaryId ? active.FirstOrDefault(a => a.AccountId == primaryId) : null;
 
@@ -182,6 +193,15 @@ public static partial class ReservationCoverage
             var rest = remaining[position.Id];
             if (rest <= 0m || free[account.AccountId] <= 0m)
             {
+                return;
+            }
+
+            if (unvalued.TryGetValue(account.AccountId, out var blocking))
+            {
+                // Its free part is unknown (an addressed position there has no value): it never covers general positions, they go
+                // to the other accounts. If a rest stays, the position's deficit is an upper bound — the blocking pairs are named on
+                // it (already counted once in the wallet's MissingRates).
+                generalBlocked[position.Id].AddRange(blocking.Where(b => !generalBlocked[position.Id].Contains(b)));
                 return;
             }
 
@@ -266,7 +286,10 @@ public static partial class ReservationCoverage
             }
 
             walletMissing.AddRange(generalMissing[position.Id]);
-            results.Add(new PositionCoverage(position, generalParts[position.Id], rest, generalMissing[position.Id]));
+            IReadOnlyList<MissingCoverageRate> positionMissing = rest > 0m
+                ? [.. generalMissing[position.Id], .. generalBlocked[position.Id]]
+                : generalMissing[position.Id];
+            results.Add(new PositionCoverage(position, generalParts[position.Id], rest, positionMissing));
         }
 
         return new WalletCoverage(

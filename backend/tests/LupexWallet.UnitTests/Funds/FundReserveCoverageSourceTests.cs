@@ -90,6 +90,47 @@ public sealed class FundReserveCoverageSourceTests
         free.Unproven.Should().Contain(A);
     }
 
+    [Fact]
+    public async Task GetFree_AnAddressedPositionWithoutARate_TheOtherAccountsAreNotProvenFree_AndTheSpillTakesNothing()
+    {
+        // Codex P2 on #183: USD 100 (primary), EUR 100, D (USD, 0); an addressed GBP 50 on the USD account without a GBP rate and
+        // a general 100 USD. The general one is covered by EUR (the USD free part is unknown), so no account is free to spill.
+        var gbp = new CurrencyId(Guid.NewGuid());
+        var usdAccount = new AccountId(Guid.NewGuid());
+        var eurAccount = new AccountId(Guid.NewGuid());
+        var d = new AccountId(Guid.NewGuid());
+        _repository.ListActivePositionsAsync(Arg.Any<WalletId?>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            new ReservePosition(Guid.NewGuid(), FundId.New(), Wallet, usdAccount, gbp, 50m),
+            new ReservePosition(Guid.NewGuid(), FundId.New(), Wallet, null, Usd, 100m),
+        ]);
+        var accounts = new[]
+        {
+            new AccountTotalInfo(usdAccount, Usd, 100m, false),
+            new AccountTotalInfo(eurAccount, Eur, 100m, false),
+            new AccountTotalInfo(d, Usd, 0m, false),
+        };
+        var rates = FundsTestDoubles.Rates((Eur, Usd, 1m));
+        var source = new FundReserveCoverageSource(FundsTestDoubles.Coverage(_repository, FundsTestDoubles.WalletsWithAccounts((Wallet, Usd, accounts)), rates));
+
+        var free = await source.GetFreeAsync(
+            Wallet, accounts.Select(a => new ReserveCoverageAccount(a.AccountId, a.CurrencyId, a.CurrentBalance, true)).ToList(), CancellationToken.None);
+
+        free.Free[eurAccount].Should().Be(0m, "the EUR balance covers the general reserve");
+        free.Unproven.Should().Contain(usdAccount).And.NotContain(eurAccount);
+
+        var plan = await new ExpenseSplitPlanner(source, rates).ComputeAsync(
+            [
+                FundsTestDoubles.AccountInfo(d, Wallet, Usd, 0m),
+                FundsTestDoubles.AccountInfo(usdAccount, Wallet, Usd, 100m),
+                FundsTestDoubles.AccountInfo(eurAccount, Wallet, Eur, 100m),
+            ],
+            d, Usd, 50m, null, new Dictionary<AccountId, decimal>(), CancellationToken.None);
+
+        plan.Split.Parts.Should().BeEmpty("neither the unproven USD account nor the fully reserved EUR account spills");
+        plan.Split.Uncovered.Should().Be(50m);
+    }
+
     // ---- #160 ----
 
     private static FundReserveView View(FundId fund, params FundReservePosition[] positions) =>

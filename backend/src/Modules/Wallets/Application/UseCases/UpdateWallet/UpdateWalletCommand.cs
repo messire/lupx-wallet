@@ -1,3 +1,4 @@
+using LupexWallet.ReferenceData.Application;
 using LupexWallet.SharedKernel;
 using LupexWallet.Wallets.Domain;
 using MediatR;

@@ -67,6 +67,10 @@ namespace LupexWallet.Wallets.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_accounts_wallet_currency");
 
+                    b.HasIndex("WalletId", "Id", "CurrencyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_accounts_wallet_id_currency");
+
                     b.ToTable("accounts", "wallets");
                 });
 
@@ -119,6 +123,10 @@ namespace LupexWallet.Wallets.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<Guid>("PrimaryAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("primary_account_id");
 
                     b.Property<string>("PurposeDescription")
                         .HasColumnType("text")

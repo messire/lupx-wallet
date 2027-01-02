@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { FundDetailIntent, FundDetailViewModel } from '../../view-models/funds-detail.view-model';
 
@@ -11,7 +12,7 @@ import { FundDetailIntent, FundDetailViewModel } from '../../view-models/funds-d
 @Component({
   selector: 'app-fund-detail',
   standalone: true,
-  imports: [RouterLink, BadgeComponent],
+  imports: [RouterLink, BadgeComponent, ReservePositionsComponent],
   templateUrl: './fund-detail.component.html',
   styleUrl: './fund-detail.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

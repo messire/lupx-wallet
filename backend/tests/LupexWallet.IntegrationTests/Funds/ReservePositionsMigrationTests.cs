@@ -162,6 +162,81 @@ public sealed class ReservePositionsMigrationTests(ApiTestFixture fixture) : Int
             .Should().Equal("0");
     }
 
+    /// <summary>
+    /// GPT_FIX 0201 of #161: addressed positions written by SQL in the old schema (no position id, the account is the key) on
+    /// isolated data — a fund with two addressed positions and their journal. After Up the account, currency, nominal and the
+    /// history are kept; a release by the new allocation id through the API changes only the chosen position.
+    /// </summary>
+    [Fact]
+    public async Task Old_schema_addressed_positions_survive_Up_and_a_release_by_allocation_id_changes_only_that_position()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(1000m);
+        var main = wallet.Accounts.Single().Id;
+        var mainCurrency = wallet.DisplayCurrencyId;
+        var (second, secondCurrency) = await AddAccountAsync(wallet.Id, 80m);
+        var fund = await Client.CreateFundAsync(wallet.DisplayCurrencyId, 5000m, name: "Старая схема");
+        var (reserveMain, releaseMain, reserveSecond) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        const string positions = "SELECT account_id, currency_id, amount::numeric(20,2) FROM funds.fund_allocations WHERE fund_id = @f ORDER BY amount";
+        const string journal =
+            "SELECT id, account_id, currency_id, amount::numeric(20,2), reason, business_date FROM funds.fund_reserve_entries WHERE fund_id = @f ORDER BY id";
+        await using var connection = await Fixture.OpenConnectionAsync();
+
+        await MigrateFundsAsync(Previous);
+        List<string> journalBefore;
+        try
+        {
+            (await ColumnExistsAsync(connection, "fund_reserve_entries", "allocation_id")).Should().BeFalse("the old schema");
+            await ExecAsync(connection,
+                """
+                INSERT INTO funds.fund_allocations (fund_id, wallet_id, account_id, currency_id, amount, initial_amount, created_at, updated_at)
+                VALUES (@f, @w, @main, @mainCurrency, 250, 300, '2026-12-01T10:00:00Z', '2026-12-05T10:00:00Z'),
+                       (@f, @w, @second, @secondCurrency, 40, 40, '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z');
+                INSERT INTO funds.fund_reserve_entries (id, fund_id, wallet_id, account_id, currency_id, amount, business_date, reason, recorded_at)
+                VALUES (@r1, @f, @w, @main, @mainCurrency, 300, '2026-12-01', 'Reserve:Manual', '2026-12-01T10:00:00Z'),
+                       (@r2, @f, @w, @main, @mainCurrency, -50, '2026-12-05', 'Release:Manual', '2026-12-05T10:00:00Z'),
+                       (@r3, @f, @w, @second, @secondCurrency, 40, '2026-12-02', 'Reserve:Manual', '2026-12-02T10:00:00Z');
+                """,
+                ("f", fund.Id), ("w", wallet.Id), ("main", main), ("mainCurrency", mainCurrency), ("second", second),
+                ("secondCurrency", secondCurrency), ("r1", reserveMain), ("r2", releaseMain), ("r3", reserveSecond));
+            journalBefore = await RowsAsync(connection, journal, ("f", fund.Id));
+            journalBefore.Should().HaveCount(3);
+        }
+        finally
+        {
+            await MigrateFundsAsync();
+        }
+
+        (await RowsAsync(connection, positions, ("f", fund.Id))).Should().Equal(
+            [$"{second}|{secondCurrency}|40.00", $"{main}|{mainCurrency}|250.00"], "account, currency and nominal are kept");
+        (await RowsAsync(connection, journal, ("f", fund.Id))).Should().Equal(journalBefore, "the history is kept");
+        var ids = await RowsAsync(connection, "SELECT account_id, id FROM funds.fund_allocations WHERE fund_id = @f", ("f", fund.Id));
+        var mainPosition = Guid.Parse(ids.Single(r => r.StartsWith(main.ToString(), StringComparison.Ordinal)).Split('|')[1]);
+        var secondPosition = Guid.Parse(ids.Single(r => r.StartsWith(second.ToString(), StringComparison.Ordinal)).Split('|')[1]);
+        (await RowsAsync(connection, "SELECT id, allocation_id FROM funds.fund_reserve_entries WHERE fund_id = @f ORDER BY id", ("f", fund.Id)))
+            .Should().BeEquivalentTo($"{reserveMain}|{mainPosition}", $"{releaseMain}|{mainPosition}", $"{reserveSecond}|{secondPosition}");
+
+        var before = await Client.GetFundAsync(fund.Id);
+        before.HasAllocationHistory.Should().BeTrue();
+        before.Allocations.Should().HaveCount(2);
+        before.Allocations.Should().ContainSingle(a => a.Id == mainPosition && a.AccountId == main && a.Amount.Amount == "250");
+        before.Allocations.Should().ContainSingle(a => a.Id == secondPosition && a.AccountId == second && a.Amount.Amount == "40");
+
+        await PostAsync($"/api/v1/funds/{fund.Id}/release", new { AllocationId = secondPosition, Amount = "15" });
+
+        var after = await Client.GetFundAsync(fund.Id);
+        after.Allocations.Should().ContainSingle(a => a.Id == secondPosition && a.AccountId == second && a.Amount.Amount == "25");
+        after.Allocations.Should().ContainSingle(a => a.Id == mainPosition && a.AccountId == main && a.Amount.Amount == "250", "the other position is untouched");
+        (await RowsAsync(connection, positions, ("f", fund.Id))).Should().Equal(
+            [$"{second}|{secondCurrency}|25.00", $"{main}|{mainCurrency}|250.00"]);
+        var journalAfter = await RowsAsync(connection, journal, ("f", fund.Id));
+        journalAfter.Should().HaveCount(4).And.Contain(journalBefore, "the old history stays as it was");
+        (await RowsAsync(connection,
+            "SELECT allocation_id, account_id, amount::numeric(20,2) FROM funds.fund_reserve_entries WHERE fund_id = @f AND id <> ALL(@old)",
+            ("f", fund.Id), ("old", new[] { reserveMain, releaseMain, reserveSecond })))
+            .Should().Equal($"{secondPosition}|{second}|-15.00");
+    }
+
     [Fact]
     public async Task Up_stops_before_any_write_on_a_journal_line_without_a_position_and_lists_it()
     {

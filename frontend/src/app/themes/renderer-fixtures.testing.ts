@@ -224,6 +224,11 @@ const fund: FundCardViewModel = {
   spending: { spentText: '0.00 EUR', remainingText: '3 000.00 EUR' },
   deficitText: '200.00 EUR',
   ratesNote: { text: 'Курс на 30 ноября', missing: false },
+  positions: [
+    { id: 'a-1', label: 'Карта · весь кошелёк', nominalText: '300.00 EUR', equivalentText: null, coveredText: '340.00 USD (295.65 EUR)', deficitText: '4.35 EUR', missingRates: [] },
+    { id: 'a-2', label: 'Вклад · USD', nominalText: '110.00 USD', equivalentText: '100.00 EUR', coveredText: '110.00 USD', deficitText: null, missingRates: [] },
+    { id: 'a-3', label: 'Наличные · GBP', nominalText: '50.00 GBP', equivalentText: null, coveredText: '50.00 GBP', deficitText: null, missingRates: [{ pairText: 'GBP → EUR', amountText: '50.00 GBP' }] },
+  ],
   canSpend: true,
   canReserve: true,
   loanPayment: null,

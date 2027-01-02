@@ -78,6 +78,7 @@
         </div>
       </dl>
 
+      <app-reserve-positions class="proj__positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
       <div class="proj__act">
         @if (fund.canReserve) {
           <button type="button" class="cs-btn" [attr.aria-label]="'Зарезервировать в фонде: ' + fund.name" (click)="emit('reserve', fund.id)">

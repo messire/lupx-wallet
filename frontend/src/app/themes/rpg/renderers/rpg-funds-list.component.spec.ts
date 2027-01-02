@@ -25,6 +25,7 @@ function fund(overrides: Partial<FundCardViewModel> = {}): FundCardViewModel {
     spending: null,
     deficitText: null,
     ratesNote: null,
+    positions: [{ id: 'a-1', label: 'Карта · весь кошелёк', nominalText: '300.00 EUR', equivalentText: null, coveredText: '340.00 USD (295.65 EUR)', deficitText: '4.35 EUR', missingRates: [{ pairText: 'EUR → RUB', amountText: '300.00 EUR' }] }],
     canSpend: true,
     canReserve: true,
     loanPayment: null,

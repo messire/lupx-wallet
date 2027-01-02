@@ -146,6 +146,40 @@ describe('theme renderer contract', () => {
     });
   }
 
+  // #161 (ADR-0032 §2–§3): every theme's fund card shows each reserve position — nominal, equivalent, covered part, shortfall
+  // and the missing rate pair — as the server gave them (the shared app-reserve-positions view, nothing recomputed).
+  const fundListRenderers: { theme: string; loader: RendererLoader }[] = [
+    { theme: 'default', loader: () => import('../features/funds/components/funds-list/funds-list.component').then((m) => m.FundsListComponent) },
+    ...overridden.filter((entry) => entry.slot === 'funds.list'),
+  ];
+  it('every theme overrides or inherits funds.list (8 themes)', () => {
+    expect(fundListRenderers.length).toBe(8);
+  });
+  for (const { theme, loader } of fundListRenderers) {
+    it(`${theme} · funds.list shows the reserve positions: nominal, equivalent, covered, shortfall, missing pair`, async () => {
+      const fixture = (SLOT_FIXTURES['funds.list'] ?? []).find((candidate) => (candidate.vm as { funds?: unknown[] }).funds?.length === 4)!;
+      const view = TestBed.createComponent((await loader()) as Type<unknown>);
+      view.componentRef.setInput('vm', fixture.vm);
+      view.detectChanges();
+      const el = view.nativeElement as HTMLElement;
+      const first = el.querySelector('ul[aria-label="Позиции резерва: Отпуск"]');
+      expect(first).not.toBeNull();
+      const items = Array.from(first!.querySelectorAll('li[data-allocation-id]')).map((item) => item.getAttribute('data-allocation-id'));
+      expect(items).toEqual(['a-1', 'a-2', 'a-3']);
+      const value = (id: string, label: string) =>
+        Array.from(first!.querySelectorAll(`li[data-allocation-id="${id}"] [data-label="${label}"] :is(dt, dd)`))
+          .map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())
+          .join(' ');
+      expect(value('a-1', 'Номинал')).toBe('Номинал 300.00 EUR');
+      expect(value('a-1', 'Покрыто')).toBe('Покрыто 340.00 USD (295.65 EUR)');
+      expect(value('a-1', 'Не хватает')).toBe('Не хватает 4.35 EUR');
+      expect(value('a-2', 'Эквивалент')).toBe('Эквивалент 100.00 EUR');
+      expect(value('a-2', 'Не хватает')).toBe('');
+      expect(value('a-3', 'Нет курса')).toBe('Нет курса GBP → EUR 50.00 GBP');
+      expect(el.querySelectorAll('li[data-allocation-id]').length).toBe(12);
+    });
+  }
+
   for (const { theme, slot, loader } of overridden) {
     for (const fixture of SLOT_FIXTURES[slot] ?? []) {
       it(`${theme} · ${slot} · ${fixture.state}`, async () => {

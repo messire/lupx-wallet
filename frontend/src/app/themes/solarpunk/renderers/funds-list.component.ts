@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../../features/funds/view-models/funds-list.view-model';
 import { SpIconComponent } from '../ui/sp-icon.component';
 import { SpBloomDirective, SpPulseDirective } from '../ui/sp-motion.directives';
@@ -13,7 +14,7 @@ import { PLANT_STAGE_LABELS, PlantStage, SpPlantComponent, plantStage } from '..
 @Component({
   selector: 'sp-funds-list',
   standalone: true,
-  imports: [RouterLink, SpIconComponent, SpPlantComponent, SpPulseDirective, SpBloomDirective],
+  imports: [ReservePositionsComponent, RouterLink, SpIconComponent, SpPlantComponent, SpPulseDirective, SpBloomDirective],
   templateUrl: './funds-list.component.html',
   styleUrl: './funds-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

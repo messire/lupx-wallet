@@ -20,14 +20,15 @@ public sealed class GetExchangeRateQueryHandler(
     ILatestExchangeRateRepository latestRepository,
     IHistoricalExchangeRateRepository historicalRepository,
     IWalletCurrencySet walletCurrencySet,
-    IBusinessDateProvider businessDateProvider) : IRequestHandler<GetExchangeRateQuery, ExchangeRatePairDto?>
+    IBusinessDateProvider businessDateProvider,
+    ExchangeRateRequestCache cache) : IRequestHandler<GetExchangeRateQuery, ExchangeRatePairDto?>
 {
     /// <summary>The only rate source (ADR-0004); rates of every pair, cross ones included, come from it.</summary>
     public const string Source = "Frankfurter";
 
     public async Task<ExchangeRatePairDto?> Handle(GetExchangeRateQuery request, CancellationToken cancellationToken)
     {
-        var resolved = await new ExchangeRateResolver(latestRepository, historicalRepository, walletCurrencySet, businessDateProvider).GetLatestAsync(
+        var resolved = await new ExchangeRateResolver(latestRepository, historicalRepository, walletCurrencySet, businessDateProvider, cache).GetLatestAsync(
             new CurrencyId(request.FromCurrencyId), new CurrencyId(request.ToCurrencyId), cancellationToken);
 
         return resolved is null

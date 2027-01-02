@@ -1944,6 +1944,9 @@ paths:
         Атрибуция «план ↔ кредит» общая с финансовым планом (#95, ADR-0022 §5): плановая операция, подтверждённая как
         платёж кредита (Confirmed), не показывается — платёж один, по графику кредита; пара Pending — оба пункта и
         coverage Partial; Rejected/Independent/без связи — независимые пункты.
+        coverage узкий (ReportCoverage): только пара Pending. Позиция в валюте без курса не входит в totalAmount /
+        overdueAmount и указана в missingRates; coverage при этом Complete. Список неполный, если
+        coverage.status = Partial ИЛИ missingRates не пуст.
       parameters:
         - name: days
           in: query
@@ -2012,6 +2015,9 @@ paths:
         последние известные курсы; будущее изменение курсов не моделируется (см. assumptions).
         Атрибуция «план ↔ кредит» общая с финансовым планом (#95, ADR-0022 §5): Confirmed — только платёж кредита,
         Pending — оба движения и coverage Partial, Rejected/Independent/без связи — независимые движения.
+        coverage узкий (ReportCoverage): только пара Pending. Движение в валюте без курса не входит в days[],
+        endBalance, minBalance, firstNegativeDate и negativePeriods и учтено только счётчиком в missingRates; coverage
+        при этом Complete. Прогноз неполный, если coverage.status = Partial ИЛИ excludedWallets / missingRates не пусты.
       parameters:
         - name: months
           in: query
@@ -5630,15 +5636,25 @@ components:
         ratesAsOfDate: { type: string, format: date }
         rateSource: { type: string }
         rates: { type: array, items: { $ref: "#/components/schemas/AppliedRate" } }
-        missingRates: { type: array, items: { $ref: "#/components/schemas/MissingRate" } }
+        missingRates:
+          type: array
+          description: "Позиции без курса: не входят в totalAmount / overdueAmount. Непустой список — список неполный, даже если coverage.status = Complete."
+          items: { $ref: "#/components/schemas/MissingRate" }
         items: { type: array, items: { $ref: "#/components/schemas/UpcomingPayment" } }
-        coverage: { $ref: "#/components/schemas/ReportCoverage" }
+        coverage:
+          $ref: "#/components/schemas/ReportCoverage"
+          description: "Только атрибуция «план ↔ кредит» (пара Pending); полноту по курсам см. missingRates."
     ReportCoverage:
       type: object
       description: >
-        Полнота legacy-отчёта (release blocker #95, ADR-0020 §2, ADR-0022 §5). Partial — в окне отчёта есть и наступление
-        плана, и платёж кредита явной пары Pending («Возможный дубль кредита «…»»): оба потока остаются. Плановая операция,
-        подтверждённая (Confirmed) как платёж кредита, не входит ни в список, ни в прогноз — только пункт графика кредита.
+        Полнота legacy-отчёта (cash-flow-forecast, upcoming-payments) только по атрибуции «план ↔ кредит» (release
+        blocker #95, ADR-0020 §2, ADR-0022 §5). Partial — в окне отчёта есть и наступление плана, и платёж кредита явной
+        пары Pending («Возможный дубль кредита «…»»): оба потока остаются. Плановая операция, подтверждённая (Confirmed)
+        как платёж кредита, не входит ни в список, ни в прогноз — только пункт графика кредита.
+        Узкая семантика: отсутствие курса сюда НЕ входит — такие исключения передаются только в excludedWallets[] /
+        missingRates[], coverage при этом остаётся Complete (в отличие от coverage отчётов #160 — daily-finance,
+        financial-plan, spending-plans, где Partial учитывает и курсы). Потребитель (UI, интеграция #167/#169) считает
+        отчёт неполным, если status = Partial ИЛИ excludedWallets (в прогнозе) / missingRates не пусты.
       required: [status, reasons]
       properties:
         status: { type: string, enum: [Complete, Partial] }
@@ -5714,9 +5730,21 @@ components:
         rateSource: { type: string }
         rates: { type: array, items: { $ref: "#/components/schemas/AppliedRate" } }
         assumptions: { type: array, items: { type: string }, description: "Явные предположения расчёта для показа в UI." }
-        excludedWallets: { type: array, items: { $ref: "#/components/schemas/ExcludedWallet" } }
-        missingRates: { type: array, items: { $ref: "#/components/schemas/MissingRate" } }
-        coverage: { $ref: "#/components/schemas/ReportCoverage" }
+        excludedWallets:
+          type: array
+          description: >
+            Кошельки, ни один счёт которых не пересчитан (нет курса): не входят в startBalance. Непустой список —
+            прогноз неполный, даже если coverage.status = Complete.
+          items: { $ref: "#/components/schemas/ExcludedWallet" }
+        missingRates:
+          type: array
+          description: >
+            Счета и движения без курса: не входят в startBalance, days[] и итоги (endBalance, minBalance,
+            firstNegativeDate, negativePeriods). Непустой список — прогноз неполный, даже если coverage.status = Complete.
+          items: { $ref: "#/components/schemas/MissingRate" }
+        coverage:
+          $ref: "#/components/schemas/ReportCoverage"
+          description: "Только атрибуция «план ↔ кредит» (пара Pending); полноту по курсам см. excludedWallets / missingRates."
 
     # ---- Reporting: финансовый план (issue #58, ADR-0017) ----
     FinancialPlanAmount:

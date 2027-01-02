@@ -47,6 +47,7 @@ public sealed class ChatGptSiteAdapterMappingTests(ApiTestFixture fixture) : Int
         result["httpStatus"]!.GetValue<int>().Should().Be(200);
         ((string?)result["correlationId"]).Should().NotBeNullOrEmpty();
         result["sample"]!.GetValue<bool>().Should().BeFalse();
+        ReferenceSiteAdapter.IsHttpSuccessEvidence(result).Should().BeTrue();
         return result["data"]!.AsObject();
     }
 
@@ -72,9 +73,10 @@ public sealed class ChatGptSiteAdapterMappingTests(ApiTestFixture fixture) : Int
         var adapter = new ReferenceSiteAdapter(host.ClientWithToken(Site.Token), ReferenceSiteAdapter.LoadMapping());
         var before = await Fixture.DatabaseFingerprintAsync();
 
-        // Connection test: a real request (not sample), no financial data.
-        var connection = Data(await adapter.CallAsync("wallet_connection_test"));
-        connection.Count.Should().Be(0);
+        // Currency list: a real request (not sample) — the reference replacement of the mock connection test.
+        var currencies = Data(await adapter.CallAsync("wallet_currencies", new Dictionary<string, string> { ["limit"] = "100" }));
+        currencies["currencies"]!.AsArray().Should().NotBeEmpty();
+        currencies.ContainsKey("pagination").Should().BeTrue();
 
         // Balance and daily limit: the fields of the owner's daily-finance, untouched.
         var daily = await OwnerReadAsync(owner, "/api/v1/reporting/daily-finance");
@@ -174,6 +176,81 @@ public sealed class ChatGptSiteAdapterMappingTests(ApiTestFixture fixture) : Int
         ShouldBeCopiedFrom(planGbp, "balances", ownerPlanGbp["totals"]!["balances"], "nullable plan balances");
     }
 
+    // ---- observed Site interface (GPT_FIX 0201): mock is not evidence, four reads = two real tools ----
+
+    [Fact]
+    public async Task The_mock_connection_test_calls_no_wallet_operation_and_is_not_http_success_evidence()
+    {
+        await AuthenticateAsync();
+        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
+        await world.CreateWalletAsync("Основной", (world.Eur, 100m));
+        var sink = new CollectingLoggerProvider();
+        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Site], configure: b =>
+            b.ConfigureServices(services => services.AddSingleton<ILoggerProvider>(sink)));
+        var adapter = new ReferenceSiteAdapter(host.ClientWithToken(Site.Token), ReferenceSiteAdapter.LoadMapping());
+
+        var mock = await adapter.CallObservedAsync("wallet_connection_test");
+
+        mock["operationId"].Should().BeNull();
+        mock["sample"]!.GetValue<bool>().Should().BeTrue();
+        ReferenceSiteAdapter.IsHttpSuccessEvidence(mock).Should().BeFalse("a sample answer proves no Site → Wallet call");
+        sink.Messages.Should().NotContain(m => m.StartsWith("Integration access", StringComparison.Ordinal), "the mock leaves no access-log line");
+
+        // A real read of the observed interface does leave the line — that is the evidence the reconciliation looks for.
+        var real = await adapter.CallObservedAsync("wallet_daily_finance");
+        ReferenceSiteAdapter.IsHttpSuccessEvidence(real).Should().BeTrue();
+        sink.Messages.Should().Contain(m => m.StartsWith("Integration access", StringComparison.Ordinal)
+                                            && m.Contains("operation getDailyFinance,") && m.Contains($"correlation {(string)real["correlationId"]!}"));
+    }
+
+    [Fact]
+    public async Task The_four_reads_are_answered_by_the_two_real_site_tools_with_the_same_values()
+    {
+        await AuthenticateAsync();
+        var world = await MultiCurrencyWorld.CreateAsync(Client, Fixture);
+        var today = MultiCurrencyWorld.Today;
+        var main = await world.CreateWalletAsync("Основной", (world.Eur, 1000m), (world.Usd, 100m));
+        await world.ExpenseAsync(main.Id, world.Eur, 12.34m, date: today);
+        await world.ExpenseAsync(main.Id, world.Usd, 10m, date: today.AddDays(-1));
+        var from = Date(today.AddDays(-5));
+        var to = Date(today);
+
+        await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Site]);
+        var adapter = new ReferenceSiteAdapter(host.ClientWithToken(Site.Token), ReferenceSiteAdapter.LoadMapping());
+
+        // wallet_daily_finance → balance + daily limit.
+        var daily = Data(await adapter.CallObservedAsync("wallet_daily_finance"));
+        foreach (var reference in new[] { "wallet_get_balance", "wallet_get_daily_limit" })
+        {
+            foreach (var (field, value) in Data(await adapter.CallAsync(reference)))
+            {
+                JsonNode.DeepEquals(adapter.ReferenceOutput(reference, field, daily), value).Should().BeTrue($"{reference}.{field}");
+            }
+        }
+
+        // wallet_financial_plan with SpendableIncluded and the same from/to → expenses; without dates → plan of the month.
+        var period = Data(await adapter.CallObservedAsync("wallet_financial_plan",
+            [new("from", from), new("to", to), new("scope", "SpendableIncluded")]));
+        foreach (var (field, value) in Data(await adapter.CallAsync("wallet_get_expenses", new Dictionary<string, string> { ["from"] = from, ["to"] = to })))
+        {
+            JsonNode.DeepEquals(adapter.ReferenceOutput("wallet_get_expenses", field, period), value).Should().BeTrue($"wallet_get_expenses.{field}");
+        }
+
+        var month = Data(await adapter.CallObservedAsync("wallet_financial_plan", [new("scope", "SpendableIncluded")]));
+        foreach (var (field, value) in Data(await adapter.CallAsync("wallet_get_plan")))
+        {
+            JsonNode.DeepEquals(adapter.ReferenceOutput("wallet_get_plan", field, month), value).Should().BeTrue($"wallet_get_plan.{field}");
+        }
+
+        // walletIds of the observed tool is a real parameter of getFinancialPlan: allowed only with scope=Wallets.
+        var wallets = await adapter.CallObservedAsync("wallet_financial_plan",
+            [new("from", from), new("to", to), new("scope", "Wallets"), new("walletIds", main.Id.ToString())]);
+        wallets["httpStatus"]!.GetValue<int>().Should().Be(200);
+        var mixed = await adapter.CallObservedAsync("wallet_financial_plan",
+            [new("scope", "SpendableIncluded"), new("walletIds", main.Id.ToString())]);
+        mixed["httpStatus"]!.GetValue<int>().Should().Be(400, "walletIds with SpendableIncluded is rejected — leave it out for the reconciliation");
+    }
+
     // ---- errors ----
 
     [Fact]
@@ -192,7 +269,7 @@ public sealed class ChatGptSiteAdapterMappingTests(ApiTestFixture fixture) : Int
             result.ToJsonString().Should().NotContain("lwi_").And.NotContain(Site.SecretSha256);
         }
 
-        var anonymous = await new ReferenceSiteAdapter(host.CreateClient(), mapping).CallAsync("wallet_connection_test");
+        var anonymous = await new ReferenceSiteAdapter(host.CreateClient(), mapping).CallAsync("wallet_currencies");
         ((string)anonymous["error"]!["code"]!).Should().Be("unauthorized");
     }
 
@@ -220,9 +297,9 @@ public sealed class ChatGptSiteAdapterMappingTests(ApiTestFixture fixture) : Int
         await using var host = IntegrationAccessTestSupport.HostWith(Fixture, [Site], permitLimit: 2);
         var adapter = new ReferenceSiteAdapter(host.ClientWithToken(Site.Token), ReferenceSiteAdapter.LoadMapping());
 
-        Data(await adapter.CallAsync("wallet_connection_test"));
-        Data(await adapter.CallAsync("wallet_connection_test"));
-        var limited = await adapter.CallAsync("wallet_connection_test");
+        Data(await adapter.CallAsync("wallet_currencies"));
+        Data(await adapter.CallAsync("wallet_currencies"));
+        var limited = await adapter.CallAsync("wallet_currencies");
 
         limited["httpStatus"]!.GetValue<int>().Should().Be(429);
         ((string)limited["error"]!["code"]!).Should().Be("rate_limited");
@@ -294,7 +371,7 @@ public sealed class ChatGptSiteAdapterMappingTests(ApiTestFixture fixture) : Int
 
         var calls = new (string Tool, Dictionary<string, string>? Input)[]
         {
-            ("wallet_connection_test", null),
+            ("wallet_currencies", null),
             ("wallet_get_balance", null),
             ("wallet_get_daily_limit", null),
             ("wallet_get_expenses", new() { ["from"] = Date(today.AddDays(-7)), ["to"] = Date(today) }),

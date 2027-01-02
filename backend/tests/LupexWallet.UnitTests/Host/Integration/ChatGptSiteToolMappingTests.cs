@@ -11,7 +11,9 @@ namespace LupexWallet.UnitTests.Host.Integration;
 /// #169, ADR-0034: the reference tool mapping of the ChatGPT Site adapter (docs/integrations/chatgpt-site/tool-mapping.json)
 /// stays inside the integration allowlist — every tool is a read-only GET of an allowlisted operationId with the same route,
 /// the outputs are plain JSON Pointers (no computed fields), the inputs are strict, and the four reads of #169 are covered.
-/// A tool mapped outside the allowlist fails <see cref="ToolMappingRules.Violations"/>.
+/// A tool mapped outside the allowlist fails <see cref="ToolMappingRules.Violations"/>. The observed interface of the
+/// connected Site (observedSite) is kept apart from the reference: its operations are unconfirmed candidates, the mock
+/// connection test has no operationId and never counts as HTTP evidence (<see cref="ToolMappingRules.ObservedViolations"/>).
 /// </summary>
 public sealed class ChatGptSiteToolMappingTests
 {
@@ -24,13 +26,14 @@ public sealed class ChatGptSiteToolMappingTests
     }
 
     [Fact]
-    public void The_four_reads_of_the_issue_and_the_connection_test_are_mapped_to_the_documented_operations()
+    public void The_four_reads_of_the_issue_and_the_currency_list_are_mapped_to_the_documented_operations()
     {
         var tools = Mapping()["tools"]!.AsArray().ToDictionary(t => (string)t!["name"]!, t => t!.AsObject());
 
         tools.Keys.Should().BeEquivalentTo(
-            "wallet_connection_test", "wallet_get_balance", "wallet_get_daily_limit", "wallet_get_expenses", "wallet_get_plan");
-        ((string)tools["wallet_connection_test"]["operationId"]!).Should().Be("listCurrencies");
+            "wallet_currencies", "wallet_get_balance", "wallet_get_daily_limit", "wallet_get_expenses", "wallet_get_plan");
+        tools.Keys.Should().NotContain("wallet_connection_test", "the connection test of the Site is a mock, not a reference read");
+        ((string)tools["wallet_currencies"]["operationId"]!).Should().Be("listCurrencies");
         ((string)tools["wallet_get_balance"]["operationId"]!).Should().Be("getDailyFinance");
         ((string)tools["wallet_get_daily_limit"]["operationId"]!).Should().Be("getDailyFinance");
         ((string)tools["wallet_get_expenses"]["operationId"]!).Should().Be("getFinancialPlan");
@@ -40,6 +43,78 @@ public sealed class ChatGptSiteToolMappingTests
         ((string)tools["wallet_get_expenses"]["output"]!["expense"]!).Should().Be("/totals/actual/expenseHistorical");
         ((string)tools["wallet_get_daily_limit"]["output"]!["dailyLimit"]!).Should().Be("/dailyLimit/amount");
         ((string)tools["wallet_get_balance"]["output"]!["free"]!).Should().Be("/balances/free");
+    }
+
+    // ---- observed Site interface (GPT_FIX 0201): kept apart from the reference, unconfirmed until reconciliation ----
+
+    [Fact]
+    public void The_observed_site_interface_has_no_violations_and_stays_unconfirmed()
+    {
+        var observed = Mapping()["observedSite"]!.AsObject();
+        ToolMappingRules.ObservedViolations(Mapping()).Should().BeEmpty();
+        ((string)observed["status"]!).Should().Be("unconfirmed", "routes and the stand are unconfirmed until the Railway log reconciliation");
+        observed["tools"]!.AsArray().Where(t => (string)t!["kind"]! == "read")
+            .Should().OnlyContain(t => (string)t!["status"]! == "unconfirmed");
+        observed["tools"]!.AsArray().Select(t => (string)t!["name"]!).Should().BeEquivalentTo(
+            "wallet_connection_test", "wallet_currencies", "wallet_daily_finance", "wallet_financial_plan");
+    }
+
+    [Fact]
+    public void The_mock_connection_test_has_no_operation_and_is_excluded_from_http_success_evidence()
+    {
+        var mock = ToolMappingRules.Observed(Mapping(), "wallet_connection_test");
+
+        ((string)mock["kind"]!).Should().Be("mock");
+        mock["operationId"].Should().BeNull("the mock does not call Wallet");
+        mock["candidateOperationId"].Should().BeNull();
+        mock["sample"]!.GetValue<bool>().Should().BeTrue();
+        mock["callsWallet"]!.GetValue<bool>().Should().BeFalse();
+        ToolMappingRules.HttpEvidenceTools(Mapping()).Should().NotContain("wallet_connection_test")
+            .And.BeEquivalentTo("wallet_currencies", "wallet_daily_finance", "wallet_financial_plan");
+    }
+
+    [Fact]
+    public void The_four_reads_map_onto_two_real_site_tools_with_the_same_operations()
+    {
+        var mapping = Mapping();
+        var reference = mapping["tools"]!.AsArray().ToDictionary(t => (string)t!["name"]!, t => (string)t!["operationId"]!);
+        var daily = ToolMappingRules.Observed(mapping, "wallet_daily_finance");
+        var plan = ToolMappingRules.Observed(mapping, "wallet_financial_plan");
+
+        ToolMappingRules.ReferenceTools(daily).Should().BeEquivalentTo("wallet_get_balance", "wallet_get_daily_limit");
+        ToolMappingRules.ReferenceTools(plan).Should().BeEquivalentTo("wallet_get_expenses", "wallet_get_plan");
+        ToolMappingRules.ReferenceTools(daily).Should().OnlyContain(r => reference[r] == "getDailyFinance");
+        ToolMappingRules.ReferenceTools(plan).Should().OnlyContain(r => reference[r] == "getFinancialPlan");
+        ((string)plan["reconciliation"]!["scope"]!).Should().Be("SpendableIncluded");
+    }
+
+    [Fact]
+    public void The_observed_parameters_are_query_parameters_of_the_candidate_operation_in_openapi()
+    {
+        ToolMappingRules.OpenApiQueryParameters("getFinancialPlan").Should().BeEquivalentTo("from", "to", "currencyId", "scope", "walletIds");
+        ToolMappingRules.OpenApiQueryParameters("getDailyFinance").Should().BeEquivalentTo("currencyId");
+        ToolMappingRules.OpenApiQueryParameters("listCurrencies").Should().BeEquivalentTo("cursor", "limit");
+
+        var plan = ToolMappingRules.Observed(Mapping(), "wallet_financial_plan");
+        plan["params"]!.AsArray().Select(p => (string)p!["name"]!).Should().Contain("walletIds");
+        IntegrationAllowlist.Find((string)plan["candidateOperationId"]!)!.Route.Should().Be((string)plan["candidateRoute"]!);
+    }
+
+    [Fact]
+    public void A_mock_counted_as_evidence_an_unknown_parameter_or_an_operation_outside_the_allowlist_is_a_violation()
+    {
+        var mapping = Mapping();
+        var mock = ToolMappingRules.Observed(mapping, "wallet_connection_test");
+        mock["operationId"] = "listCurrencies";
+        mock["httpEvidence"] = true;
+        ToolMappingRules.Observed(mapping, "wallet_financial_plan")["params"]!.AsArray().Add(new JsonObject { ["name"] = "walletId" });
+        ToolMappingRules.Observed(mapping, "wallet_daily_finance")["candidateOperationId"] = "getUpcomingPayments";
+
+        var violations = ToolMappingRules.ObservedViolations(mapping);
+        violations.Should().Contain(v => v.Contains("wallet_connection_test", StringComparison.Ordinal) && v.Contains("operationId", StringComparison.Ordinal));
+        violations.Should().Contain(v => v.Contains("wallet_connection_test", StringComparison.Ordinal) && v.Contains("evidence", StringComparison.Ordinal));
+        violations.Should().Contain(v => v.Contains("wallet_financial_plan", StringComparison.Ordinal) && v.Contains("walletId ", StringComparison.Ordinal));
+        violations.Should().Contain(v => v.Contains("wallet_daily_finance", StringComparison.Ordinal) && v.Contains("getUpcomingPayments", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -192,6 +267,135 @@ internal static class ToolMappingRules
         }
 
         return violations;
+    }
+
+    public static JsonObject Observed(JsonObject mapping, string name) =>
+        mapping["observedSite"]!["tools"]!.AsArray().Select(t => t!.AsObject()).Single(t => (string)t["name"]! == name);
+
+    public static IReadOnlyList<string> ReferenceTools(JsonObject observedTool) =>
+        observedTool["referenceTools"]?.AsArray().Select(r => (string)r!).ToList() ?? [];
+
+    /// <summary>Observed Site tools whose call may count as HTTP success evidence (a real Wallet request, never a mock).</summary>
+    public static IReadOnlyList<string> HttpEvidenceTools(JsonObject mapping) =>
+        mapping["observedSite"]!["tools"]!.AsArray().Select(t => t!.AsObject())
+            .Where(t => t["httpEvidence"]?.GetValue<bool>() == true && (string?)t["kind"] == "read" && t["sample"]?.GetValue<bool>() != true)
+            .Select(t => (string)t["name"]!).ToList();
+
+    /// <summary>
+    /// The observed interface of the connected Site: a mock has no operation and is never evidence; a read names a candidate
+    /// allowlisted operation with its route, takes only query parameters of that operation in docs/api/openapi.yaml and
+    /// points to reference tools of the same operation.
+    /// </summary>
+    public static IReadOnlyList<string> ObservedViolations(JsonObject mapping)
+    {
+        var violations = new List<string>();
+        var observed = mapping["observedSite"]?.AsObject();
+        if (observed is null)
+        {
+            return ["observedSite is missing"];
+        }
+
+        var reference = mapping["tools"]!.AsArray().ToDictionary(t => (string)t!["name"]!, t => (string?)t!["operationId"]);
+        foreach (var node in observed["tools"]!.AsArray())
+        {
+            var tool = node!.AsObject();
+            var name = (string?)tool["name"] ?? "(unnamed)";
+            var kind = (string?)tool["kind"];
+            var evidence = tool["httpEvidence"]?.GetValue<bool>() == true;
+            if (kind == "mock" || tool["sample"]?.GetValue<bool>() == true)
+            {
+                if (tool["operationId"] is not null || tool["candidateOperationId"] is not null)
+                {
+                    violations.Add($"{name}: a mock tool must not have an operationId");
+                }
+
+                if (evidence)
+                {
+                    violations.Add($"{name}: a mock tool is not HTTP success evidence");
+                }
+
+                continue;
+            }
+
+            var candidate = (string?)tool["candidateOperationId"];
+            var allowed = IntegrationAllowlist.Find(candidate);
+            if (allowed is null)
+            {
+                violations.Add($"{name}: candidate operationId {candidate} is not in the integration allowlist (ADR-0034 §3)");
+                continue;
+            }
+
+            if ((string?)tool["candidateRoute"] != allowed.Route)
+            {
+                violations.Add($"{name}: candidate route {(string?)tool["candidateRoute"]} differs from the allowlist route {allowed.Route}");
+            }
+
+            var parameters = OpenApiQueryParameters(candidate!);
+            foreach (var parameter in tool["params"]?.AsArray().Select(p => (string)p!["name"]!) ?? [])
+            {
+                if (!parameters.Contains(parameter))
+                {
+                    violations.Add($"{name}: parameter {parameter} is not a query parameter of {candidate} in docs/api/openapi.yaml");
+                }
+            }
+
+            foreach (var referenceTool in ReferenceTools(tool))
+            {
+                if (!reference.TryGetValue(referenceTool, out var op) || op != candidate)
+                {
+                    violations.Add($"{name}: reference tool {referenceTool} is not a reference tool of {candidate}");
+                }
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>Query parameter names of an operation in docs/api/openapi.yaml (inline and components/parameters refs).</summary>
+    public static IReadOnlySet<string> OpenApiQueryParameters(string operationId)
+    {
+        var lines = File.ReadAllLines(Path.Combine(RepositoryRoot(), "docs", "api", "openapi.yaml"));
+        var at = Array.FindIndex(lines, l => l.Trim() == $"operationId: {operationId}");
+        at.Should().BeGreaterThan(0, $"{operationId} is in openapi.yaml");
+        var start = at;
+        while (!System.Text.RegularExpressions.Regex.IsMatch(lines[start], @"^    (get|post|put|patch|delete):"))
+        {
+            start--;
+        }
+
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = start + 1; i < lines.Length && !System.Text.RegularExpressions.Regex.IsMatch(lines[i], @"^(  /|    (get|post|put|patch|delete):)"); i++)
+        {
+            var inline = System.Text.RegularExpressions.Regex.Match(lines[i], @"^        - name: (\w+)$");
+            if (inline.Success && i + 1 < lines.Length && lines[i + 1].Trim() == "in: query")
+            {
+                result.Add(inline.Groups[1].Value);
+            }
+
+            var reference = System.Text.RegularExpressions.Regex.Match(lines[i], @"^        - \$ref: ""#/components/parameters/(\w+)""");
+            if (reference.Success)
+            {
+                var definition = Array.FindIndex(lines, l => l == $"    {reference.Groups[1].Value}:");
+                if (definition > 0 && lines[definition + 2].Trim() == "in: query")
+                {
+                    result.Add(lines[definition + 1].Trim()["name: ".Length..]);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "docs", "api", "openapi.yaml")))
+        {
+            directory = directory.Parent;
+        }
+
+        directory.Should().NotBeNull("the test runs inside the repository");
+        return directory!.FullName;
     }
 
     /// <summary>RFC 6901 pointer with plain property/index tokens — no wildcards, functions or expressions.</summary>

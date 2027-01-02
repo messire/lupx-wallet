@@ -18,8 +18,8 @@ namespace LupexWallet.IntegrationTests.Performance;
 /// hot command/query paths, on identical deterministic scenarios. The counts are taken from the Npgsql ActivitySource (as
 /// in FinancialPlanApiTests.SqlCommandCount_DoesNotGrowWithPlansAndOperations) and classified by the statement text.
 /// Each scenario is first run once on a twin wallet (warm-up: EF models, compiled queries, caches), then measured.
-/// The upper bounds are the measured values on staging 61160e4 (v0.21.0): a regression fails the test, an improvement
-/// is visible in the output (ITestOutputHelper) and the bound is lowered by hand.
+/// The upper bounds are the measured values (staging 61160e4 = v0.21.0, lowered after R1 of #174): a regression fails the
+/// test, an improvement is visible in the output (ITestOutputHelper) and the bound is lowered by hand.
 /// World: EUR (primary), USD→EUR 0.8, GBP→EUR 1.25; wallet with EUR 100 / USD 100 / GBP 100, fund EUR reserve 30 on the
 /// EUR account, fund USD reserve 20 on the USD account; an expense of 250 EUR touches all three accounts
 /// (100 EUR + 80 EUR from USD + 70 EUR from GBP).
@@ -149,8 +149,9 @@ public sealed class SqlCommandBaselineTests(ApiTestFixture fixture, ITestOutputH
         Report("S1 POST /operations (spill over 3 accounts)", counts);
         await AssertAllThreeAccountsTouchedAsync(a, expense.Id);
         AssertMeasured(counts, minTotal: 10, minReads: 5, minWrites: 3, minRates: 1, minLocks: 1);
-        // Measured on v0.21.0 (61160e4): 57 commands = 38 reads + 14 writes + 5 advisory locks; 2 rate queries.
-        AssertNotAbove(counts, total: 57, reads: 38, writes: 14, rates: 2, locks: 5);
+        // v0.21.0 (61160e4): 57 = 38 reads + 14 writes + 5 locks, 2 rate queries.
+        // R1 (#174, request-scoped rate memo): 56 = 37 + 14 + 5, 2 rate queries (the primary currency is read once).
+        AssertNotAbove(counts, total: 56, reads: 37, writes: 14, rates: 2, locks: 5);
     }
 
     // ---- S2: POST /funds/{id}/spendings, spilled over three accounts ----
@@ -168,8 +169,9 @@ public sealed class SqlCommandBaselineTests(ApiTestFixture fixture, ITestOutputH
         Report("S2 POST /funds/{id}/spendings (spill over 3 accounts)", counts);
         await AssertAllThreeAccountsTouchedAsync(a, fund.Spendings.Single(s => s.WalletId == a.Wallet.Id).OperationId);
         AssertMeasured(counts, minTotal: 10, minReads: 5, minWrites: 4, minRates: 1, minLocks: 1);
-        // Measured on v0.21.0 (61160e4): 72 commands = 48 reads + 17 writes + 7 advisory locks; 2 rate queries.
-        AssertNotAbove(counts, total: 72, reads: 48, writes: 17, rates: 2, locks: 7);
+        // v0.21.0 (61160e4): 72 = 48 reads + 17 writes + 7 locks, 2 rate queries.
+        // R1 (#174): 71 = 47 + 17 + 7, 2 rate queries.
+        AssertNotAbove(counts, total: 71, reads: 47, writes: 17, rates: 2, locks: 7);
     }
 
     // ---- S3: GET /reporting/daily-finance on the same data ----
@@ -195,8 +197,9 @@ public sealed class SqlCommandBaselineTests(ApiTestFixture fixture, ITestOutputH
 
         Report("S3 GET /reporting/daily-finance", counts);
         AssertMeasured(counts, minTotal: 10, minReads: 10, minWrites: 0, minRates: 1, minLocks: 0);
-        // Measured on v0.21.0 (61160e4): 76 reads, 18 of them rate queries.
-        AssertNotAbove(counts, total: 76, reads: 76, writes: 0, rates: 18, locks: 0);
+        // v0.21.0 (61160e4): 76 reads, 18 of them rate queries, the primary currency read 14 times.
+        // R1 (#174): 57 reads, 12 rate queries, the primary currency read once; the same sums.
+        AssertNotAbove(counts, total: 57, reads: 57, writes: 0, rates: 12, locks: 0);
     }
 
     /// <summary>

@@ -24,7 +24,7 @@ import {
  *
  * Rates: the assertions do not depend on the rate itself — the spill rate and the target amount are set by
  * hand, and the converted balance is checked against GET /exchange-rates/rate. `ensureRate` waits for the pair
- * (a new account currency triggers a rates refresh; CI reaches the real Frankfurter service).
+ * (a new account currency triggers a rates refresh; CI serves rates from e2e/support/rates-stub.mjs).
  */
 
 interface MoneyDto {

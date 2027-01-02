@@ -59,9 +59,10 @@ test('shows a readable save error and keeps the entered data when the create req
 test('a wallet in a currency that is not active yet activates it: the currency shows up among the active ones', async ({
   page,
 }) => {
-  // JPY is used by this scenario only. Start from "not active" so the activation is really caused by the
-  // wallet; a previous run's leftover (archived wallet still using it => 409) would make the check vacuous.
-  const code = 'JPY';
+  // PLN is used by this scenario only (JPY is held by a fund of wallet-reserves.spec.ts in the same shard). Start from
+  // "not active" so the activation is really caused by the wallet; a previous run's leftover (archived wallet still using
+  // it => 409) would make the check vacuous.
+  const code = 'PLN';
   trackCurrencyForCleanup(page, code);
   const removed = await removeCurrencyIfActive(page, code);
   test.skip(removed === 409, `${code} is still used by a wallet or an operation from an earlier run — cannot start from "not active"`);

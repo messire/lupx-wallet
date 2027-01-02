@@ -151,4 +151,22 @@ public sealed class OperationDescriptionTests
         described.Postings.Select(p => (p.Role, p.Amount)).Should().Equal(plain.Postings.Select(p => (p.Role, p.Amount)));
         described.Amount.Should().Be(plain.Amount);
     }
+
+    [Fact]
+    public void UpdatedEvent_DescriptionOnly_MoneyFactsUnchanged_AmountEdit_Changed()
+    {
+        // #159: Funds release nothing new for an edit that changed no money fact (ADR-0032, «Реализация #159»).
+        var operation = Expense("Пиво");
+        operation.ClearDomainEvents();
+        Edit(operation, DescriptionChange.Set("Guinness"));
+        operation.DomainEvents.OfType<OperationUpdated>().Single().MoneyFactsChanged.Should().BeFalse();
+
+        operation.ClearDomainEvents();
+        Edit(operation, DescriptionChange.Set("Guinness"), amount: 10.00m);
+        operation.DomainEvents.OfType<OperationUpdated>().Single().MoneyFactsChanged.Should().BeFalse("100 and 100.00 are one fact");
+
+        operation.ClearDomainEvents();
+        Edit(operation, DescriptionChange.Set("Guinness"), amount: 12m);
+        operation.DomainEvents.OfType<OperationUpdated>().Single().MoneyFactsChanged.Should().BeTrue();
+    }
 }

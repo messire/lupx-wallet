@@ -18,17 +18,23 @@ public interface IFundRepository
     /// <summary>The fund (active or closed) that has a spending of the operation, or null.</summary>
     Task<Fund?> GetBySpendingOperationAsync(OperationId operationId, CancellationToken cancellationToken);
 
-    /// <summary>Active funds that keep a non-zero reserve released by the payment operation (B9), oldest first.</summary>
+    /// <summary>
+    /// Active funds that keep a non-zero reserve released by the payment operation (B9; the lines with Amount &gt; 0 — what its
+    /// cancellation restores, #159), oldest first.
+    /// </summary>
     Task<IReadOnlyList<Fund>> GetActiveWithLinkedReleaseAsync(OperationId operationId, CancellationToken cancellationToken);
+
+    /// <summary>The processed facts of the linked payment (#159), tracked, or null — never processed (or processed before #159).</summary>
+    Task<PaymentReleaseFact?> FindPaymentReleaseFactAsync(OperationId operationId, CancellationToken cancellationToken);
+
+    /// <summary>Adds the processed facts of a linked payment processed for the first time (saved by the unit of work).</summary>
+    void AddPaymentReleaseFact(PaymentReleaseFact fact);
 
     /// <summary>All active funds with their children, oldest first, read-only (ADR-0017 §8, IFundReservesSource).</summary>
     Task<IReadOnlyList<Fund>> ListActiveAsync(CancellationToken cancellationToken);
 
     /// <summary>Page ordered by CreatedAt.</summary>
     Task<FundPageResult> ListAsync(bool includeClosed, FundCursor? afterCursor, int limit, CancellationToken cancellationToken, FundKind? kind = null);
-
-    /// <summary>Sum of the allocations of all active funds on the account, in the account currency, as stored.</summary>
-    Task<decimal> GetReservedOnAccountAsync(AccountId accountId, CancellationToken cancellationToken);
 
     /// <summary>
     /// The non-zero positions of all active funds (ADR-0032 §2), of one wallet or of all wallets, read-only — the input of the

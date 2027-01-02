@@ -86,37 +86,42 @@ public sealed class FundReservePositionTests
         var position = fund.Reserve(Wallet, UsdAccount, Usd, 30m);
         var operation = new OperationId(Guid.NewGuid());
 
-        fund.ReleaseForPayment(Wallet, UsdAccount, operation, 20m).Should().Be(20m);
+        fund.ReleaseForPayment(operation, [FundTestExtensions.SameCurrencyLine(position.Id, UsdAccount, 20m)]);
         fund.LinkedReleases.Should().ContainSingle().Which.AllocationId.Should().Be(position.Id);
 
-        fund.RestoreLinkedRelease(operation, UsdAccount, 100m).Should().Be(20m);
-        fund.RestoreLinkedRelease(operation, UsdAccount, 100m).Should().Be(0m);
+        fund.RestorePaymentRelease(operation).Should().Be(20m);
+        fund.RestorePaymentRelease(operation).Should().Be(0m);
         position.Amount.Should().Be(30m);
         fund.DomainEvents.OfType<FundReserved>().Last().AllocationId.Should().Be(position.Id);
     }
 
     [Fact]
-    public void A_general_position_is_not_touched_by_the_account_level_payment_release()
+    public void A_general_position_is_released_by_a_payment_line_and_restored_to_the_same_position()
     {
         var fund = CreateFund();
-        var general = fund.Reserve(Wallet, null, Usd, 30m);
+        var general = fund.Reserve(Wallet, null, Eur, 30m);
+        var operation = OperationId.New();
 
-        fund.ReleaseForPayment(Wallet, UsdAccount, new OperationId(Guid.NewGuid()), 20m).Should().Be(0m, "#159 distributes a payment over general positions");
+        fund.ReleaseForPayment(operation, [new PaymentReleaseLine(general.Id, UsdAccount, 22m, 20m, 0.909090m, ReleaseRateKind.Historical, new DateOnly(2026, 1, 1))]);
+
+        general.Amount.Should().Be(10m);
+        var line = fund.LinkedReleases.Should().ContainSingle().Subject;
+        (line.AccountId, line.SourceAccountId, line.SourceAmount, line.Rate, line.RateKind).Should()
+            .Be(((AccountId?)null, UsdAccount, 22m, (decimal?)0.909090m, ReleaseRateKind.Historical));
+        fund.RestorePaymentRelease(operation).Should().Be(20m);
         general.Amount.Should().Be(30m);
     }
 
     [Fact]
-    public void The_account_level_paths_refuse_to_guess_between_several_positions_on_one_account()
+    public void The_account_level_release_refuses_to_guess_between_several_positions_on_one_account()
     {
         var fund = CreateFund();
         fund.Reserve(Wallet, UsdAccount, Usd, 10m);
         fund.Reserve(Wallet, UsdAccount, Eur, 10m);
 
         var release = () => fund.Release(UsdAccount, 1m);
-        var payment = () => fund.ReleaseForPayment(Wallet, UsdAccount, new OperationId(Guid.NewGuid()), 1m);
 
         release.Should().Throw<InvalidOperationException>();
-        payment.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

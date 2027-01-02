@@ -146,8 +146,9 @@ public sealed class DebtsToFundsTransferTests(ApiTestFixture fixture) : Integrat
         await InsertRepaymentAsync(Guid.NewGuid(), linkedDebtId, linkedRepaymentOperationId, wallet.Id, 250m, FundsTestHelpers.Today);
         await ExecAsync(
             """
-            INSERT INTO funds.fund_linked_releases (id, fund_id, allocation_id, wallet_id, account_id, operation_id, amount, created_at, updated_at)
-            VALUES (@id, @fund, @position, @wallet, @wallet, @operation, 250, @t, @t)
+            INSERT INTO funds.fund_linked_releases (id, fund_id, allocation_id, wallet_id, account_id, operation_id, amount, created_at, updated_at,
+                                                    source_account_id, source_amount, rate_kind)
+            VALUES (@id, @fund, @position, @wallet, @wallet, @operation, 250, @t, @t, @wallet, 250, 'Same')
             """,
             ("id", Guid.NewGuid()), ("position", mergedPositionId), ("fund", mergedFundId), ("wallet", wallet.Id), ("operation", linkedRepaymentOperationId), ("t", T0));
 

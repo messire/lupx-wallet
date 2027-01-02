@@ -316,8 +316,9 @@ public sealed class ReservePositionsMigrationTests(ApiTestFixture fixture) : Int
             // A linked release of that position (a payment released 4 of it): the old key would read it in the account currency.
             await ExecAsync(connection,
                 """
-                INSERT INTO funds.fund_linked_releases (fund_id, operation_id, allocation_id, wallet_id, account_id, amount, created_at, updated_at)
-                VALUES (@f, gen_random_uuid(), @p, @w, @a, 4, now(), now());
+                INSERT INTO funds.fund_linked_releases (fund_id, operation_id, allocation_id, wallet_id, account_id, amount, created_at, updated_at,
+                                                        source_account_id, source_amount, rate_kind)
+                VALUES (@f, gen_random_uuid(), @p, @w, @a, 4, now(), now(), @a, 4, 'Same');
                 """,
                 ("f", fund.Id), ("p", positionId), ("w", wallet.Id), ("a", account));
             var positions = await RowsAsync(connection, PositionRows, ("f", fund.Id));

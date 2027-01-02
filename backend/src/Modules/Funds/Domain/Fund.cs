@@ -71,7 +71,7 @@ public sealed class Fund : AggregateRoot<FundId>
 
     public IReadOnlyList<FundAllocation> Allocations => _allocations.AsReadOnly();
 
-    /// <summary>Reserves released by spendings and linked loan payments, per operation and account (B9).</summary>
+    /// <summary>Reserves released by spendings and linked loan payments, per operation, position and paying account (B9, #159).</summary>
     public IReadOnlyList<FundLinkedRelease> LinkedReleases => _linkedReleases.AsReadOnly();
 
     /// <summary>Expenses made towards the target, including those of deleted operations (they stop counting).</summary>
@@ -262,79 +262,124 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     /// <summary>
-    /// ADR-0010 §4, B9 (ADR-0013 §5): a spending of the fund or a payment of the linked loan releases the reserve on
-    /// one account the operation touched, by the operation's part on that account (account currency), not more than
-    /// the account's addressed position. Remembers how much this operation released from the position so that deleting
-    /// the expense can bring it back (<see cref="RestoreLinkedRelease"/>). The remembered amount never exceeds
-    /// <paramref name="paymentAmount"/> (default — <paramref name="amount"/>): after a partial restore a release again
-    /// adds to the part still kept released, and without the cap the next deletion would bring back more than the
-    /// payment ever released (review v0.4.0, R4). Returns the released amount (0 for a closed fund or no position).
-    /// General positions and positions in another currency are released by the payment distribution of #159, not here.
+    /// ADR-0032 §4 (contract #159): a spending of the fund or a payment of the linked loan releases the reserve of this fund by
+    /// <paramref name="lines"/> — the distribution of the operation planned by PaymentReleasePlanner (addressed positions on the
+    /// paying accounts first, then general ones; amounts in the position currency, the rate used). The lines <b>replace</b> the
+    /// distribution of the operation in this fund: lines equal to the stored active ones are a no-op (no event, no journal line —
+    /// a repeated request); otherwise the stored distribution is cancelled first (<see cref="RestorePaymentRelease"/>) and the new
+    /// lines applied — a repeat after a cancellation and an edit of the operation alike (§4: «редактирование отменяет старое
+    /// распределение и применяет новое атомарно»). Every line is checked before anything changes: its position belongs to the
+    /// fund, 0 &lt; Amount and the sum of the lines of a position is not above its nominal after the cancellation of the old
+    /// distribution (<see cref="FundReleaseExceedsAllocationException"/>). One FundReleased (LinkedPayment) per position — the sum
+    /// over its source accounts. A closed fund: no-op, empty result (its reserve was released when it was closed). Returns the
+    /// active lines of the operation after the call.
     /// </summary>
-    public decimal ReleaseForPayment(
-        WalletId walletId, AccountId accountId, OperationId operationId, decimal amount, decimal? paymentAmount = null)
+    public IReadOnlyList<FundLinkedRelease> ReleaseForPayment(OperationId operationId, IReadOnlyList<PaymentReleaseLine> lines)
     {
-        EnsurePositive(amount);
+        if (!IsActive)
+        {
+            return [];
+        }
 
-        var position = AccountPosition(accountId);
-        if (!IsActive || position is null || position.Amount == 0m)
+        var active = ActivePaymentReleases(operationId);
+        if (SameLines(active, lines))
+        {
+            return active;
+        }
+
+        var byPosition = new List<(FundAllocation Position, List<PaymentReleaseLine> Lines)>();
+        foreach (var line in lines)
+        {
+            if (line.Amount <= 0m || line.SourceAmount <= 0m)
+            {
+                throw new FundAmountMustBePositiveException();
+            }
+
+            var position = FindPosition(line.AllocationId) ?? throw new FundReleasePositionNotFoundException(line.AllocationId);
+            var group = byPosition.FindIndex(g => g.Position.Id == position.Id);
+            if (group < 0)
+            {
+                byPosition.Add((position, [line]));
+            }
+            else if (byPosition[group].Lines.Any(l => l.SourceAccountId == line.SourceAccountId))
+            {
+                throw new InvalidOperationException(
+                    $"Fund {Id.Value}: two release lines of operation {operationId.Value} for position {line.AllocationId} and one source account.");
+            }
+            else
+            {
+                byPosition[group].Lines.Add(line);
+            }
+        }
+
+        foreach (var (position, positionLines) in byPosition)
+        {
+            var available = position.Amount + active.Where(r => r.AllocationId == position.Id).Sum(r => r.Amount);
+            if (positionLines.Sum(l => l.Amount) > available)
+            {
+                throw new FundReleaseExceedsAllocationException(available);
+            }
+        }
+
+        RestorePaymentRelease(operationId);
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (position, positionLines) in byPosition)
+        {
+            Decrease(position, positionLines.Sum(l => l.Amount), FundReleaseReason.LinkedPayment, now, operationId);
+            foreach (var line in positionLines)
+            {
+                var record = _linkedReleases.FirstOrDefault(r =>
+                    r.OperationId == operationId && r.AllocationId == position.Id && r.SourceAccountId == line.SourceAccountId);
+                if (record is null)
+                {
+                    record = FundLinkedRelease.Create(Id, operationId, position, line.SourceAccountId, now);
+                    _linkedReleases.Add(record);
+                }
+
+                record.Apply(line, now);
+            }
+        }
+
+        return ActivePaymentReleases(operationId);
+    }
+
+    /// <summary>The lines of the operation that keep a release now (Amount &gt; 0).</summary>
+    public IReadOnlyList<FundLinkedRelease> ActivePaymentReleases(OperationId operationId) =>
+        _linkedReleases.Where(r => r.OperationId == operationId && r.IsActive).ToList();
+
+    /// <summary>
+    /// The spending or loan payment was cancelled (deleted, no longer an expense, or replaced by an edit; ADR-0032 §4, §5
+    /// example 3): every position gets back exactly the Amount of each active line of the operation, once — not limited by the
+    /// free funds of an account (a deficit is allowed and shown by the coverage, §3; ADR-0032 §4 supersedes the limit of
+    /// ADR-0010 §4 / review v0.4.0 R8 on this point). The lines stay with Amount 0; a repeated call changes nothing. One
+    /// FundReserved (LinkedPaymentDeleted) per position. A closed fund: no-op (§4 «проверки закрытия сохраняются»); the archive
+    /// checks are the caller's (PaymentReleaseService). Returns the restored total (a sum over currencies — only "anything
+    /// restored" is meaningful).
+    /// </summary>
+    public decimal RestorePaymentRelease(OperationId operationId)
+    {
+        if (!IsActive)
         {
             return 0m;
         }
 
         var now = DateTimeOffset.UtcNow;
-        var released = Math.Min(amount, position.Amount);
-        Decrease(position, released, FundReleaseReason.LinkedPayment, now, operationId);
-
-        var record = FindLinkedRelease(operationId, position.Id);
-        if (record is null)
-        {
-            record = FundLinkedRelease.Create(Id, operationId, position, now);
-            _linkedReleases.Add(record);
-        }
-
-        record.SetAmount(Math.Min(record.Amount + released, paymentAmount ?? amount), now);
-        return released;
-    }
-
-    /// <summary>Reserve the operation currently keeps released from the positions on the account (0 if none).</summary>
-    public decimal ReleasedBy(OperationId operationId, AccountId accountId) =>
-        _linkedReleases.Where(r => r.OperationId == operationId && r.AccountId == accountId).Sum(r => r.Amount);
-
-    /// <summary>
-    /// The spending or loan payment expense was soft-deleted (ADR-0010 §4, B9): gives back to each position on the account
-    /// exactly what the operation released from it, not more than <paramref name="maxAmount"/> in total (the account's free
-    /// funds, checked by the caller). Returns the restored amount; 0 for a closed fund.
-    /// </summary>
-    public decimal RestoreLinkedRelease(OperationId operationId, AccountId accountId, decimal maxAmount)
-    {
-        if (!IsActive || maxAmount <= 0m)
-        {
-            return 0m;
-        }
-
         var restored = 0m;
-        var records = _linkedReleases
-            .Where(r => r.OperationId == operationId && r.AccountId == accountId && r.Amount != 0m)
-            .OrderBy(r => r.AllocationId)
-            .ToList();
-        foreach (var record in records)
+        foreach (var group in ActivePaymentReleases(operationId).GroupBy(r => r.AllocationId).OrderBy(g => g.Key))
         {
-            var position = FindPosition(record.AllocationId);
-            var left = maxAmount - restored;
-            if (position is null || left <= 0m)
-            {
-                continue;
-            }
-
-            var amount = Math.Min(record.Amount, left);
-            var now = DateTimeOffset.UtcNow;
+            var position = FindPosition(group.Key)
+                ?? throw new InvalidOperationException($"Fund {Id.Value}: release line without position {group.Key}.");
+            var amount = group.Sum(r => r.Amount);
             var old = position.Amount;
             position.SetAmount(old + amount, now);
-            record.SetAmount(record.Amount - amount, now);
+            foreach (var record in group)
+            {
+                record.Cancel(now);
+            }
+
             UpdatedAt = now;
             restored += amount;
-
             Raise(new FundReserved(Id, position.WalletId, position.AccountId, position.CurrencyId, amount, old, position.Amount)
             {
                 Reason = FundReserveReason.LinkedPaymentDeleted,
@@ -345,6 +390,10 @@ public sealed class Fund : AggregateRoot<FundId>
 
         return restored;
     }
+
+    private static bool SameLines(IReadOnlyList<FundLinkedRelease> active, IReadOnlyList<PaymentReleaseLine> lines) =>
+        active.Count == lines.Count
+        && lines.All(line => active.Any(r => r.ToLine() == line));
 
     /// <summary>What is left to the target: target minus counted spendings (fund currency), never below zero.</summary>
     public decimal Remaining(decimal countedSpent) => Math.Max(0m, TargetAmount - countedSpent);
@@ -380,7 +429,7 @@ public sealed class Fund : AggregateRoot<FundId>
     /// <summary>
     /// Links an already recorded expense operation as a spending towards the target (ADR-0010 §4; ADR-0012 М8: in
     /// any currency). The reserve on the accounts the operation touched is released separately
-    /// (<see cref="ReleaseForPayment"/>, B9). Wallet, account, amount and date go only to the event (audit): the link
+    /// (<see cref="ReleaseForPayment"/>, B9, ADR-0032 §4). Wallet, account, amount and date go only to the event (audit): the link
     /// keeps the operation id and the manual rate, the rest is read from the transaction facts (issue #46, Р5).
     /// </summary>
     /// <param name="amount">The operation amount, in the operation currency.</param>
@@ -465,10 +514,10 @@ public sealed class Fund : AggregateRoot<FundId>
     }
 
     /// <summary>
-    /// The addressed position on the account used by the account-level paths (the legacy release form and the payment
-    /// release): until #158/#159 an account holds at most one position of a fund — in the account currency, the only one
-    /// the public write creates and the one the migration kept. Several positions on one account are refused loudly
-    /// instead of guessing which one an amount in the account currency belongs to.
+    /// The addressed position on the account used by the legacy account-level release form (POST /funds/{id}/release with an
+    /// account, until #161): an account holds at most one position of a fund there — in the account currency. Several positions
+    /// on one account are refused loudly instead of guessing which one an amount in the account currency belongs to. The payment
+    /// release works per position (#159).
     /// </summary>
     private FundAllocation? AccountPosition(AccountId accountId)
     {
@@ -481,9 +530,6 @@ public sealed class Fund : AggregateRoot<FundId>
                 $"Fund {Id.Value}: several reserve positions on account {accountId.Value}; an account-level release needs the position-level distribution (#159)."),
         };
     }
-
-    private FundLinkedRelease? FindLinkedRelease(OperationId operationId, Guid positionId) =>
-        _linkedReleases.FirstOrDefault(r => r.OperationId == operationId && r.AllocationId == positionId);
 
     private void EnsureActive()
     {

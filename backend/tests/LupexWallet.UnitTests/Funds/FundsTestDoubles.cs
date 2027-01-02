@@ -96,7 +96,7 @@ internal static class FundsTestDoubles
 
     /// <summary>
     /// Reserves of all active funds per account, as the repository reports them: one addressed position per entry (in the
-    /// given currency); the positions query of the coverage (#158) and the per-account sum of the linked restore.
+    /// given currency) — the positions query of the coverage (#158).
     /// </summary>
     public static void ReturnsReserved(this IFundRepository repository, params AccountReservation[] reservations)
     {
@@ -107,7 +107,75 @@ internal static class FundsTestDoubles
             .Returns(ci => (IReadOnlyList<ReservePosition>)positions
                 .Where(p => ci.Arg<WalletId?>() is not { } id || p.WalletId == id)
                 .ToList());
-        repository.GetReservedOnAccountAsync(Arg.Any<AccountId>(), Arg.Any<CancellationToken>())
-            .Returns(ci => reservations.Where(r => r.AccountId == ci.Arg<AccountId>()).Sum(r => r.Reserved));
+    }
+
+    /// <summary>
+    /// Rates on a date (GetHistoricalRateAsync, as of <see cref="RatesDate"/>): amount_to = amount_from × rate; the reverse pair is
+    /// derived. The latest rates are not set — a fact never uses them (#159).
+    /// </summary>
+    public static IExchangeRateLookup HistoricalRates(params (CurrencyId From, CurrencyId To, decimal Rate)[] rates)
+    {
+        var lookup = Substitute.For<IExchangeRateLookup>();
+        lookup.GetHistoricalRateAsync(Arg.Any<CurrencyId>(), Arg.Any<CurrencyId>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                var from = ci.ArgAt<CurrencyId>(0);
+                var to = ci.ArgAt<CurrencyId>(1);
+                foreach (var rate in rates)
+                {
+                    if (rate.From == from && rate.To == to)
+                    {
+                        return ((decimal, DateOnly)?)(rate.Rate, RatesDate);
+                    }
+
+                    if (rate.From == to && rate.To == from)
+                    {
+                        return ((decimal, DateOnly)?)(1m / rate.Rate, RatesDate);
+                    }
+                }
+
+                return null;
+            });
+        return lookup;
+    }
+
+    /// <summary>Currency codes for the ordering and the digits of a payment release (unknown ones — 2 digits).</summary>
+    public static LupexWallet.ReferenceData.Application.ICurrencyLookup Codes(params (CurrencyId Id, string Code)[] codes)
+    {
+        var lookup = Substitute.For<LupexWallet.ReferenceData.Application.ICurrencyLookup>();
+        lookup.GetAllAsync(Arg.Any<CancellationToken>()).Returns(
+            codes.Select(c => new LupexWallet.ReferenceData.Application.CurrencyLookupResult(c.Id, c.Code)).ToList());
+        return lookup;
+    }
+
+    /// <summary>The payment release service (#159) over fakes: no rates, no codes, every wallet active unless a gateway is given.</summary>
+    public static PaymentReleaseService ReleaseService(
+        IFundRepository? repository = null,
+        IFundsUnitOfWork? unitOfWork = null,
+        IExchangeRateLookup? rates = null,
+        LupexWallet.ReferenceData.Application.ICurrencyLookup? codes = null,
+        IWalletBalanceGateway? gateway = null) =>
+        new(
+            repository ?? Substitute.For<IFundRepository>(),
+            unitOfWork ?? Substitute.For<IFundsUnitOfWork>(),
+            rates ?? NoRates(),
+            codes ?? Codes(),
+            gateway ?? ActiveWallets());
+
+    /// <summary>A payment of <paramref name="amount"/> from the wallet's (migrated) account in its currency, one Main posting.</summary>
+    public static PaymentReleaseContext PaymentContext(
+        OperationId operationId, WalletId walletId, CurrencyId currencyId, decimal amount, DateOnly? date = null) =>
+        new(operationId, walletId, currencyId, date ?? new DateOnly(2026, 1, 1),
+            [new LupexWallet.Operations.Application.PostingFact(walletId.Account(), walletId, currencyId, -amount, PostingRole.Main)]);
+
+    /// <summary>A gateway answering every wallet with one active account (the addressed accounts are looked up by id).</summary>
+    public static IWalletBalanceGateway ActiveWallets()
+    {
+        var gateway = Substitute.For<IWalletBalanceGateway>();
+        gateway.GetAccountsAsync(Arg.Any<WalletId>(), Arg.Any<CancellationToken>()).Returns(ci => (IReadOnlyList<AccountBalanceInfo>)
+        [
+            AccountInfo(ci.Arg<WalletId>().Account(), ci.Arg<WalletId>(), new CurrencyId(Guid.Empty), 0m),
+        ]);
+        return gateway;
     }
 }

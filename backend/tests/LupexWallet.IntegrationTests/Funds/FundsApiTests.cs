@@ -424,8 +424,16 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         {
             released = await scope.ServiceProvider.GetRequiredService<ISender>()
                 .Send(new ReleaseLinkedReserveCommand(
-                    null, loanId, wallet.Id, Guid.NewGuid(),
-                    [new LinkedReleaseShare(LupexWallet.SharedKernel.AccountId.OfMigratedWallet(new LupexWallet.SharedKernel.WalletId(wallet.Id)), 250m)]));
+                    null, loanId,
+                    new PaymentReleaseContext(
+                        LupexWallet.SharedKernel.OperationId.New(), new LupexWallet.SharedKernel.WalletId(wallet.Id), new LupexWallet.SharedKernel.CurrencyId(currency.Id),
+                        new DateOnly(2026, 1, 1),
+                        [
+                            new LupexWallet.Operations.Application.PostingFact(
+                                LupexWallet.SharedKernel.AccountId.OfMigratedWallet(new LupexWallet.SharedKernel.WalletId(wallet.Id)),
+                                new LupexWallet.SharedKernel.WalletId(wallet.Id), new LupexWallet.SharedKernel.CurrencyId(currency.Id), -250m,
+                                LupexWallet.SharedKernel.PostingRole.Main),
+                        ])));
         }
 
         released.Should().Be(200m);

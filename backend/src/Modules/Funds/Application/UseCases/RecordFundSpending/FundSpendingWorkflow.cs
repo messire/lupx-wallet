@@ -21,8 +21,8 @@ public sealed record FundSpendingInput(
 /// The one spending workflow of a fund (ADR-0010 §4, B9, B13; ADR-0012 М7, М8; ADR-0013 §5), shared by
 /// POST /funds/{id}/spendings (<see cref="RecordFundSpendingCommand"/>) and the execution of a planned payment linked to
 /// the fund (release blocker #96, <see cref="IFundPaymentRecorder"/>): checks the spending, records the expense through
-/// Operations, links it to the fund and releases the fund's reserve on every account the operation touched, by its part
-/// there, then saves the fund. Runs inside the caller's transaction (TransactionBehavior), so a failure of any step —
+/// Operations, links it to the fund and releases the fund's reserve by the payment distribution (PaymentReleaseService,
+/// ADR-0032 §4), then saves the fund. Runs inside the caller's transaction (TransactionBehavior), so a failure of any step —
 /// here or later in the caller — rolls the operation back too.
 /// </summary>
 public sealed class FundSpendingWorkflow(
@@ -30,7 +30,8 @@ public sealed class FundSpendingWorkflow(
     IFundsUnitOfWork unitOfWork,
     PaymentFactsReader factsReader,
     FundSpendingRecorder spendingRecorder,
-    CurrentRateConverter rateConverter)
+    CurrentRateConverter rateConverter,
+    PaymentReleaseService releaseService)
 {
     public async Task<(Fund Fund, RecordedOperation Operation)> RunAsync(FundSpendingInput input, CancellationToken cancellationToken)
     {
@@ -61,7 +62,6 @@ public sealed class FundSpendingWorkflow(
 
         var operation = await spendingRecorder.RecordAsync(
             input.WalletId, input.OperationTypeId, currencyId, input.Amount, input.SpendingDate, input.Parts, cancellationToken, input.Description);
-        var shares = AccountShare.Of(operation);
         var accountC = operation.PrimaryPosting.AccountId;
 
         // The amount recorded by Operations is the requested one; convert it again only if it differs (never expected).
@@ -72,10 +72,17 @@ public sealed class FundSpendingWorkflow(
             operation.OperationId, input.WalletId, accountC, new Money(operation.Amount, operation.CurrencyId), manualRate,
             recordedConverted, operation.OperationDate, counted);
 
-        foreach (var share in shares)
-        {
-            fund.ReleaseForPayment(input.WalletId, share.AccountId, operation.OperationId, share.Amount);
-        }
+        // ADR-0032 §4 (#159): addressed positions on the paying accounts by their parts, then general positions of the wallet;
+        // the rate of the payment, the manual rate of the spending, otherwise the rate on the operation date. A missing rate
+        // refuses the whole spending (409), the operation included.
+        await releaseService.ReleaseAsync(
+            new PaymentReleaseContext(operation.OperationId, input.WalletId, operation.CurrencyId, operation.OperationDate, operation.Postings)
+            {
+                ManualRate = manualRate,
+                ManualRateCurrencyId = fund.CurrencyId,
+            },
+            [fund],
+            cancellationToken);
 
         // Two concurrent spendings of the fund both touch UpdatedAt: the second save fails with
         // FundModifiedConcurrentlyException (409) and its whole transaction, the operation included, rolls back.

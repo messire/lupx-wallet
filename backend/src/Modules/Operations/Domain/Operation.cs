@@ -335,6 +335,7 @@ public sealed class Operation : AggregateRoot<OperationId>
         var previousDate = OperationDate;
         var previousAccounts = AffectedAccountIds;
         var previousWallets = WalletIds;
+        var previousFacts = MoneyFacts();
 
         Kind = kind;
         OperationTypeId = operationTypeId;
@@ -346,7 +347,31 @@ public sealed class Operation : AggregateRoot<OperationId>
         ReplacePostings(postings);
 
         Raise(new OperationUpdated(
-            Id, Kind, previousKind, OperationDate, previousDate, AffectedAccountIds, previousAccounts, WalletIds, previousWallets));
+            Id, Kind, previousKind, OperationDate, previousDate, AffectedAccountIds, previousAccounts, WalletIds, previousWallets)
+        {
+            MoneyFactsChanged = MoneyFacts() != previousFacts,
+        });
+    }
+
+    /// <summary>
+    /// The money facts of the transaction as one comparable value (#159): kind, currency, amount, date and every posting in order
+    /// (role, wallet, account, currency, amount, covered amount, rate, manual flag). Amounts are normalized (100 = 100.00).
+    /// Not included: the type and the description.
+    /// </summary>
+    private string MoneyFacts()
+    {
+        static string N(decimal? value) => value is { } v ? v.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture) : "-";
+        var text = new System.Text.StringBuilder()
+            .Append(Kind).Append('|').Append(CurrencyId.Value).Append('|').Append(N(_amount)).Append('|')
+            .Append(OperationDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var p in _postings.OrderBy(p => p.Position))
+        {
+            text.Append("|P:").Append(p.Role).Append(':').Append(p.WalletId.Value).Append(':').Append(p.AccountId.Value)
+                .Append(':').Append(p.CurrencyId.Value).Append(':').Append(N(p.Amount)).Append(':').Append(N(p.CoveredAmount))
+                .Append(':').Append(N(p.Rate)).Append(':').Append(p.IsManualRate ? 'M' : '-');
+        }
+
+        return text.ToString();
     }
 
     // ---- Lifecycle ----

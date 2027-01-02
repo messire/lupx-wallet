@@ -41,6 +41,7 @@ public static class FundsModuleExtensions
         services.AddScoped<FundLinkValidator>();
         services.AddScoped<FundSpendingRecorder>();
         services.AddScoped<FundSpendingWorkflow>();
+        services.AddScoped<PaymentReleaseService>();
 
         // Operation facts behind spendings (a deleted operation stops counting); the same reader Debts uses for loans.
         services.TryAddScoped<PaymentFactsReader>();

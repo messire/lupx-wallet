@@ -1,0 +1,61 @@
+
+Running 57 tests using 1 worker, shard 3 of 3
+
+[1/57] [chromium] › e2e/transfers.spec.ts:37:5 › creates a transfer between two same-currency wallets through the dialog
+[2/57] [chromium] › e2e/transfers.spec.ts:59:5 › Escape on a modified transfer form asks for confirmation, and "Продолжить заполнение" keeps the entered input
+[3/57] [chromium] › e2e/transfers.spec.ts:80:5 › soft-deletes a past-dated transfer: the row stays, struck through with a "Удалён" badge, and can be restored
+[4/57] [chromium] › e2e/transfers.spec.ts:133:5 › shows a transfer in «Операции» as one row «A → B» with the amount (issue #46, ADR-0014 §3)
+[5/57] [chromium] › e2e/transfers.spec.ts:174:5 › a same-currency transfer with a fixed fee: −102 / +100, the fee in the list, the details, «Операции» and the target wallet; delete and restore (issue #120)
+[6/57] [chromium] › e2e/transfers.spec.ts:251:5 › the fee from the wallet card menu: a percent preview with exact values, mode change clears the value, turning the fee off sends no fee (issue #120)
+[7/57] [chromium] › e2e/ui-v2-shell.spec.ts:18:5 › a form login opens the Dashboard; the root path and old paths with query params redirect (A01, A02)
+[8/57] [chromium] › e2e/ui-v2-shell.spec.ts:44:5 › a stored Premium Fintech migrates to Indigo Glass; the theme menu lists the registry and the choice survives a reload and a logout (A03, ADR-0015)
+[9/57] [chromium] › e2e/wallet-card-menu.spec.ts:8:5 › opens via mouse click, closes via Escape, and returns focus to the trigger
+[10/57] [chromium] › e2e/wallet-card-menu.spec.ts:28:5 › opens via keyboard (Enter and Space) on the trigger
+[11/57] [chromium] › e2e/wallet-card-menu.spec.ts:47:5 › a click outside closes the menu; only one menu is open at a time
+[12/57] [chromium] › e2e/wallet-card-menu.spec.ts:88:5 › a click on the trigger or inside the popover does not dismiss it as an outside click
+[13/57] [chromium] › e2e/wallet-card-menu.spec.ts:104:5 › "Изменить" closes the menu and moves focus into the edit form's first field
+[14/57] [chromium] › e2e/wallet-card-menu.spec.ts:118:5 › "Удалить" closes the menu, opens the confirm dialog, and focus returns to the trigger once that dialog is cancelled
+[15/57] [chromium] › e2e/wallet-card-menu.spec.ts:139:5 › does not offer "Сделать основным" for the wallet that is already primary
+[16/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › indigo-glass: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[17/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › cyberpunk: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[18/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › rpg: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[19/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › cyber-strategy: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[20/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › ronin: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[21/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › corsair: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[22/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › solarpunk: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[23/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:299:9 › mouse, every theme (1440 px) › noir: drag A onto B opens one prefilled transfer form; cancel sends nothing
+[24/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:339:7 › mouse: save, misses, click and menu (1440 px) › different currencies: saving the prefilled form sends exactly one POST /transfers with A and B
+[25/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:386:7 › mouse: save, misses, click and menu (1440 px) › drop on itself or outside the cards opens nothing; a click opens the wallet; right click opens its menu
+[26/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:433:7 › mouse: save, misses, click and menu (1440 px) › archived tab: an archived card does not drag; theme switch during a drag leaves no ghost
+[27/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › indigo-glass: long press A, move onto B opens the prefilled form
+[28/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › cyberpunk: long press A, move onto B opens the prefilled form
+[29/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › rpg: long press A, move onto B opens the prefilled form
+[30/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › cyber-strategy: long press A, move onto B opens the prefilled form
+[31/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › ronin: long press A, move onto B opens the prefilled form
+[32/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › corsair: long press A, move onto B opens the prefilled form
+[33/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › solarpunk: long press A, move onto B opens the prefilled form
+[34/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:488:9 › touch, every theme (390 px) › noir: long press A, move onto B opens the prefilled form
+[35/57] [chromium] › e2e/wallet-drag-transfer.spec.ts:515:7 › touch, every theme (390 px) › swipe scrolls without a drag; tap opens the wallet; long press without a move opens the menu; drop outside opens nothing
+[36/57] [chromium] › e2e/wallet-reserves.spec.ts:345:5 › §5 пример 1: резерв 300 EUR на весь кошелёк 1000 USD — доступно 670 при 1,10 и 655 при 1,15, номинал не меняется
+[37/57] [chromium] › e2e/wallet-reserves.spec.ts:421:5 › §5 пример 2: смешанное покрытие 500 EUR + 220 USD, адресный резерв 100 EUR → 400 EUR + 330 USD, снятие по позиции
+[38/57] [chromium] › e2e/wallet-reserves.spec.ts:491:5 › §5 пример 3: платёж освобождает резерв, удаление после роста курса возвращает номинал один раз — дефицит 5 USD
+[39/57] [chromium] › e2e/wallet-reserves.spec.ts:575:5 › позиция фонда в JPY без курса у источника: конкретная пара вместо нулевого эквивалента, покрытие в USD показано
+[40/57] [chromium] › e2e/wallet-reserves.spec.ts:623:5 › позиция фонда в GBP с курсом у источника: эквивалент 300 EUR по курсу EUR → GBP, пары без курса нет
+[41/57] [chromium] › e2e/wallets-layout.spec.ts:194:5 › данные: кошельки USD/EUR, фонд EUR, резерв 300 EUR на весь кошелёк двух из них
+[42/57] [chromium] › e2e/wallets-layout.spec.ts:213:5 › панель: 1000 USD и резерв 300 EUR — свободно 670 → 655 при курсе 1,10 → 1,15; 340 USD — дефицит 5 USD
+[43/57] [chromium] › e2e/wallets-layout.spec.ts:251:5 › выбор: первая строка при входе, клик и ArrowDown без модалки, перезагрузка сохраняет выбор
+[44/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка indigo-glass: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[45/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка cyberpunk: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[46/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка rpg: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[47/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка cyber-strategy: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[48/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка ronin: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[49/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка corsair: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[50/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка solarpunk: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[51/57] [chromium] › e2e/wallets-layout.spec.ts:286:7 › компоновка noir: 1440/768/390 без горизонтальной прокрутки, обрезки сумм и перекрытия нижней навигацией
+[52/57] [chromium] › e2e/wallets-layout.spec.ts:329:5 › уборка: закрыть фонд, архивировать кошельки
+[53/57] [chromium] › e2e/wallets.spec.ts:19:5 › creates a wallet and shows a success confirmation
+[54/57] [chromium] › e2e/wallets.spec.ts:27:5 › shows a readable save error and keeps the entered data when the create request fails
+[55/57] [chromium] › e2e/wallets.spec.ts:59:5 › a wallet in a currency that is not active yet activates it: the currency shows up among the active ones
+[56/57] [chromium] › e2e/wallets.spec.ts:89:5 › confirms deletion through the dialog and removes the wallet
+[57/57] [chromium] › e2e/wallets.spec.ts:110:5 › Escape closes the delete dialog without deleting and returns focus to the menu trigger
+  57 passed (4.6m)

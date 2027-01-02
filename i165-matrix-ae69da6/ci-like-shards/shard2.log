@@ -1,0 +1,66 @@
+
+Running 62 tests using 1 worker, shard 2 of 3
+
+[1/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема indigo-glass: 3 маршрута × 1440/768/390
+[2/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема cyberpunk: 3 маршрута × 1440/768/390
+[3/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема rpg: 3 маршрута × 1440/768/390
+[4/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема cyber-strategy: 3 маршрута × 1440/768/390
+[5/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема ronin: 3 маршрута × 1440/768/390
+[6/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема corsair: 3 маршрута × 1440/768/390
+[7/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема solarpunk: 3 маршрута × 1440/768/390
+[8/62] [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема noir: 3 маршрута × 1440/768/390
+[9/62] [chromium] › e2e/layout-state-no-primary.spec.ts:101:5 › нет основного кошелька: ровно 72 сочетания, без отклонений раскладки
+[10/62] [chromium] › e2e/loans-schedule.spec.ts:58:5 › кредит из ежемесячного платежа: создание → оплата → независимый расход → массовая правка из календаря → правка строки графика → сверка
+[11/62] [chromium] › e2e/loans-schedule.spec.ts:210:5 › кредит с прошлыми датами: прошлые платежи исполнены без операций
+[12/62] [chromium] › e2e/main-planning-scope.spec.ts:28:5 › #99: главная и «Финансовый план» — один scope и один freeEnd при архивном кошельке, legacy API без scope
+[13/62] [chromium] › e2e/multi-currency.spec.ts:159:5 › adds an account in the wallet detail; the owner example −150 EUR spills over to USD with an edited rate
+[14/62] [chromium] › e2e/multi-currency.spec.ts:226:5 › an expense in a currency the wallet has no account in creates the account (М9)
+[15/62] [chromium] › e2e/multi-currency.spec.ts:251:5 › a transfer between currencies prefills the target amount by the rate and takes an edited one (М2)
+[16/62] [chromium] › e2e/multi-currency.spec.ts:291:5 › a conversion with a fee: the fee changes only the debit, both rates are shown, the rounded prefill is not a manual rate (issue #120)
+[17/62] [chromium] › e2e/multi-currency.spec.ts:338:5 › a transfer to another wallet: «Конвертация» into its display currency by default, «Перемещение» keeps the currency (К13)
+[18/62] [chromium] › e2e/multi-currency.spec.ts:391:5 › changing the primary account shows the wallet balance in its currency at the current rate (ADR-0032 §1)
+[19/62] [chromium] › e2e/multi-currency.spec.ts:423:5 › an account with operations is archived, and a new operation in its currency returns it (К10 «Б»)
+[20/62] [chromium] › e2e/multi-currency.spec.ts:473:5 › an account without operations is deleted (М16)
+[21/62] [chromium] › e2e/navigation.spec.ts:47:5 › группы навигации, один активный пункт, вкладки объединённых разделов, назад/вперёд и обновление
+[22/62] [chromium] › e2e/navigation.spec.ts:115:5 › старые URL, query и deep links ведут туда же; ссылка аудита на фонд; мобильная навигация
+[23/62] [chromium] › e2e/operation-description.spec.ts:107:5 › описание расхода и дохода: создание, история, правка, очистка, подсказки, поиск и темы
+[24/62] [chromium] › e2e/operation-type-icons.spec.ts:67:5 › icon picker: search in Russian, save, reload and a theme switch keep the icon everywhere
+[25/62] [chromium] › e2e/operation-type-icons.spec.ts:94:5 › icon picker: English search, «Отменить» drops the choice, «Без иконки» clears the saved icon
+[26/62] [chromium] › e2e/operation-type-icons.spec.ts:111:5 › icon picker: a first-version key and an unknown key survive an unrelated edit
+[27/62] [chromium] › e2e/operation-type-icons.spec.ts:130:5 › icon picker: keyboard choice on a phone
+[28/62] [chromium] › e2e/operation-type-tree.spec.ts:62:5 › editor: builds a 4-level branch; the parent node is chosen in the operation form
+[29/62] [chromium] › e2e/operation-type-tree.spec.ts:101:5 › selector: «Добавить новую» first; quick create keeps the operation draft and selects the new node
+[30/62] [chromium] › e2e/operation-type-tree.spec.ts:134:5 › selector: «Открыть справочник» and «Вернуться к операции» keep the draft
+[31/62] [chromium] › e2e/operation-type-tree.spec.ts:152:5 › selector: «Открыть справочник» from the plan form returns to the same form with its values
+[32/62] [chromium] › e2e/operation-type-tree.spec.ts:171:5 › editor: «Переместить» moves a whole branch to the root; ids stay
+[33/62] [chromium] › e2e/operation-type-tree.spec.ts:192:5 › editor: merge shows the preview, then moves children under the target and archives the source
+[34/62] [chromium] › e2e/operation-type-tree.spec.ts:216:5 › editor: archives a branch after the preview and restores it with subcategories
+[35/62] [chromium] › e2e/operation-type-tree.spec.ts:241:5 › editor: «История операций» — only the type or the whole branch
+[36/62] [chromium] › e2e/operation-type-tree.spec.ts:267:5 › editor: «По алфавиту / Ручная» — alphabetical by default, remembered, no writes, drag only in the manual mode
+[37/62] [chromium] › e2e/operation-type-tree.spec.ts:321:5 › parent fields: one tree in the create dialog, the card and «Переместить» — collapsed, searchable, own branch excluded
+[38/62] [chromium] › e2e/operations.spec.ts:21:5 › creates an operation through the dialog and shows a success confirmation
+[39/62] [chromium] › e2e/operations.spec.ts:42:5 › Escape closes the operation dialog without creating an operation
+[40/62] [chromium] › e2e/operations.spec.ts:55:5 › soft-deletes a past-dated operation: the row stays, struck through with a "Удалена" badge, and can be restored
+[41/62] [chromium] › e2e/operations.spec.ts:114:5 › an amount typed as an expression is saved as its result; a comma is the decimal separator
+[42/62] [chromium] › e2e/operations.spec.ts:150:5 › a malformed expression or a division by zero is not saved
+[43/62] [chromium] › e2e/operations.spec.ts:164:5 › a new operation opens with the date of the one created within the last hour
+[44/62] [chromium] › e2e/plan-links.spec.ts:77:5 › links a planned expense to a loan and confirms it in the plan detail
+[45/62] [chromium] › e2e/plan-links.spec.ts:107:5 › sets the payment wallet and the expense type of a loan in its form
+[46/62] [chromium] › e2e/plan-links.spec.ts:125:5 › marks an expense category as necessary
+[47/62] [chromium] › e2e/plan-links.spec.ts:144:5 › chooses the budgets of the month when they overlap (mobile)
+[48/62] [chromium] › e2e/planning.spec.ts:63:5 › Планирование: Обзор, матрица, календарь, исполнение плана, старые ссылки и «осталось · в день» бюджета
+[49/62] [chromium] › e2e/reference-data.spec.ts:11:5 › adds a currency from the available ones and removes it from the active ones again
+[50/62] [chromium] › e2e/responsive-visual.spec.ts:11:5 › Wallets screen at 360/768/1440px and 200% zoom, with a long name and a large amount
+[51/62] [chromium] › e2e/spending-plans.spec.ts:38:5 › Планы расходов: создание через форму, оракул ADR-0019 в детали, список, ссылка с главной, удаление
+[52/62] [chromium] › e2e/stated-balance.spec.ts:55:5 › stating a balance adds a system correction row that follows later operations and is replaced by a repeated input
+[53/62] [chromium] › e2e/stated-balance.spec.ts:156:5 › the "Указать баланс" dialog limits the date, rejects a malformed amount and returns focus on Escape
+[54/62] [chromium] › e2e/stated-balance.spec.ts:217:5 › an adjustment operation offers only the signed change (Delta) and keeps working next to a stated balance
+[55/62] [chromium] › e2e/themes.spec.ts:115:7 › тема indigo-glass: основные маршруты, навигация, смена темы с открытой формой
+[56/62] [chromium] › e2e/themes.spec.ts:115:7 › тема cyberpunk: основные маршруты, навигация, смена темы с открытой формой
+[57/62] [chromium] › e2e/themes.spec.ts:115:7 › тема rpg: основные маршруты, навигация, смена темы с открытой формой
+[58/62] [chromium] › e2e/themes.spec.ts:115:7 › тема cyber-strategy: основные маршруты, навигация, смена темы с открытой формой
+[59/62] [chromium] › e2e/themes.spec.ts:115:7 › тема ronin: основные маршруты, навигация, смена темы с открытой формой
+[60/62] [chromium] › e2e/themes.spec.ts:115:7 › тема corsair: основные маршруты, навигация, смена темы с открытой формой
+[61/62] [chromium] › e2e/themes.spec.ts:115:7 › тема solarpunk: основные маршруты, навигация, смена темы с открытой формой
+[62/62] [chromium] › e2e/themes.spec.ts:115:7 › тема noir: основные маршруты, навигация, смена темы с открытой формой
+  62 passed (7.9m)

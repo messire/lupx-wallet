@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__planning__corsair__390x900",
+  "state": "missing-rate",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "corsair",
+  "width": 390,
+  "height": 900,
+  "screenshot": "missing-rate__planning__corsair__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 744,
+        "bottom": 834,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 744,
+        "bottom": 834,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 842,
+        "bottom": 990,
+        "fullyVisible": false
+      },
+      "min-free": {
+        "top": 842,
+        "bottom": 990,
+        "fullyVisible": false
+      },
+      "chartStart": {
+        "top": 1138,
+        "bottom": 1368,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

@@ -1,0 +1,61 @@
+{
+  "id": "wallets__cyberpunk__1440x900",
+  "route": "wallets",
+  "theme": "cyberpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "wallets__cyberpunk__1440x900.png",
+  "reconciled": {
+    "selectedWalletId": "01c3ca93-09fc-44e0-b57c-e1865a634f7f",
+    "free": "3857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 359,
+        "bottom": 411,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 411,
+        "bottom": 463,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 463,
+        "bottom": 515,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 515,
+        "bottom": 572,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 572,
+        "bottom": 624,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 324,
+        "bottom": 347,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 551,
+        "bottom": 593,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

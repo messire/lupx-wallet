@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__wallets__cyberpunk__1440x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "cyberpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__cyberpunk__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 359,
+        "bottom": 411,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 411,
+        "bottom": 463,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 463,
+        "bottom": 515,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 324,
+        "bottom": 347,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 539,
+        "bottom": 581,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

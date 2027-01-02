@@ -1,0 +1,30 @@
+{
+  "id": "no-primary__dashboard__solarpunk__390x900",
+  "state": "no-primary",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "solarpunk",
+  "width": 390,
+  "height": 900,
+  "screenshot": "no-primary__dashboard__solarpunk__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 963,
+        "bottom": 1007,
+        "fullyVisible": false
+      },
+      "dailyLimit": null
+    }
+  },
+  "problems": []
+}

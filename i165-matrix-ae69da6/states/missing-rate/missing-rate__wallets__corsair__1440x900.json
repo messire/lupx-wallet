@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__wallets__corsair__1440x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "corsair",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__corsair__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 311,
+        "bottom": 363,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 369,
+        "bottom": 421,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 427,
+        "bottom": 479,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 276,
+        "bottom": 299,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 502,
+        "bottom": 546,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

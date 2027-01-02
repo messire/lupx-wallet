@@ -1,0 +1,29 @@
+{
+  "combination": "wallets/noir/390x900",
+  "theme": "noir",
+  "viewport": {
+    "width": 390,
+    "height": 900
+  },
+  "split": false,
+  "page": {
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "horizontalScroll": false
+  },
+  "amounts": {
+    "checked": 9,
+    "clipped": [],
+    "outsideViewport": []
+  },
+  "bottomNavigation": {
+    "present": true,
+    "top": 835,
+    "contentBottom": 795,
+    "overlap": false
+  },
+  "rows": {
+    "total": 6,
+    "visibleOnFirstScreen": 5
+  }
+}

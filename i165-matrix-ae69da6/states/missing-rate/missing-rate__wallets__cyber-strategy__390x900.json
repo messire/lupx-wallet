@@ -1,0 +1,41 @@
+{
+  "id": "missing-rate__wallets__cyber-strategy__390x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "cyber-strategy",
+  "width": 390,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__cyber-strategy__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 473,
+        "bottom": 568,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 574,
+        "bottom": 627,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 633,
+        "bottom": 686,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

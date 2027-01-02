@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__planning__noir__390x900",
+  "state": "missing-rate",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "noir",
+  "width": 390,
+  "height": 900,
+  "screenshot": "missing-rate__planning__noir__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 799,
+        "bottom": 908,
+        "fullyVisible": false
+      },
+      "net-flow": {
+        "top": 799,
+        "bottom": 908,
+        "fullyVisible": false
+      },
+      "free-end": {
+        "top": 916,
+        "bottom": 1077,
+        "fullyVisible": false
+      },
+      "min-free": {
+        "top": 916,
+        "bottom": 1077,
+        "fullyVisible": false
+      },
+      "chartStart": {
+        "top": 1278,
+        "bottom": 1458,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

@@ -1,0 +1,39 @@
+{
+  "id": "no-primary__wallets__corsair__1440x900",
+  "state": "no-primary",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "corsair",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "no-primary__wallets__corsair__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 222,
+        "bottom": 274,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 187,
+        "bottom": 210,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 391,
+        "bottom": 435,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

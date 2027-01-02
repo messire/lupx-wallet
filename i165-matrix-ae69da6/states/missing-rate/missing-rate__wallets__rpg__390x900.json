@@ -1,0 +1,41 @@
+{
+  "id": "missing-rate__wallets__rpg__390x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "rpg",
+  "width": 390,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__rpg__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 487,
+        "bottom": 560,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 566,
+        "bottom": 622,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 628,
+        "bottom": 684,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

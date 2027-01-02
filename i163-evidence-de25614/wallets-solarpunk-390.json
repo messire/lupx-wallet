@@ -1,0 +1,29 @@
+{
+  "combination": "wallets/solarpunk/390x900",
+  "theme": "solarpunk",
+  "viewport": {
+    "width": 390,
+    "height": 900
+  },
+  "split": false,
+  "page": {
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "horizontalScroll": false
+  },
+  "amounts": {
+    "checked": 9,
+    "clipped": [],
+    "outsideViewport": []
+  },
+  "bottomNavigation": {
+    "present": false,
+    "top": null,
+    "contentBottom": null,
+    "overlap": false
+  },
+  "rows": {
+    "total": 6,
+    "visibleOnFirstScreen": 5
+  }
+}

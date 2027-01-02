@@ -1,0 +1,31 @@
+{
+  "id": "no-primary__wallets__cyberpunk__390x900",
+  "state": "no-primary",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "cyberpunk",
+  "width": 390,
+  "height": 900,
+  "screenshot": "no-primary__wallets__cyberpunk__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 282,
+        "bottom": 359,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

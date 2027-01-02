@@ -1,0 +1,26 @@
+{
+  "id": "empty__dashboard__corsair__390x900",
+  "state": "empty",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "corsair",
+  "width": 390,
+  "height": 900,
+  "screenshot": "empty__dashboard__corsair__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": null,
+      "dailyLimit": null
+    }
+  },
+  "problems": []
+}

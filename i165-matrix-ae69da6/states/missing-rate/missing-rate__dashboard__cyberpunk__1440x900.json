@@ -1,0 +1,34 @@
+{
+  "id": "missing-rate__dashboard__cyberpunk__1440x900",
+  "state": "missing-rate",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "cyberpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__dashboard__cyberpunk__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 568,
+        "bottom": 604,
+        "fullyVisible": true
+      },
+      "dailyLimit": {
+        "top": 536,
+        "bottom": 599,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

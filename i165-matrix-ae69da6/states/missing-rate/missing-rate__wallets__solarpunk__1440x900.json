@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__wallets__solarpunk__1440x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "solarpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__solarpunk__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 324,
+        "bottom": 381,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 381,
+        "bottom": 438,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 438,
+        "bottom": 495,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 289,
+        "bottom": 312,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 515,
+        "bottom": 562,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

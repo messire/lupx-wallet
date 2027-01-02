@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__planning__cyberpunk__768x900",
+  "state": "missing-rate",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "cyberpunk",
+  "width": 768,
+  "height": 900,
+  "screenshot": "missing-rate__planning__cyberpunk__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 625,
+        "bottom": 712,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 625,
+        "bottom": 712,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 720,
+        "bottom": 827,
+        "fullyVisible": true
+      },
+      "min-free": {
+        "top": 720,
+        "bottom": 827,
+        "fullyVisible": true
+      },
+      "chartStart": {
+        "top": 952,
+        "bottom": 1142,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

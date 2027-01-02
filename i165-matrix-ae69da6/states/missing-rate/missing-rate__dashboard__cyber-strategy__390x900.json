@@ -1,0 +1,34 @@
+{
+  "id": "missing-rate__dashboard__cyber-strategy__390x900",
+  "state": "missing-rate",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "cyber-strategy",
+  "width": 390,
+  "height": 900,
+  "screenshot": "missing-rate__dashboard__cyber-strategy__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1438,
+        "bottom": 1482,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 632,
+        "bottom": 689,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

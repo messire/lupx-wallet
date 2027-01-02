@@ -1,0 +1,26 @@
+{
+  "id": "empty__dashboard__rpg__768x900",
+  "state": "empty",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "rpg",
+  "width": 768,
+  "height": 900,
+  "screenshot": "empty__dashboard__rpg__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": null,
+      "dailyLimit": null
+    }
+  },
+  "problems": []
+}

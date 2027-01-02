@@ -1,0 +1,30 @@
+{
+  "id": "no-primary__dashboard__corsair__768x900",
+  "state": "no-primary",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "corsair",
+  "width": 768,
+  "height": 900,
+  "screenshot": "no-primary__dashboard__corsair__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 732,
+        "bottom": 768,
+        "fullyVisible": true
+      },
+      "dailyLimit": null
+    }
+  },
+  "problems": []
+}

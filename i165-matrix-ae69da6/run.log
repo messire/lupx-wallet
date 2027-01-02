@@ -1,0 +1,23 @@
+
+> lupex-wallet-web@0.21.0 e2e:layout-matrix
+> E2E_LAYOUT_MATRIX=1 playwright test e2e/layout-matrix.spec.ts --retries=0 --reporter=line
+
+
+Running 15 tests using 1 worker
+
+[1/15] [chromium] › e2e/layout-matrix.spec.ts:392:5 › матрица: 3 маршрута × 8 тем реестра × 3 размера = 72 уникальных сочетания
+[2/15] [chromium] › e2e/layout-matrix.spec.ts:402:5 › данные: одна заполненная фикстура через API и эталонные ответы #160 на одну дату
+[3/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы indigo-glass: 3 маршрута × 3 размера
+[4/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы cyberpunk: 3 маршрута × 3 размера
+[5/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы rpg: 3 маршрута × 3 размера
+[6/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы cyber-strategy: 3 маршрута × 3 размера
+[7/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы ronin: 3 маршрута × 3 размера
+[8/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы corsair: 3 маршрута × 3 размера
+[9/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы solarpunk: 3 маршрута × 3 размера
+[10/15] [chromium] › e2e/layout-matrix.spec.ts:412:7 › сочетания темы noir: 3 маршрута × 3 размера
+[11/15] [chromium] › e2e/layout-matrix.spec.ts:421:5 › манифест: ровно 72 сочетания без пропусков и лишних, с замерами и эталонами
+[12/15] [chromium] › e2e/layout-matrix.spec.ts:451:5 › смена темы без перезагрузки: черновик быстрой записи и раскрытый «Расчёт и исполнение» остаются
+[13/15] [chromium] › e2e/layout-matrix.spec.ts:487:5 › клавиатура: Enter выбирает кошелёк, Enter/Пробел раскрывают и сворачивают «Расчёт и исполнение»
+[14/15] [chromium] › e2e/layout-matrix.spec.ts:513:5 › мобильный возврат (390): «Назад» после перехода из нижней панели возвращает экран с данными
+[15/15] [chromium] › e2e/layout-matrix.spec.ts:542:5 › замеры: ни в одном из 72 сочетаний нет отклонений (список по идентификаторам)
+  15 passed (1.4m)

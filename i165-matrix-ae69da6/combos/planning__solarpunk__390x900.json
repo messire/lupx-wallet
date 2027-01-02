@@ -1,0 +1,55 @@
+{
+  "id": "planning__solarpunk__390x900",
+  "route": "planning",
+  "theme": "solarpunk",
+  "width": 390,
+  "height": 900,
+  "screenshot": "planning__solarpunk__390x900.png",
+  "reconciled": {
+    "freeNow": "185189911.4200",
+    "netFlow": "1450",
+    "freeEnd": "185190503.92000000",
+    "minFree": "185189825.67000001",
+    "from": "2027-01-01",
+    "to": "2027-01-31"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 497,
+        "bottom": 631,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 497,
+        "bottom": 631,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 639,
+        "bottom": 773,
+        "fullyVisible": true
+      },
+      "min-free": {
+        "top": 639,
+        "bottom": 773,
+        "fullyVisible": true
+      },
+      "chartStart": {
+        "top": 922,
+        "bottom": 1142,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

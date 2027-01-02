@@ -1,0 +1,61 @@
+{
+  "id": "wallets__cyber-strategy__1440x900",
+  "route": "wallets",
+  "theme": "cyber-strategy",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "wallets__cyber-strategy__1440x900.png",
+  "reconciled": {
+    "selectedWalletId": "01c3ca93-09fc-44e0-b57c-e1865a634f7f",
+    "free": "3857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 417,
+        "bottom": 469,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 475,
+        "bottom": 527,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 533,
+        "bottom": 585,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 591,
+        "bottom": 643,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 649,
+        "bottom": 701,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 382,
+        "bottom": 405,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 618,
+        "bottom": 662,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

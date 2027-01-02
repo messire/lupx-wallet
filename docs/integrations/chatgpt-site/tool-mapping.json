@@ -1,0 +1,156 @@
+{
+  "$comment": "Эталонное сопоставление инструментов read-only адаптера ChatGPT Site (#169) с разрешёнными операциями Wallet API (ADR-0034, allowlist = x-integration-scope в docs/api/openapi.yaml). Единственный источник для сверки Site владельца: docs/integrations/chatgpt-site/verify.md. Проверяется тестами ChatGptSiteToolMappingTests (unit) и ChatGptSiteAdapterMappingTests (integration). Секретов здесь нет и быть не должно.",
+  "version": 1,
+  "issue": 169,
+  "adr": "docs/architecture/adr/0034-integration-api-access.md",
+  "contract": "docs/api/openapi.yaml",
+  "baseUrl": {
+    "rule": "Фиксированный HTTPS origin Wallet API стенда из настроек Site (не из ввода пользователя), префикс /api/v1 входит в route.",
+    "auth": "Authorization: Bearer <read-credential lwi_… из секрета Site>; значение не логируется и не возвращается в ответе инструмента."
+  },
+  "rules": {
+    "readOnly": true,
+    "method": "GET",
+    "noRecalculation": "Поле вывода — копия значения ответа по JSON Pointer (RFC 6901) без арифметики, округления, конвертации, переформатирования сумм и подстановки значений по умолчанию. null, Partial, RateMissing, exclusions и reasons передаются как есть.",
+    "noArbitraryUrl": "URL = baseUrl + route; query собирается только из перечисленных параметров; ввод пользователя не попадает в путь или хост.",
+    "passThroughNote": "Поле из passThrough копируется, только если оно есть в теле problem details (traceId есть у ответов интеграционного слоя 401/403/429 и лимитов; у 400/404 самих маршрутов его может не быть — тогда связь с журналом даёт correlationId из заголовка).",
+    "envelope": "Успех: { tool, operationId, httpStatus, correlationId, sample: false, data: { <поля output> } }. Ошибка: { tool, operationId, httpStatus, correlationId, sample: false, error: { code, ... } }. correlationId — заголовок ответа X-Correlation-Id."
+  },
+  "tools": [
+    {
+      "name": "wallet_connection_test",
+      "purpose": "Проверка связи Site → Wallet API стенда реальным запросом (не sample). Финансовых данных не отдаёт.",
+      "operationId": "listCurrencies",
+      "method": "GET",
+      "route": "/api/v1/currencies",
+      "input": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "query": [],
+      "output": {}
+    },
+    {
+      "name": "wallet_get_balance",
+      "purpose": "Остаток: общий, фактический, зарезервированный и свободный баланс главной (область SpendableIncluded).",
+      "operationId": "getDailyFinance",
+      "method": "GET",
+      "route": "/api/v1/reporting/daily-finance",
+      "input": {
+        "type": "object",
+        "properties": { "currencyId": { "type": "string", "format": "uuid" } },
+        "required": [],
+        "additionalProperties": false
+      },
+      "query": [ { "name": "currencyId", "fromInput": "currencyId", "optional": true } ],
+      "output": {
+        "asOf": "/asOf",
+        "currencyId": "/currencyId",
+        "total": "/balances/total",
+        "totalCoverage": "/balances/totalCoverage",
+        "cash": "/balances/cash",
+        "reserved": "/balances/reserved",
+        "free": "/balances/free",
+        "deficit": "/balances/deficit",
+        "freeCoverage": "/balances/freeCoverage",
+        "ratesAsOfDate": "/ratesAsOfDate",
+        "conversion": "/conversion"
+      }
+    },
+    {
+      "name": "wallet_get_daily_limit",
+      "purpose": "Дневной лимит главной; amount может быть null при существенной неполноте — отдаётся как null.",
+      "operationId": "getDailyFinance",
+      "method": "GET",
+      "route": "/api/v1/reporting/daily-finance",
+      "input": {
+        "type": "object",
+        "properties": { "currencyId": { "type": "string", "format": "uuid" } },
+        "required": [],
+        "additionalProperties": false
+      },
+      "query": [ { "name": "currencyId", "fromInput": "currencyId", "optional": true } ],
+      "output": {
+        "asOf": "/asOf",
+        "currencyId": "/currencyId",
+        "dailyLimit": "/dailyLimit/amount",
+        "dailyLimitCoverage": "/dailyLimit/coverage",
+        "limitingFactor": "/dailyLimit/limitingFactor",
+        "limitingDate": "/dailyLimit/limitingDate",
+        "dailyLimitDeficit": "/dailyLimit/deficit",
+        "daysLeft": "/daysLeft",
+        "monthEnd": "/monthEnd",
+        "availableToMonthEnd": "/availableToMonthEnd",
+        "availableCoverage": "/availableCoverage",
+        "conversion": "/conversion"
+      }
+    },
+    {
+      "name": "wallet_get_expenses",
+      "purpose": "Расходы за период — готовая сумма фактических расходов из финансового плана (по курсу даты операции), не сумма списка операций.",
+      "operationId": "getFinancialPlan",
+      "method": "GET",
+      "route": "/api/v1/reporting/financial-plan",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string", "format": "date" },
+          "to": { "type": "string", "format": "date" },
+          "currencyId": { "type": "string", "format": "uuid" }
+        },
+        "required": ["from", "to"],
+        "additionalProperties": false
+      },
+      "query": [
+        { "name": "from", "fromInput": "from" },
+        { "name": "to", "fromInput": "to" },
+        { "name": "scope", "value": "SpendableIncluded" },
+        { "name": "currencyId", "fromInput": "currencyId", "optional": true }
+      ],
+      "output": {
+        "from": "/from",
+        "to": "/to",
+        "asOf": "/asOf",
+        "currencyId": "/currencyId",
+        "expense": "/totals/actual/expenseHistorical",
+        "expenseAtLatestRates": "/totals/actual/expense",
+        "coverage": "/totals/coverage",
+        "exclusions": "/exclusions"
+      }
+    },
+    {
+      "name": "wallet_get_plan",
+      "purpose": "План текущего месяца: расписание, прогноз и остатки на конец периода (область SpendableIncluded, как у главной).",
+      "operationId": "getFinancialPlan",
+      "method": "GET",
+      "route": "/api/v1/reporting/financial-plan",
+      "input": {
+        "type": "object",
+        "properties": { "currencyId": { "type": "string", "format": "uuid" } },
+        "required": [],
+        "additionalProperties": false
+      },
+      "query": [
+        { "name": "scope", "value": "SpendableIncluded" },
+        { "name": "currencyId", "fromInput": "currencyId", "optional": true }
+      ],
+      "output": {
+        "from": "/from",
+        "to": "/to",
+        "asOf": "/asOf",
+        "currencyId": "/currencyId",
+        "schedule": "/totals/schedule",
+        "forecast": "/totals/forecast",
+        "balances": "/totals/balances",
+        "coverage": "/totals/coverage",
+        "assumptions": "/assumptions"
+      }
+    }
+  ],
+  "errors": [
+    { "httpStatus": 400, "code": "invalid_request", "passThrough": ["type", "detail", "traceId"], "meaning": "Некорректные параметры: период длиннее 366 дней, задан только один из from/to, лимиты интеграции (integration-request-limit)." },
+    { "httpStatus": 401, "code": "unauthorized", "passThrough": [], "meaning": "Read-credential отсутствует, неверна, отозвана, просрочена, чужого стенда или интеграции выключены. Причина сервером не раскрывается." },
+    { "httpStatus": 403, "code": "operation_not_allowed", "passThrough": ["traceId"], "meaning": "Операция вне allowlist (ADR-0034 §3). Для инструментов этой таблицы не ожидается — признак расхождения адаптера." },
+    { "httpStatus": 404, "code": "not_found", "passThrough": ["detail", "traceId"], "meaning": "Нет основного кошелька (отчёты главной и плана). Нули не подставляются." },
+    { "httpStatus": 429, "code": "rate_limited", "passThrough": ["Retry-After"], "meaning": "Лимит частоты интеграции; повтор не раньше Retry-After секунд." },
+    { "httpStatus": "5xx", "code": "upstream_error", "passThrough": ["traceId"], "meaning": "Ошибка Wallet API; данные не подставляются." },
+    { "httpStatus": null, "code": "timeout", "passThrough": [], "meaning": "Нет ответа за отведённое время; данные не подставляются, повтор — решение пользователя." }
+  ]
+}

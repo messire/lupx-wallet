@@ -7,7 +7,8 @@ import { test, expect, login, apiRequest, ensureAvailableCurrency, isoDateDaysAg
  * Issue #163 — «Кошельки»: compact rows on the left, one detail panel of the selected wallet on the right (the «Стало»
  * layout), on the real API.
  *
- * 1. Numbers of the panel (ADR-0032 §5, rates entered by hand): 1000 USD with a whole-wallet reserve of 300 EUR — «Свободно»
+ * 1. Numbers of the panel (ADR-0032 §5, EUR → USD set at the rates stub `e2e/support/rates-stub.mjs` and by hand, as in
+ *    `wallet-reserves.spec.ts`; without `E2E_RATES_STUB_URL` a local run skips this test, CI fails it): 1000 USD with a whole-wallet reserve of 300 EUR — «Свободно»
  *    670 USD at 1.10 and 655 USD at 1.15 (the reserve is revalued, not subtracted twice); 340 USD with the same reserve —
  *    «Дефицит обеспечения» 5 USD at 1.15. The position keeps «Весь кошелёк» and its nominal 300 EUR. Every figure is
  *    reconciled with `GET /reporting/free-funds` (#160).
@@ -61,40 +62,62 @@ async function currencyIds(page: Page): Promise<Record<string, string>> {
   return Object.fromEntries((body?.data ?? []).map((currency) => [currency.code, currency.id]));
 }
 
-const RATES_QUIET_MS = 3000;
-const RATE_ENTRY_ATTEMPTS = 8;
+const RATES_STUB_URL = process.env['E2E_RATES_STUB_URL']?.replace(/\/$/, '');
 
-async function storedRates(page: Page): Promise<string> {
-  const { status, body } = await apiRequest(page, 'GET', '/exchange-rates/latest');
-  expect(status).toBe(200);
-  return JSON.stringify(body);
+async function ratesStub<T>(method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${RATES_STUB_URL}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  expect(response.ok, `rates stub ${method} ${path}: ${response.status}`).toBe(true);
+  return (await response.json()) as T;
 }
 
 /**
- * The EUR → USD rate, latest and of today (ADR-0031), entered again while a background refresh replaces it — the same
- * rule as `wallet-reserves.spec.ts`: a wallet/account/currency change signals a refresh whose answer replaces a manual
- * rate, so the rate is re-entered until the stored rates stay unchanged for {@link RATES_QUIET_MS}.
+ * The barrier of `wallet-reserves.spec.ts` (ADR-0004 §3, §5): the background refresh passes run one after another and each
+ * starts with `GET /v2/currencies`; a throw-away wallet signals a new pass, and once the stub has served `currencies` in
+ * `generation`, no pass that read the previous rate can still write.
+ */
+async function awaitRefreshAfter(page: Page, generation: number): Promise<void> {
+  const types = await apiRequest<{ data: Array<{ id: string }> }>(page, 'GET', '/wallet-types?limit=100');
+  const walletTypeId = types.body?.data[0]?.id;
+  expect(walletTypeId, 'a wallet type exists (the data test created wallets)').toBeTruthy();
+  const barrier = await apiRequest<{ id: string }>(page, 'POST', '/wallets', {
+    name: `E2E барьер курсов ${Date.now()}`,
+    walletTypeId,
+    currencyCode: 'USD',
+    initialBalanceAmount: '0',
+    accountingStartDate: isoDateDaysAgo(0),
+  });
+  expect(barrier.status, `POST /wallets (barrier): ${JSON.stringify(barrier.body)}`).toBe(201);
+  try {
+    await expect
+      .poll(
+        async () => (await ratesStub<{ currenciesRequests: Record<string, number> }>('GET', '/__stub/state')).currenciesRequests[generation] ?? 0,
+        { message: 'a background refresh pass started after the rates stub changed', timeout: 60_000, intervals: [100, 250, 500] },
+      )
+      .toBeGreaterThan(0);
+  } finally {
+    expect((await apiRequest(page, 'DELETE', `/wallets/${barrier.body!.id}`)).status).toBe(204);
+  }
+}
+
+/**
+ * EUR → USD (USD for 1 EUR), the same at the rates stub and by hand (ADR-0031), latest and of today — as in
+ * `wallet-reserves.spec.ts`: every later background refresh writes the same value, no waiting for quiet.
  */
 async function setEurUsdRate(page: Page, rate: string): Promise<void> {
   const ids = await currencyIds(page);
-  let seen: number | null = null;
-  for (let attempt = 1; attempt <= RATE_ENTRY_ATTEMPTS; attempt++) {
-    for (const date of [isoDateDaysAgo(0), null]) {
-      const answer = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: ids['EUR'], toCurrencyId: ids['USD'], rate, date });
-      expect(answer.status, `PUT /exchange-rates/manual ${rate}: ${JSON.stringify(answer.body)}`).toBe(200);
-    }
-    const snapshot = await storedRates(page);
-    const deadline = Date.now() + RATES_QUIET_MS;
-    let quiet = true;
-    while (quiet && Date.now() < deadline) {
-      await page.waitForTimeout(500);
-      const { status, body } = await apiRequest<{ rate: string }>(page, 'GET', `/exchange-rates/rate?from=${ids['EUR']}&to=${ids['USD']}`);
-      seen = status === 200 ? Number(body?.rate) : null;
-      quiet = seen !== null && Math.abs(seen - Number(rate)) < 1e-9 && (await storedRates(page)) === snapshot;
-    }
-    if (quiet) return;
+  const { generation } = await ratesStub<{ generation: number }>('PUT', '/__stub/rates', { usdPer: { EUR: rate } });
+  await awaitRefreshAfter(page, generation);
+  for (const date of [isoDateDaysAgo(0), null]) {
+    const answer = await apiRequest(page, 'PUT', '/exchange-rates/manual', { fromCurrencyId: ids['EUR'], toCurrencyId: ids['USD'], rate, date });
+    expect(answer.status, `PUT /exchange-rates/manual ${rate}: ${JSON.stringify(answer.body)}`).toBe(200);
   }
-  throw new Error(`EUR → USD ${rate} did not hold for ${RATES_QUIET_MS} ms after ${RATE_ENTRY_ATTEMPTS} entries (last seen ${seen})`);
+  const { status, body } = await apiRequest<{ rate: string }>(page, 'GET', `/exchange-rates/rate?from=${ids['EUR']}&to=${ids['USD']}`);
+  expect(status).toBe(200);
+  expect(Number(body?.rate)).toBeCloseTo(Number(rate), 12);
 }
 
 async function reportWallet(page: Page, walletId: string): Promise<{ free: number; reserved: number; deficit: number }> {
@@ -136,6 +159,13 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
+test.afterAll(async () => {
+  // Other spec files of the same run see the stub's fixed data again.
+  if (RATES_STUB_URL) {
+    await ratesStub('POST', '/__stub/reset');
+  }
+});
+
 /**
  * Wallets are created through the API (not `createWallet`, whose teardown deletes them after each test: the serial tests
  * below share them); the last test archives them and closes the fund.
@@ -167,7 +197,9 @@ test('данные: кошельки USD/EUR, фонд EUR, резерв 300 EUR
   await createWalletViaApi(page, `E2E 163 Наличные ${stamp}`, 'USD', '250');
   await createWalletViaApi(page, `E2E 163 Карта для путешествий с длинным названием ${stamp}`, 'EUR', '123456789.12');
   await createWalletViaApi(page, `E2E 163 Резервный ${stamp}`, 'USD', '720');
-  await setEurUsdRate(page, '1.10');
+  if (RATES_STUB_URL) {
+    await setEurUsdRate(page, '1.10');
+  }
   const ids = await currencyIds(page);
   const created = await apiRequest<{ id: string }>(page, 'POST', '/funds', { name: fundName, kind: 'Goal', currencyId: ids['EUR'], targetAmount: '2000' });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
@@ -179,6 +211,9 @@ test('данные: кошельки USD/EUR, фонд EUR, резерв 300 EUR
 });
 
 test('панель: 1000 USD и резерв 300 EUR — свободно 670 → 655 при курсе 1,10 → 1,15; 340 USD — дефицит 5 USD', async ({ page }) => {
+  // Exact figures need the rate under control: the rates stub (CI sets it; a local run without it skips this test only).
+  test.skip(!RATES_STUB_URL && !process.env['CI'], 'needs the rates stub: E2E_RATES_STUB_URL (e2e/README.md)');
+  expect(RATES_STUB_URL, 'CI runs this file against the rates stub: set E2E_RATES_STUB_URL').toBeTruthy();
   await page.setViewportSize({ width: 1440, height: 900 });
   await setEurUsdRate(page, '1.10');
   await openWallet(page, richId);

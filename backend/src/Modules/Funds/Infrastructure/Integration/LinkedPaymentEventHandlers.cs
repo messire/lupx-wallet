@@ -76,7 +76,8 @@ public sealed class FundsOperationRestoredHandler(
 /// (<see cref="FundsOperationRestoredHandler"/>). Issue #159 (ADR-0032 §4 «редактирование отменяет старое распределение и
 /// применяет новое атомарно»): an expense that stays an expense (amount, accounts, date or wallet edited) is distributed again
 /// from its current facts, planned after a virtual cancellation of its previous lines, in the same transaction; the previous
-/// wallets are locked too (ascending WalletId). Unchanged facts are a repeat — no-op.
+/// wallets are locked too (ascending WalletId). Unchanged facts are a repeat — no-op; an edit that changed no money fact
+/// (<see cref="OperationUpdated.MoneyFactsChanged"/>: only the description or the type) is not sent at all.
 /// </summary>
 public sealed class FundsOperationUpdatedHandler(
     ISender sender, IFundRepository funds, PaymentFactsReader factsReader, IDebtObligationsLookup obligations, FundViewBuilder viewBuilder)
@@ -98,8 +99,10 @@ public sealed class FundsOperationUpdatedHandler(
         {
             await _releaseAgain.RunAsync(e.OperationId, e.WalletIds[0], PaymentReleaseIntent.Restore, [], false, cancellationToken);
         }
-        else if (wasExpense && isExpense)
+        else if (wasExpense && isExpense && e.MoneyFactsChanged)
         {
+            // An edit of the description or of the type alone never distributes (#159, critic GPT_FIX 0201): also for a payment
+            // without a processed-facts row (processed before the migration, or paid before a fund was linked to the loan).
             await _releaseAgain.RunAsync(
                 e.OperationId, e.WalletIds[0], PaymentReleaseIntent.Edit, e.PreviousWalletIds, e.OperationDate != e.PreviousOperationDate,
                 cancellationToken);

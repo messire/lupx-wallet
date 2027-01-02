@@ -564,6 +564,108 @@ public sealed class PaymentReleaseApiTests(ApiTestFixture fixture) : Integration
         (await JournalAsync(fund)).Should().Equal(journal);
     }
 
+    // ---- Without a processed-facts row (critic GPT_PASS/GPT_FIX 0201 of #159): the historical fallback ----
+
+    private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = await Fixture.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private Task<List<string>> FactRowsAsync(Guid operationId) =>
+        RowsAsync("SELECT fingerprint, is_released FROM funds.payment_release_facts WHERE operation_id = @o", ("o", operationId));
+
+    [Fact]
+    public async Task Legacy_PartlyReleasedPaymentWithoutAFactsRow_DescriptionEditWritesNothing_AmountEditReleasesOnce()
+    {
+        // A payment processed before the migration PaymentReleaseLines: 110 USD = 100 EUR paid, the fund held 30 EUR — 30
+        // released, the rest uncovered. The state before the migration = the lines and the journal without a facts row.
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var fund = await NewFundAsync(world.Eur, "Отпуск");
+        await ReserveAsync(fund, wallet.Id, null, world.Eur, 30m);
+        var operation = await SpendOkAsync(fund, wallet.Id, world.ExpenseTypeId, 110m, world.Usd);
+        await ExecuteAsync("DELETE FROM funds.payment_release_facts WHERE operation_id = @o", ("o", operation));
+        (await FactRowsAsync(operation)).Should().BeEmpty();
+        var position = await GeneralPositionAsync(fund, wallet.Id, world.Eur);
+        (await LinesAsync(fund)).Should().Equal($"{position}|{wallet.Account(world.Usd).Id}|33.0000|30.0000|0.909091|Historical");
+
+        // The reserve is topped up: the fund could now take the uncovered 70 EUR of the old payment.
+        await ReserveAsync(fund, wallet.Id, null, world.Eur, 100m);
+        var positions = await PositionsAsync(fund);
+        positions.Should().Equal($"{wallet.Id}|general|{world.Eur}|100.0000");
+        var journal = await JournalAsync(fund);
+        var lines = await LinesAsync(fund);
+
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 110m, "Отель")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 110m, "Отель у моря")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await PositionsAsync(fund)).Should().Equal(positions, "an edit of the description only releases nothing new");
+        (await JournalAsync(fund)).Should().Equal(journal);
+        (await LinesAsync(fund)).Should().Equal(lines);
+        (await FactRowsAsync(operation)).Should().BeEmpty("nothing is written for a description-only edit");
+
+        // A real amount edit is still processed: the old 30 come back, 55 USD = 50 EUR is planned from 100 + 30 — once.
+        (await EditAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 55m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PositionsAsync(fund)).Should().Equal($"{wallet.Id}|general|{world.Eur}|80.0000");
+        (await LinesAsync(fund)).Should().Equal($"{position}|{wallet.Account(world.Usd).Id}|55.0000|50.0000|0.909091|Historical");
+        var afterEdit = await JournalAsync(fund);
+        afterEdit.Should().HaveCount(journal.Count + 2).And.EndWith(new[]
+        {
+            $"Release:LinkedPayment|-50.0000|{world.Eur}|{operation}",
+            $"Reserve:LinkedPaymentDeleted|30.0000|{world.Eur}|{operation}",
+        });
+        (await FactRowsAsync(operation)).Should().ContainSingle().Which.Should().EndWith("|True", "the edit is processed from now on");
+
+        // The same amount again and another description: nothing new.
+        (await EditAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 55m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 55m, "Снова")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PositionsAsync(fund)).Should().Equal($"{wallet.Id}|general|{world.Eur}|80.0000");
+        (await JournalAsync(fund)).Should().Equal(afterEdit);
+    }
+
+    [Fact]
+    public async Task LoanPaymentMadeBeforeAnyFundWasLinked_DescriptionEditWritesNothing_AmountEditReleasesOnce()
+    {
+        // A loan payment when no fund was linked to the loan: nothing was released and no facts row was written. A fund is
+        // linked to the loan later and reserves 200 USD.
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var loan = await Client.CreateLoanAsync("Банк", world.Usd, 500m);
+        (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, world.ExpenseTypeId, 100m)).IsSuccessStatusCode.Should().BeTrue();
+        var operation = Guid.Parse((await RowsAsync("SELECT operation_id FROM debts.loan_payments WHERE loan_id = @l", ("l", loan.Id))).Single());
+        (await FactRowsAsync(operation)).Should().BeEmpty("no fund was linked — nothing to process");
+
+        var fund = (await Fixture.CreateLegacyLoanFundAsync(Client, world.Usd, 1000m, loan.Id, name: "Позже")).Id;
+        await ReserveAsync(fund, wallet.Id, null, world.Usd, 200m);
+        var positions = await PositionsAsync(fund);
+        var journal = await JournalAsync(fund);
+
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 100m, "Платёж")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await PositionsAsync(fund)).Should().Equal(positions).And.Equal($"{wallet.Id}|general|{world.Usd}|200.0000");
+        (await JournalAsync(fund)).Should().Equal(journal, "a description-only edit never creates a release");
+        (await LinesAsync(fund)).Should().BeEmpty();
+        (await FactRowsAsync(operation)).Should().BeEmpty();
+
+        // A real amount edit is processed over the funds linked now (ADR-0032 §4: an edit applies the new distribution) — once.
+        (await EditAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 60m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PositionsAsync(fund)).Should().Equal($"{wallet.Id}|general|{world.Usd}|140.0000");
+        var afterEdit = await JournalAsync(fund);
+        afterEdit.Should().Equal(journal.Append($"Release:LinkedPayment|-60.0000|{world.Usd}|{operation}"));
+
+        (await EditAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 60m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 60m, "Платёж 2")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PositionsAsync(fund)).Should().Equal($"{wallet.Id}|general|{world.Usd}|140.0000");
+        (await JournalAsync(fund)).Should().Equal(afterEdit);
+    }
+
     // ---- R8 at the API level ----
 
     [Fact]

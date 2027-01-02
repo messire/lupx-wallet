@@ -123,6 +123,12 @@ jobs:
       ConnectionStrings__LupexWallet: Host=localhost;Port=5432;Database=postgres;Username=postgres-user;Password=postgres-pwd
       # Controllable business date of the e2e stand (ADR-0020 §1, #116): Development only, the host refuses to start otherwise.
       E2E__ControllableClock: 'true'
+      # Rates come from the local Frankfurter v2 stub (e2e/support/rates-stub.mjs), not the real service, in this job only:
+      # fixed rates for the suite, JPY listed without a rate; wallet-reserves.spec.ts drives EUR → USD through the stub's
+      # control address. Production keeps the default https://api.frankfurter.dev/v2/ (ExchangeRatesModuleExtensions).
+      RATES_STUB_PORT: '5967'
+      ExchangeRates__FrankfurterBaseUrl: http://127.0.0.1:5967/v2/
+      E2E_RATES_STUB_URL: http://127.0.0.1:5967
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -133,6 +139,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Start rates stub (Frankfurter v2)
+        working-directory: frontend
+        run: |
+          nohup node e2e/support/rates-stub.mjs > /tmp/rates-stub.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:5967/v2/currencies > /dev/null; then
+              echo "Rates stub is up"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Rates stub did not start"
+          cat /tmp/rates-stub.log
+          exit 1
 
       - name: Start backend (dev auth/config, real Postgres)
         working-directory: backend
@@ -186,6 +207,8 @@ jobs:
           cat /tmp/backend.log || true
           echo '--- frontend.log ---'
           cat /tmp/frontend.log || true
+          echo '--- rates-stub.log ---'
+          cat /tmp/rates-stub.log || true
 
       - name: Upload Playwright report and screenshots
         if: always()

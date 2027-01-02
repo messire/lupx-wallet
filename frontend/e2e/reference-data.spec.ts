@@ -2,7 +2,7 @@ import { test, expect, login, ensureAvailableCurrency, removeCurrencyIfActive, t
 
 // Currencies tab of the reference-data screen (ADR-0004 §7, UC-28): a currency is added to the active ones
 // from the list of available currencies and removed from them again — there is no deactivation. The
-// available list is filled by a rates refresh from the real Frankfurter service (network required).
+// available list is filled by a rates refresh from the rates source (CI: e2e/support/rates-stub.mjs).
 
 test.beforeEach(async ({ page }) => {
   await login(page);

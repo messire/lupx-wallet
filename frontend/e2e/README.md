@@ -20,13 +20,26 @@ npm run e2e
 
 Set `E2E_BASE_URL` if the frontend isn't on `http://localhost:4200`. Set `E2E_API_BASE_URL` (default `http://localhost:5086/api/v1`) if the API runs elsewhere — the helpers in `fixtures.ts` call it directly; the dev server's own API address is `src/environments/environment.development.ts`.
 
-**Network access to the real Frankfurter service is required** (`https://api.frankfurter.dev/v2/`). The
-list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled only by a rates
-refresh; `createWallet` and the currency helpers in `fixtures.ts` (`ensureAvailableCurrency`,
-`ensureCurrency`) call `POST /exchange-rates/refresh` when the needed code is missing, and fail with an
-explicit message if it is still absent afterwards (no network). Where the host is blocked, the backend can be
-pointed at a local Frankfurter-compatible stub (`ExchangeRates__FrankfurterBaseUrl=http://127.0.0.1:<port>/v2/`,
-endpoints `currencies` and `rates`) — the specs do not depend on the rate values. A wallet's currency is chosen by code in
+**Rates come from a local stub, not the real Frankfurter service.** `e2e/support/rates-stub.mjs` is a Frankfurter v2
+stand-in (`currencies`, `rates` latest and for a period, 422 for an unknown code): fixed rates for USD, EUR (1.08 USD — not
+1.1, see `multi-currency.spec.ts`), GBP (1.25), CHF, RUB, PLN, and JPY listed **without** any rate. CI starts it in the e2e job
+and points the backend at it (`ExchangeRates__FrankfurterBaseUrl`, job env only — production keeps
+`https://api.frankfurter.dev/v2/`). The list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled by a
+rates refresh; `createWallet` and the currency helpers in `fixtures.ts` (`ensureAvailableCurrency`, `ensureCurrency`) call
+`POST /exchange-rates/refresh` when the needed code is missing. `wallet-reserves.spec.ts` also drives the stub's EUR → USD
+through its control address `E2E_RATES_STUB_URL` (`PUT /__stub/rates`, `POST /__stub/reset`, `GET /__stub/state`) and is
+skipped locally without it (in CI it fails instead). Locally, the same way as CI:
+
+```bash
+node e2e/support/rates-stub.mjs &            # RATES_STUB_PORT, default 5967
+ASPNETCORE_ENVIRONMENT=Development E2E__ControllableClock=true \
+  ExchangeRates__FrankfurterBaseUrl=http://127.0.0.1:5967/v2/ \
+  dotnet run --project backend/src/Host/LupexWallet.Api --urls http://localhost:5086
+E2E_RATES_STUB_URL=http://127.0.0.1:5967 npx playwright test e2e/wallet-reserves.spec.ts --retries=0
+```
+
+The other specs pass against the real service too (their assertions do not depend on rate values); `wallet-reserves.spec.ts`
+needs the stub. A wallet's currency is chosen by code in
 the currency combobox — there is no quick-add for currencies.
 
 ### Controllable business date
@@ -114,17 +127,25 @@ fake-provider-спека пропускаются.
   «Взносы» tab; `GET /reporting/fund-contributions`, `/funds/contribution-executions`, `/funds/{id}/reserve-plans` answer 404;
   the reserve is released without a plan (`reserved` = 0). Closes the fund at the end. One `login()`. (Replaces
   `fund-strategies.spec.ts` of R3, removed with the contribution schedules.)
-- `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, rates entered by hand
-  (`PUT /exchange-rates/manual`, EUR → USD, latest and of today; the file runs serially, each scenario sets its rate; works with
-  either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at «Весь кошелёк» (the
-  default with one account): coverage 330 USD, «Свободно» 670 USD at 1.10 and 655 USD at 1.15; the nominal 300 EUR, the
-  position id and the fund audit are unchanged. (2) USD 1000 + EUR 500 (account added through the API), «Весь кошелёк» 700 EUR:
-  coverage 500 EUR + 220 USD, free 780; an addressed 100 EUR on the EUR account (whose free is 0 — the general coverage moves)
-  gives 400 EUR + 330 USD, free 670, account rows EUR 500 / USD 330; «Снять резерв» by position releases the addressed one
-  (`allocationId`), back to 500 EUR + 220 USD, free 780. (3) USD 340, 300 EUR: a fund expense of 110 USD releases 100 EUR;
-  after 1.10 → 1.15 the deletion of the expense restores exactly 100 EUR (nominal 300), «Свободно» −5 USD and «Дефицит
+- `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, against the rates stub (see above; the
+  file runs serially; works with either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at
+  «Весь кошелёк» (the default with one account): coverage 330 USD, «Свободно» 670 USD at 1.10 and 655 USD at 1.15; the nominal
+  300 EUR, the position id and the fund audit are unchanged. (2) USD 1000 + EUR 500 (account added through the API), «Весь
+  кошелёк» 700 EUR: coverage 500 EUR + 220 USD, free 780; an addressed 100 EUR on the EUR account (whose free is 0 — the general
+  coverage moves) gives 400 EUR + 330 USD, free 670, account rows EUR 500 / USD 330; «Снять резерв» by position releases the
+  addressed one (`allocationId`), back to 500 EUR + 220 USD, free 780. (3) USD 340, 300 EUR: a fund expense of 110 USD releases
+  100 EUR; after 1.10 → 1.15 the deletion of the expense restores exactly 100 EUR (nominal 300), «Свободно» −5 USD and «Дефицит
   обеспечения» 5 USD (`generalDeficit` 5); a second deletion changes nothing. Every wallet figure is reconciled with
-  `GET /reporting/free-funds`. The fund card's reserve position (`app-reserve-positions`, the same in every theme) is checked too: nominal 300 EUR, «Покрыто» 330 USD at 1.10 and 345 USD at 1.15, the fund detail, «Не хватает» in (3). (4) A fund in JPY: without a JPY rate (a stub that lists JPY without rates) «Нет курса EUR → JPY 300 EUR» and no equivalent instead of a zero; with a JPY rate (the real Frankfurter has a rate for every currency it lists) the equivalent 300 EUR × EUR → JPY; the coverage in USD follows the rate either way. USD and EUR are activated by the spec (`ensureCurrency`); JPY must be offered by the rates source. Rates: creating wallets/accounts and activating currencies signals a background refresh whose answer replaces a manual rate (ADR-0031), so `setEurUsdRate` enters the rate again until the stored rates stay unchanged for 3 s — the spec passes against the real service (CI) and against a stub without EUR/USD rates. Closes its funds at the end. One `login()` per scenario.
+  `GET /reporting/free-funds`. The fund card's reserve position (`app-reserve-positions`, the same in every theme) is checked
+  too: nominal 300 EUR, «Покрыто» 330 USD at 1.10 and 345 USD at 1.15, the fund detail, «Не хватает» in (3). (4) A fund in JPY
+  (listed by the stub without a rate): «Нет курса EUR → JPY 300 EUR», no equivalent and no zero, the fund total leaves the
+  position out (`missingRateCurrencyIds` = [EUR]); the coverage in USD follows the rate. (5) A fund in GBP (rate 1.25): the
+  equivalent 264 GBP at 1.10 and 276 GBP at 1.15, nothing missing. Rates: `setEurUsdRate` sets EUR → USD at the stub, waits for a
+  barrier (a throw-away wallet signals a background refresh; the background passes run one after another and each starts with
+  `GET /v2/currencies`, so once the stub has served it after the change, no pass that read the previous rate can still write),
+  then enters the same rate by hand (`PUT /exchange-rates/manual`, latest and of today). Every later refresh writes the same
+  value — no retries, no waiting for quiet. The stub is reset after the file. Closes its funds at the end. One `login()` per
+  scenario.
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over

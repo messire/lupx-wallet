@@ -188,14 +188,28 @@ public sealed class WalletAccountsTests
     }
 
     [Fact]
-    public void RemoveAccount_DisplayCurrencyAccount_KeepsTheDisplayCurrency()
+    public void RemoveAccount_PrimaryAccount_WithoutReplacement_Throws()
     {
         var (wallet, _) = WalletWithUsd();
         var eurAccount = wallet.FindAccountByCurrency(Eur)!;
 
-        wallet.RemoveAccount(eurAccount.Id, hasHistory: false, hasActiveReservations: false);
+        var act = () => wallet.RemoveAccount(eurAccount.Id, hasHistory: false, hasActiveReservations: false);
 
-        wallet.DisplayCurrencyId.Should().Be(Eur, "М14: the display currency does not need an account");
+        act.Should().Throw<PrimaryAccountReplacementRequiredException>();
+        wallet.Accounts.Should().HaveCount(2);
+        wallet.PrimaryAccountId.Should().Be(eurAccount.Id);
+    }
+
+    [Fact]
+    public void RemoveAccount_PrimaryAccount_WithReplacement_SwitchesPrimaryAndRemoves()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        var eurAccount = wallet.FindAccountByCurrency(Eur)!;
+
+        wallet.RemoveAccount(eurAccount.Id, hasHistory: false, hasActiveReservations: false, usd.Id);
+
+        wallet.PrimaryAccountId.Should().Be(usd.Id);
+        wallet.DisplayCurrencyId.Should().Be(Usd, "ADR-0032 §1: the wallet currency is the primary account currency");
         wallet.Accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(Usd);
     }
 
@@ -296,29 +310,157 @@ public sealed class WalletAccountsTests
         act.Should().Throw<AccountIsLastException>();
     }
 
+    // ---- ADR-0032 §1: the primary account ----
+
     [Fact]
-    public void ChangeDisplayCurrency_AnyCurrency_RaisesEventAndLeavesBalances()
+    public void Create_FirstAccountIsThePrimaryOne()
     {
-        var wallet = CreateWallet(100m);
-        wallet.ClearDomainEvents();
+        var wallet = CreateWallet();
 
-        wallet.ChangeDisplayCurrency(Gbp);
-
-        wallet.DisplayCurrencyId.Should().Be(Gbp);
-        wallet.Accounts.Should().ContainSingle().Which.CurrentBalance.Should().Be(new Money(100m, Eur), "the account currency is immutable (ADR-0014 §7)");
-        var changed = wallet.DomainEvents.OfType<WalletDisplayCurrencyChanged>().Should().ContainSingle().Subject;
-        changed.OldCurrencyId.Should().Be(Eur);
-        changed.NewCurrencyId.Should().Be(Gbp);
+        wallet.PrimaryAccountId.Should().Be(wallet.Accounts[0].Id);
+        wallet.PrimaryAccount.CurrencyId.Should().Be(wallet.DisplayCurrencyId);
     }
 
     [Fact]
-    public void ChangeDisplayCurrency_Same_IsANoOp()
+    public void AddAccount_DoesNotChangeThePrimaryAccount()
+    {
+        var wallet = CreateWallet();
+        var primary = wallet.PrimaryAccountId;
+
+        wallet.AddAccount(AccountId.New(), Money.Zero(Usd), WalletStart);
+        wallet.EnsureAccount(Gbp, AccountId.New());
+
+        wallet.PrimaryAccountId.Should().Be(primary);
+        wallet.DisplayCurrencyId.Should().Be(Eur);
+    }
+
+    [Fact]
+    public void ChangePrimaryAccount_SwitchesCurrencyAndLeavesBalances()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        var eurAccount = wallet.PrimaryAccountId;
+
+        wallet.ChangePrimaryAccount(usd.Id);
+
+        wallet.PrimaryAccountId.Should().Be(usd.Id);
+        wallet.DisplayCurrencyId.Should().Be(Usd);
+        wallet.Accounts.Select(a => a.CurrentBalance).Should().Equal(new Money(100m, Eur), new Money(50m, Usd));
+        wallet.Accounts.Count(a => a.Id == wallet.PrimaryAccountId).Should().Be(1);
+        var changed = wallet.DomainEvents.OfType<WalletPrimaryAccountChanged>().Should().ContainSingle().Subject;
+        changed.PreviousAccountId.Should().Be(eurAccount);
+        changed.NewAccountId.Should().Be(usd.Id);
+        var currency = wallet.DomainEvents.OfType<WalletDisplayCurrencyChanged>().Should().ContainSingle().Subject;
+        currency.OldCurrencyId.Should().Be(Eur);
+        currency.NewCurrencyId.Should().Be(Usd);
+    }
+
+    [Fact]
+    public void ChangePrimaryAccount_Same_IsANoOp()
     {
         var wallet = CreateWallet();
         wallet.ClearDomainEvents();
 
-        wallet.ChangeDisplayCurrency(Eur);
+        wallet.ChangePrimaryAccount(wallet.PrimaryAccountId);
 
         wallet.DomainEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ChangePrimaryAccount_ForeignAccount_Throws()
+    {
+        var wallet = CreateWallet();
+        var other = CreateWallet();
+
+        var act = () => wallet.ChangePrimaryAccount(other.Accounts[0].Id);
+
+        act.Should().Throw<PrimaryAccountNotInWalletException>();
+        wallet.PrimaryAccountId.Should().Be(wallet.Accounts[0].Id);
+    }
+
+    [Fact]
+    public void ChangePrimaryAccount_ArchivedAccount_Throws()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        wallet.ArchiveAccount(usd.Id, hasActiveReservations: false);
+
+        var act = () => wallet.ChangePrimaryAccount(usd.Id);
+
+        act.Should().Throw<PrimaryAccountArchivedException>();
+        wallet.DisplayCurrencyId.Should().Be(Eur);
+    }
+
+    [Fact]
+    public void ChangePrimaryAccount_Sequential_KeepsExactlyOnePrimary()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        var gbp = wallet.AddAccount(AccountId.New(), Money.Zero(Gbp), WalletStart);
+
+        wallet.ChangePrimaryAccount(usd.Id);
+        wallet.ChangePrimaryAccount(gbp.Id);
+
+        wallet.PrimaryAccountId.Should().Be(gbp.Id);
+        wallet.DisplayCurrencyId.Should().Be(Gbp);
+    }
+
+    [Fact]
+    public void ArchiveAccount_Primary_WithoutReplacement_Throws()
+    {
+        var (wallet, _) = WalletWithUsd();
+
+        var act = () => wallet.ArchiveAccount(wallet.PrimaryAccountId, hasActiveReservations: false);
+
+        act.Should().Throw<PrimaryAccountReplacementRequiredException>();
+        wallet.PrimaryAccount.IsArchived.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ArchiveAccount_Primary_ReplacementIsItself_Throws()
+    {
+        var (wallet, _) = WalletWithUsd();
+        var primary = wallet.PrimaryAccountId;
+
+        var act = () => wallet.ArchiveAccount(primary, hasActiveReservations: false, primary);
+
+        act.Should().Throw<PrimaryAccountReplacementRequiredException>();
+    }
+
+    [Fact]
+    public void ArchiveAccount_Primary_ArchivedReplacement_ThrowsAndChangesNothing()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        var gbp = wallet.AddAccount(AccountId.New(), Money.Zero(Gbp), WalletStart);
+        wallet.ArchiveAccount(gbp.Id, hasActiveReservations: false);
+        var primary = wallet.PrimaryAccountId;
+
+        var act = () => wallet.ArchiveAccount(primary, hasActiveReservations: false, gbp.Id);
+
+        act.Should().Throw<PrimaryAccountArchivedException>();
+        wallet.PrimaryAccountId.Should().Be(primary);
+        wallet.PrimaryAccount.IsArchived.Should().BeFalse();
+        usd.IsArchived.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ArchiveAccount_Primary_WithReplacement_SwitchesThenArchives()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        var eurAccount = wallet.PrimaryAccountId;
+
+        wallet.ArchiveAccount(eurAccount, hasActiveReservations: false, usd.Id).Should().BeTrue();
+
+        wallet.PrimaryAccountId.Should().Be(usd.Id);
+        wallet.GetAccount(eurAccount).IsArchived.Should().BeTrue();
+        wallet.DisplayCurrencyId.Should().Be(Usd);
+    }
+
+    [Fact]
+    public void ArchiveAccount_NotPrimary_IgnoresReplacement()
+    {
+        var (wallet, usd) = WalletWithUsd();
+        var primary = wallet.PrimaryAccountId;
+
+        wallet.ArchiveAccount(usd.Id, hasActiveReservations: false, AccountId.New());
+
+        wallet.PrimaryAccountId.Should().Be(primary);
     }
 }

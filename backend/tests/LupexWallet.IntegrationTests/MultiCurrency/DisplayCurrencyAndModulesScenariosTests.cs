@@ -27,8 +27,17 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
         return await MultiCurrencyWorld.CreateAsync(Client, Fixture);
     }
 
-    private async Task<McWallet> PatchDisplayCurrencyAsync(McWallet wallet, Guid displayCurrencyId)
+    /// <summary>
+    /// ADR-0032 §1 (#156): the wallet currency is the currency of its primary account — a currency without an account gets an
+    /// empty account (today's start) first, then that account becomes primary (the deprecated displayCurrencyId selects it).
+    /// </summary>
+    private async Task<McWallet> PatchDisplayCurrencyAsync(MultiCurrencyWorld world, McWallet wallet, Guid displayCurrencyId)
     {
+        if (wallet.Accounts.All(a => a.CurrencyId != displayCurrencyId))
+        {
+            await world.AddAccountAsync(wallet.Id, displayCurrencyId, 0m);
+        }
+
         var response = await Client.PatchAsJsonAsync($"/api/v1/wallets/{wallet.Id}", new
         {
             Name = "Банк", wallet.WalletTypeId, IncludeInTotal = true, DisplayOrder = 0, DisplayCurrencyId = displayCurrencyId,
@@ -55,13 +64,13 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
         wallet.BalanceRatesAsOfDate.Should().Be(Today);
         wallet.ExcludedAccountIds.Should().BeEmpty();
 
-        var inUsd = await PatchDisplayCurrencyAsync(wallet, world.Usd);
+        var inUsd = await PatchDisplayCurrencyAsync(world, wallet, world.Usd);
         inUsd.CurrentBalance.Value.Should().Be(225m, "100 EUR × 1.25 (inverse of the stored quote) + 100 USD");
 
-        // М14: any active currency, even without an account; GBP pairs are cross rates through the primary EUR.
-        var inGbp = await PatchDisplayCurrencyAsync(wallet, world.Gbp);
+        // ADR-0032 §1: the GBP account (empty) becomes primary; GBP pairs are cross rates through the primary EUR.
+        var inGbp = await PatchDisplayCurrencyAsync(world, wallet, world.Gbp);
         inGbp.CurrentBalance.Value.Should().Be(144m, "100 EUR × 0.8 + 100 USD × 0.64 (0.8 / 1.25)");
-        inGbp.Accounts.Select(a => a.CurrentBalance.Value).Should().Equal(new[] { 100m, 100m }, "account balances stay in their currencies");
+        inGbp.Accounts.Select(a => a.CurrentBalance.Value).Should().Equal(new[] { 100m, 100m, 0m }, "account balances stay in their currencies");
 
         await world.SetLatestRateAsync(world.Usd, world.Eur, 0.9m);
         (await world.GetWalletAsync(wallet.Id)).CurrentBalance.Value
@@ -75,7 +84,7 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
         var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m), (world.Usd, 100m)); // primary: EUR
 
         // The primary wallet now shows GBP: GBP is the primary currency; the stored quotes still target EUR.
-        var inGbp = await PatchDisplayCurrencyAsync(wallet, world.Gbp);
+        var inGbp = await PatchDisplayCurrencyAsync(world, wallet, world.Gbp);
 
         inGbp.ExcludedAccountIds.Should().BeEquivalentTo(
             new[] { wallet.Account(world.Eur).Id, wallet.Account(world.Usd).Id },
@@ -115,7 +124,7 @@ public sealed class DisplayCurrencyAndModulesScenariosTests(ApiTestFixture fixtu
 
         // The chart is computed on request: another display currency gives another chart (nothing stored, ADR-0013 §8).
         await world.SetHistoricalRateAsync(world.Gbp, world.Eur, d3, 1.25m);
-        await PatchDisplayCurrencyAsync(await world.GetWalletAsync(wallet.Id), world.Gbp);
+        await PatchDisplayCurrencyAsync(world, await world.GetWalletAsync(wallet.Id), world.Gbp);
         var inGbp = await Client.GetFromJsonAsync<WalletDisplayBalancePointPageResponse>(
             $"/api/v1/wallets/{wallet.Id}/display-balance-history?from={d3:yyyy-MM-dd}&to={d3:yyyy-MM-dd}");
         Parse(inGbp!.Data.Single().Balance.Amount).Should().Be(120m, "150 EUR on that date × 0.8 (EUR→GBP, cross through the history)");

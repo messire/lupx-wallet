@@ -381,20 +381,10 @@
           </app-select>
         </app-field>
 
-        <app-field
-          label="Валюта отображения"
-          [required]="true"
-          [error]="currenciesLoadError()"
-          [hint]="displayCurrencyHint()"
-        >
-          <app-select
-            formControlName="displayCurrencyId"
-            placeholder="— выберите валюту —"
-            createLabel="+ добавить новый"
-            (createRequested)="isActivatingCurrency.set(true)"
-          >
-            @for (currency of currencies(); track currency.id) {
-              <app-select-option [value]="currency.id" [label]="currency.code + ' — ' + currency.name" />
+        <app-field label="Основной счёт" [required]="true" [error]="currenciesLoadError()" [hint]="primaryAccountHint()">
+          <app-select formControlName="primaryAccountId" placeholder="— выберите счёт —">
+            @for (option of primaryAccountOptions(); track option.id) {
+              <app-select-option [value]="option.id" [label]="option.label" />
             }
           </app-select>
         </app-field>
@@ -632,10 +622,4 @@
     (dismissed)="walletTypeDialogTarget.set(null)"
   />
 
-  <app-currency-activate-dialog
-    [open]="isActivatingCurrency()"
-    [activeCurrencies]="currencies()"
-    (created)="onCurrencyActivated($event)"
-    (dismissed)="isActivatingCurrency.set(false)"
-  />
 </div>

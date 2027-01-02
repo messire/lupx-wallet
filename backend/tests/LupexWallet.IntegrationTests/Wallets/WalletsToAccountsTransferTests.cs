@@ -26,6 +26,17 @@ public sealed class WalletsToAccountsTransferTests(ApiTestFixture fixture) : Int
         await command.ExecuteNonQueryAsync();
     }
 
+    // ADR-0032 (#156): the legacy shapes predate the primary account — its NOT NULL and FK are lifted for the seed and restored.
+    private const string LiftPrimaryAccount =
+        "ALTER TABLE wallets.wallets DROP CONSTRAINT fk_wallets_primary_account; " +
+        "ALTER TABLE wallets.wallets ALTER COLUMN primary_account_id DROP NOT NULL";
+
+    private const string RestorePrimaryAccount =
+        "UPDATE wallets.wallets SET primary_account_id = id WHERE primary_account_id IS NULL; " +
+        "ALTER TABLE wallets.wallets ALTER COLUMN primary_account_id SET NOT NULL; " +
+        "ALTER TABLE wallets.wallets ADD CONSTRAINT fk_wallets_primary_account FOREIGN KEY (id, primary_account_id, display_currency_id) " +
+        "REFERENCES wallets.accounts (wallet_id, id, currency_id) DEFERRABLE INITIALLY DEFERRED";
+
     private static async Task InsertLegacyWalletAsync(
         NpgsqlConnection connection, Guid id, Guid currencyId, decimal initial, decimal current, DateOnly start, bool isArchived,
         bool isPrimary, DateTimeOffset createdAt, Guid? displayCurrencyId = null)
@@ -90,6 +101,7 @@ public sealed class WalletsToAccountsTransferTests(ApiTestFixture fixture) : Int
 
         // Pre-stage-2 shape: display_currency_id did not exist — lift NOT NULL for the seed, restore it below.
         await ExecAsync(connection, "ALTER TABLE wallets.wallets ALTER COLUMN display_currency_id DROP NOT NULL");
+        await ExecAsync(connection, LiftPrimaryAccount);
         try
         {
             await InsertLegacyWalletAsync(connection, primaryId, eur, 1000m, 1234.56789012m, new DateOnly(2025, 1, 1), false, true, t0);
@@ -102,6 +114,7 @@ public sealed class WalletsToAccountsTransferTests(ApiTestFixture fixture) : Int
         {
             await ExecAsync(connection, "UPDATE wallets.wallets SET display_currency_id = currency_id WHERE display_currency_id IS NULL");
             await ExecAsync(connection, "ALTER TABLE wallets.wallets ALTER COLUMN display_currency_id SET NOT NULL");
+            await ExecAsync(connection, RestorePrimaryAccount);
         }
 
         var accounts = await ReadAccountsAsync(connection);
@@ -133,29 +146,40 @@ public sealed class WalletsToAccountsTransferTests(ApiTestFixture fixture) : Int
         await using var connection = new NpgsqlConnection(Fixture.ConnectionString);
         await connection.OpenAsync();
 
-        await InsertLegacyWalletAsync(connection, walletWithAccount, eur, 10m, 10m, new DateOnly(2025, 1, 1), false, false, t0, displayCurrencyId: eur);
-        // The account of the legacy wallet changed its currency later (deprecated PUT /currency) — a re-run must not add a second one.
-        await ExecAsync(
-            connection,
-            """
-            INSERT INTO wallets.accounts (id, wallet_id, currency_id, initial_balance_amount, current_balance_amount, accounting_start_date, is_archived, created_at)
-            VALUES (@id, @id, @gbp, 10, 10, '2025-01-01', FALSE, @created)
-            """,
-            ("id", walletWithAccount), ("gbp", gbp), ("created", t0));
+        await ExecAsync(connection, LiftPrimaryAccount);
+        List<AccountRow> accounts;
+        try
+        {
+            await InsertLegacyWalletAsync(connection, walletWithAccount, eur, 10m, 10m, new DateOnly(2025, 1, 1), false, false, t0, displayCurrencyId: eur);
+            // The account of the legacy wallet changed its currency later (deprecated PUT /currency) — a re-run must not add a second one.
+            await ExecAsync(
+                connection,
+                """
+                INSERT INTO wallets.accounts (id, wallet_id, currency_id, initial_balance_amount, current_balance_amount, accounting_start_date, is_archived, created_at)
+                VALUES (@id, @id, @gbp, 10, 10, '2025-01-01', FALSE, @created)
+                """,
+                ("id", walletWithAccount), ("gbp", gbp), ("created", t0));
 
-        // A wallet created after the migration: legacy columns are empty.
-        await ExecAsync(
-            connection,
-            """
-            INSERT INTO wallets.wallets (id, name, wallet_type_id, accounting_start_date, include_in_total, is_primary, is_archived,
-                                         display_order, created_at, updated_at, display_currency_id)
-            VALUES (@id, 'New', @type, '2026-01-01', TRUE, FALSE, FALSE, 0, @created, @created, @eur)
-            """,
-            ("id", newStyleWallet), ("type", Guid.NewGuid()), ("created", t0), ("eur", eur));
+            // A wallet created after the migration: legacy columns are empty.
+            await ExecAsync(
+                connection,
+                """
+                INSERT INTO wallets.wallets (id, name, wallet_type_id, accounting_start_date, include_in_total, is_primary, is_archived,
+                                             display_order, created_at, updated_at, display_currency_id)
+                VALUES (@id, 'New', @type, '2026-01-01', TRUE, FALSE, FALSE, 0, @created, @created, @eur)
+                """,
+                ("id", newStyleWallet), ("type", Guid.NewGuid()), ("created", t0), ("eur", eur));
 
-        await ExecAsync(connection, WalletsToAccountsTransfer.Sql);
+            await ExecAsync(connection, WalletsToAccountsTransfer.Sql);
+            accounts = await ReadAccountsAsync(connection);
+        }
+        finally
+        {
+            // These legacy shapes cannot hold a primary account (a display currency without an account, a wallet without one).
+            await ExecAsync(connection, "DELETE FROM wallets.accounts; DELETE FROM wallets.wallets;");
+            await ExecAsync(connection, RestorePrimaryAccount);
+        }
 
-        var accounts = await ReadAccountsAsync(connection);
         accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(gbp);
     }
 }

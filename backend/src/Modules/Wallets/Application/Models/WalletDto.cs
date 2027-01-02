@@ -14,6 +14,7 @@ public sealed record WalletDto(
     Guid WalletTypeId,
     string? PurposeDescription,
     Guid DisplayCurrencyId,
+    Guid PrimaryAccountId,
     DateOnly AccountingStartDate,
     decimal CurrentBalanceAmount,
     DateOnly? BalanceRatesAsOfDate,

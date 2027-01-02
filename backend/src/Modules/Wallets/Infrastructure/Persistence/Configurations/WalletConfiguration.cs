@@ -31,12 +31,20 @@ public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
 
         builder.Property(w => w.PurposeDescription).HasColumnName("purpose_description");
 
-        // ADR-0012 М4, М14: display currency. The legacy columns currency_id, initial_balance_amount and
+        // ADR-0032 §1: the wallet currency = the primary account currency (formerly the display currency, ADR-0012 М14). The legacy columns currency_id, initial_balance_amount and
         // current_balance_amount stay in the table (nullable, a snapshot at migration time, ADR-0013 §2) but
         // are not mapped: balances live in wallets.accounts.
         builder.Property(w => w.DisplayCurrencyId)
             .HasConversion(id => id.Value, value => new CurrencyId(value))
             .HasColumnName("display_currency_id")
+            .IsRequired();
+
+        // ADR-0032 §1: the primary account. fk_wallets_primary_account (id, primary_account_id, display_currency_id) →
+        // accounts (wallet_id, id, currency_id) is DEFERRABLE INITIALLY DEFERRED and created by raw SQL in migration
+        // PrimaryAccount — not modelled here, EF cannot order the wallet/account insert cycle itself.
+        builder.Property(w => w.PrimaryAccountId)
+            .HasConversion(id => id.Value, value => new AccountId(value))
+            .HasColumnName("primary_account_id")
             .IsRequired();
 
         builder.Property(w => w.AccountingStartDate).HasColumnName("accounting_start_date").IsRequired();

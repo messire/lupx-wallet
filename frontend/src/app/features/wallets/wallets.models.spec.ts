@@ -19,6 +19,7 @@ const wallet = (accounts: Account[], isArchived = false): Wallet => ({
   walletTypeId: 'wt-1',
   purposeDescription: null,
   displayCurrencyId: 'c-eur',
+  primaryAccountId: 'w-1',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
   accounts,

@@ -249,43 +249,106 @@ public sealed class AccountCommandHandlersTests
         await act.Should().ThrowAsync<AccountHasReservationsException>();
     }
 
-    // ---- UpdateWalletCommand: display currency ----
+    // ---- UpdateWalletCommand: primary account (ADR-0032 §1) ----
 
-    [Fact]
-    public async Task UpdateWallet_DisplayCurrency_ChangesItWhenActive()
+    private UpdateWalletCommandHandler UpdateHandler(Wallet wallet)
     {
-        var wallet = CreateWallet();
         var walletTypes = Substitute.For<IWalletTypeLookup>();
         walletTypes.GetAsync(Arg.Any<WalletTypeId>(), Arg.Any<CancellationToken>())
             .Returns(new WalletTypeLookupResult(wallet.WalletTypeId, "Тип", true));
-        var handler = new UpdateWalletCommandHandler(
-            RepositoryReturning(wallet), _unitOfWork, walletTypes, LookupReturning(true), WalletCommandHandlersTests.ViewBuilder());
-
-        var dto = await handler.Handle(
-            new UpdateWalletCommand(wallet.Id.Value, "Кошелёк", wallet.WalletTypeId.Value, null, true, 0, null, null, Usd.Value),
-            CancellationToken.None);
-
-        wallet.DisplayCurrencyId.Should().Be(Usd);
-        dto.DisplayCurrencyId.Should().Be(Usd.Value);
-        dto.Accounts.Should().ContainSingle().Which.CurrencyId.Should().Be(Eur.Value, "the account currency is immutable (ADR-0014 §7)");
+        return new UpdateWalletCommandHandler(
+            RepositoryReturning(wallet), _unitOfWork, walletTypes, WalletCommandHandlersTests.ViewBuilder());
     }
 
     [Fact]
-    public async Task UpdateWallet_InactiveDisplayCurrency_Throws()
+    public async Task UpdateWallet_PrimaryAccount_ChangesWalletCurrencyUnderTheWalletLock()
     {
         var wallet = CreateWallet();
-        var walletTypes = Substitute.For<IWalletTypeLookup>();
-        walletTypes.GetAsync(Arg.Any<WalletTypeId>(), Arg.Any<CancellationToken>())
-            .Returns(new WalletTypeLookupResult(wallet.WalletTypeId, "Тип", true));
-        var handler = new UpdateWalletCommandHandler(
-            RepositoryReturning(wallet), _unitOfWork, walletTypes, LookupReturning(false), WalletCommandHandlersTests.ViewBuilder());
+        var usd = wallet.AddAccount(AccountId.New(), new Money(10m, Usd), new DateOnly(2026, 1, 1));
 
-        var act = () => handler.Handle(
+        var dto = await UpdateHandler(wallet).Handle(
+            new UpdateWalletCommand(wallet.Id.Value, "Кошелёк", wallet.WalletTypeId.Value, null, true, 0, null, null, PrimaryAccountId: usd.Id.Value),
+            CancellationToken.None);
+
+        wallet.PrimaryAccountId.Should().Be(usd.Id);
+        dto.PrimaryAccountId.Should().Be(usd.Id.Value);
+        dto.DisplayCurrencyId.Should().Be(Usd.Value, "the wallet currency follows the primary account");
+        Received.InOrder(() =>
+        {
+            _unitOfWork.AcquireWalletLockAsync(wallet.Id, Arg.Any<CancellationToken>());
+            _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task UpdateWallet_DeprecatedDisplayCurrency_SelectsTheActiveAccountOfThatCurrency()
+    {
+        var wallet = CreateWallet();
+        var usd = wallet.AddAccount(AccountId.New(), Money.Zero(Usd), new DateOnly(2026, 1, 1));
+
+        var dto = await UpdateHandler(wallet).Handle(
             new UpdateWalletCommand(wallet.Id.Value, "Кошелёк", wallet.WalletTypeId.Value, null, true, 0, null, null, Usd.Value),
             CancellationToken.None);
 
-        await act.Should().ThrowAsync<CurrencyReferenceNotFoundException>();
+        wallet.PrimaryAccountId.Should().Be(usd.Id);
+        dto.DisplayCurrencyId.Should().Be(Usd.Value);
+        dto.Accounts.Select(a => a.CurrencyId).Should().Equal([Eur.Value, Usd.Value], "the account currency is immutable (ADR-0014 §7)");
+    }
+
+    [Fact]
+    public async Task UpdateWallet_DisplayCurrencyWithoutActiveAccount_Throws()
+    {
+        var wallet = CreateWallet();
+
+        var act = () => UpdateHandler(wallet).Handle(
+            new UpdateWalletCommand(wallet.Id.Value, "Кошелёк", wallet.WalletTypeId.Value, null, true, 0, null, null, Usd.Value),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<DisplayCurrencyWithoutAccountException>();
         wallet.DisplayCurrencyId.Should().Be(Eur);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateWallet_ForeignPrimaryAccount_Throws()
+    {
+        var wallet = CreateWallet();
+
+        var act = () => UpdateHandler(wallet).Handle(
+            new UpdateWalletCommand(wallet.Id.Value, "Кошелёк", wallet.WalletTypeId.Value, null, true, 0, null, null, PrimaryAccountId: Guid.NewGuid()),
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<PrimaryAccountNotInWalletException>();
+    }
+
+    [Fact]
+    public async Task ArchiveAccount_Primary_WithReplacement_SwitchesPrimaryAndArchives()
+    {
+        var wallet = CreateWallet();
+        var primary = wallet.PrimaryAccountId;
+        var usd = wallet.AddAccount(AccountId.New(), Money.Zero(Usd), new DateOnly(2026, 1, 1));
+        var handler = new ArchiveAccountCommandHandler(
+            RepositoryReturning(wallet), _unitOfWork, Reservations(false), WalletCommandHandlersTests.ViewBuilder());
+
+        var dto = await handler.Handle(new ArchiveAccountCommand(wallet.Id.Value, primary.Value, usd.Id.Value), CancellationToken.None);
+
+        dto.IsArchived.Should().BeTrue();
+        wallet.PrimaryAccountId.Should().Be(usd.Id);
+        wallet.DisplayCurrencyId.Should().Be(Usd);
+    }
+
+    [Fact]
+    public async Task ArchiveAccount_Primary_WithoutReplacement_Throws()
+    {
+        var wallet = CreateWallet();
+        wallet.AddAccount(AccountId.New(), Money.Zero(Usd), new DateOnly(2026, 1, 1));
+        var handler = new ArchiveAccountCommandHandler(
+            RepositoryReturning(wallet), _unitOfWork, Reservations(false), WalletCommandHandlersTests.ViewBuilder());
+
+        var act = () => handler.Handle(new ArchiveAccountCommand(wallet.Id.Value, wallet.PrimaryAccountId.Value), CancellationToken.None);
+
+        await act.Should().ThrowAsync<PrimaryAccountReplacementRequiredException>();
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     // ---- WalletViewBuilder: balance in the display currency ----
@@ -316,7 +379,6 @@ public sealed class AccountCommandHandlersTests
     {
         var wallet = CreateWallet();
         var usd = wallet.AddAccount(AccountId.New(), new Money(10m, Usd), new DateOnly(2026, 1, 1));
-        wallet.ChangeDisplayCurrency(new CurrencyId(Guid.NewGuid()));
         var converter = Substitute.For<IAccountBalanceConverter>();
         converter.ConvertLatestAsync(Arg.Any<IReadOnlyList<AccountAmount>>(), Arg.Any<CurrencyId>(), Arg.Any<CancellationToken>())
             .Returns(new ConvertedAccountsTotal(5m, new DateOnly(2026, 6, 1), [usd.Id]));

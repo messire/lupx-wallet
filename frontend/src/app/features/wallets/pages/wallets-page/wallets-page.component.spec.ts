@@ -12,6 +12,7 @@ const primaryWallet: Wallet = {
   walletTypeId: 'wt-1',
   purposeDescription: null,
   displayCurrencyId: 'c-usd',
+  primaryAccountId: 'w-primary',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
   accounts: [],
@@ -32,6 +33,27 @@ const secondaryWallet: Wallet = {
   id: 'w-secondary',
   name: 'Второй кошелек',
   isPrimary: false,
+};
+
+function accountOf(id: string, currencyId: string, isArchived = false) {
+  return {
+    id,
+    walletId: 'w-secondary',
+    currencyId,
+    initialBalance: { amount: '0', currencyId },
+    currentBalance: { amount: '0', currencyId },
+    accountingStartDate: '2026-01-01',
+    hasHistory: false,
+    isArchived,
+    createdAt: '',
+  };
+}
+
+/** ADR-0032 §1: the USD account (wallet id) is primary; an EUR account is active, a GBP one archived. */
+const multiAccountWallet: Wallet = {
+  ...secondaryWallet,
+  primaryAccountId: 'w-secondary',
+  accounts: [accountOf('w-secondary', 'c-usd'), accountOf('acc-eur', 'c-eur'), accountOf('acc-gbp', 'c-gbp', true)],
 };
 
 const archivedWallet: Wallet = {
@@ -289,22 +311,24 @@ describe('WalletsComponent', () => {
     expect(component.accountCurrencyOptions().map((option) => option.code)).toEqual(['EUR']);
   });
 
-  it('«Изменить» sends displayCurrencyId only when the display currency changed (М14)', () => {
+  it('«Изменить» sends primaryAccountId only when the primary account changed (ADR-0032 §1)', () => {
     const fixture = createComponent();
     const component = fixture.componentInstance;
 
-    component.openEditForm(secondaryWallet);
+    component.openEditForm(multiAccountWallet);
     component.submitEdit();
     const unchanged = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary`);
+    expect('primaryAccountId' in unchanged.request.body).toBe(false);
     expect('displayCurrencyId' in unchanged.request.body).toBe(false);
-    unchanged.flush(secondaryWallet);
+    unchanged.flush(multiAccountWallet);
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
 
-    component.openEditForm(secondaryWallet);
-    component.editForm.patchValue({ displayCurrencyId: 'c-eur' });
+    component.openEditForm(multiAccountWallet);
+    component.editForm.patchValue({ primaryAccountId: 'acc-eur' });
     component.submitEdit();
     const changed = httpMock.expectOne(`${environment.apiBaseUrl}/wallets/w-secondary`);
-    expect(changed.request.body.displayCurrencyId).toBe('c-eur');
+    expect(changed.request.body.primaryAccountId).toBe('acc-eur');
+    expect('displayCurrencyId' in changed.request.body).toBe(false);
     changed.flush(secondaryWallet);
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
   });
@@ -578,19 +602,6 @@ describe('WalletsComponent', () => {
     expect(component.editForm.controls.walletTypeId.value).toBe('wt-new');
     expect(component.form.controls.walletTypeId.value).toBe('');
     httpMock.expectOne((r) => r.url === `${environment.apiBaseUrl}/wallet-types`).flush({ data: [], pagination: { nextCursor: null, hasMore: false } });
-  });
-
-  it('onCurrencyActivated: adds the currency to the active list and selects it as the display currency of «Изменить»', () => {
-    const fixture = createComponent();
-    const component = fixture.componentInstance;
-
-    component.openEditForm(secondaryWallet);
-    component.isActivatingCurrency.set(true);
-    component.onCurrencyActivated({ id: 'c-eur', code: 'EUR', name: 'Euro' });
-
-    expect(component.isActivatingCurrency()).toBe(false);
-    expect(component.currencies().map((currency) => currency.code)).toEqual(['USD', 'EUR']);
-    expect(component.editForm.controls.displayCurrencyId.value).toBe('c-eur');
   });
 
   it('the wallet-type dropdown of the create form ends with "+ добавить новый", which opens the dialog', () => {
@@ -928,18 +939,20 @@ describe('WalletsComponent', () => {
       httpMock.expectNone(`${environment.apiBaseUrl}/currencies/available`);
     });
 
-    it('the display currency of «Изменить» (М14) offers the active currencies, not the available list', () => {
+    it('«Основной счёт» of «Изменить» (ADR-0032 §1) offers the active accounts of the wallet only', () => {
       const fixture = createOpenForm();
       const component = fixture.componentInstance;
       component.cancelForm();
-      component.openEditForm(secondaryWallet);
+      component.openEditForm(multiAccountWallet);
       fixture.detectChanges();
 
-      (root(fixture).querySelector('app-select[formcontrolname="displayCurrencyId"] button[role="combobox"]') as HTMLButtonElement).click();
+      expect(component.editForm.controls.primaryAccountId.value).toBe('w-secondary');
+      (root(fixture).querySelector('app-select[formcontrolname="primaryAccountId"] button[role="combobox"]') as HTMLButtonElement).click();
       fixture.detectChanges();
-      const options = Array.from(root(fixture).querySelectorAll('app-select[formcontrolname="displayCurrencyId"] [role="option"]')).map((o) => o.textContent?.trim());
-      // The active currencies, then the "add" row that activates one more (ADR-0009 §7).
-      expect(options).toEqual(['USD — US Dollar', '+ добавить новый']);
+      const options = Array.from(root(fixture).querySelectorAll('app-select[formcontrolname="primaryAccountId"] [role="option"]')).map((o) => o.textContent?.trim());
+      // No archived account and no "add" row: the wallet currency is chosen among its accounts.
+      expect(options.length).toBe(2);
+      expect(options[0]).toBe('USD');
     });
   });
 

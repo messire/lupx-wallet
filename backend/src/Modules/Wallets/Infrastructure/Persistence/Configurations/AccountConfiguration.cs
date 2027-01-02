@@ -52,5 +52,8 @@ public sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             .HasDatabaseName("ux_accounts_wallet_currency")
             .IsUnique();
         builder.HasIndex(a => a.CurrencyId).HasDatabaseName("ix_accounts_currency");
+
+        // ADR-0032 §1: the target of the deferrable FK fk_wallets_primary_account (migration PrimaryAccount).
+        builder.HasIndex(a => new { a.WalletId, a.Id, a.CurrencyId }).HasDatabaseName("ux_accounts_wallet_id_currency").IsUnique();
     }
 }

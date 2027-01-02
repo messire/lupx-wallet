@@ -60,6 +60,7 @@ const card: Wallet = {
   walletTypeId: 'wt-1',
   purposeDescription: null,
   displayCurrencyId: 'c-usd',
+  primaryAccountId: 'w-1',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
   accounts: [account('w-1', 'c-usd', '100.00')],

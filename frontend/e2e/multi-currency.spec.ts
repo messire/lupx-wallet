@@ -386,11 +386,13 @@ test('a transfer to another wallet: «Конвертация» into its display 
   expect(Number((await accountIn(page, targetId, 'USD'))!.currentBalance.amount)).toBe(11);
 });
 
-test('changing the display currency shows the wallet balance converted at the current rate (М4, М14)', async ({ page }) => {
+test('changing the primary account shows the wallet balance in its currency at the current rate (ADR-0032 §1)', async ({ page }) => {
   const walletName = `E2E валюта отображения ${Date.now()}`;
   const walletId = await createWallet(page, { name: walletName, initialBalance: '100' });
   await ensureCurrency(page, 'USD');
   const rate = await ensureRate(page, 'EUR', 'USD');
+  // ADR-0032 §1: the wallet currency is the currency of its primary account — an empty USD account becomes primary.
+  await addAccountViaApi(page, walletId, 'USD', '0', isoDateDaysAgo(0));
   await page.reload();
 
   const card = page.locator('.wallet-card', { hasText: walletName });
@@ -398,7 +400,7 @@ test('changing the display currency shows the wallet balance converted at the cu
   await page.locator('.wallet-card__menu-popover').getByRole('button', { name: 'Изменить' }).click();
   const edit = page.getByRole('dialog', { name: `Изменить кошелек «${walletName}»` });
   await expect(edit).toBeVisible();
-  await chooseOption(edit, 'displayCurrencyId', (await displayLabel(page, 'USD')));
+  await chooseOption(edit, 'primaryAccountId', 'USD');
   const [saved] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'PATCH' && new URL(res.url()).pathname === `/api/v1/wallets/${walletId}`),
     edit.getByRole('button', { name: 'Сохранить' }).click(),
@@ -416,12 +418,6 @@ test('changing the display currency shows the wallet balance converted at the cu
   const shown = (await card.locator('.wallet-card__balance').innerText()).replace(/[^\d.,-]/g, '').replace(',', '.');
   expect(Math.abs(Number(shown) - 100 * rate)).toBeLessThan(0.01);
 });
-
-async function displayLabel(page: Page, code: string): Promise<string> {
-  const { body } = await apiRequest<{ data: Array<CurrencyDto & { name: string }> }>(page, 'GET', '/currencies?limit=100');
-  const currency = body!.data.find((item) => item.code === code)!;
-  return `${currency.code} — ${currency.name}`;
-}
 
 test('an account with operations is archived, and a new operation in its currency returns it (К10 «Б»)', async ({ page }) => {
   const walletName = `E2E архив счёта ${Date.now()}`;

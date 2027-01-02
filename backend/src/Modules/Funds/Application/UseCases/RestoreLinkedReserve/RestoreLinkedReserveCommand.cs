@@ -29,8 +29,9 @@ public sealed class RestoreLinkedReserveCommandHandler(
 
         // Wallet locks in a stable order (by wallet id), the accounts of one wallet under its lock.
         var accounts = funds
-            .SelectMany(f => f.LinkedReleases.Where(r => r.OperationId == operationId && r.Amount > 0m))
-            .Select(r => (r.WalletId, r.AccountId))
+            // #157: the releases of addressed positions, per account; a general position is restored by #159.
+            .SelectMany(f => f.LinkedReleases.Where(r => r.OperationId == operationId && r.Amount > 0m && r.AccountId != null))
+            .Select(r => (r.WalletId, AccountId: r.AccountId!.Value))
             .Distinct()
             .OrderBy(x => x.WalletId.Value).ThenBy(x => x.AccountId.Value)
             .ToList();

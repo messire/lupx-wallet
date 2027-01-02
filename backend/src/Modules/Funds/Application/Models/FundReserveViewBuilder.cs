@@ -36,10 +36,12 @@ public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExch
                 fund.Remaining(spent),
                 fund.LinkedLoanId,
                 fund.CreatedAt,
+                // #157: only addressed positions reach Reporting; general positions (not written publicly before #158) come
+                // with the revaluation of #160.
                 fund.Allocations
-                    .Where(a => a.Amount != 0m)
+                    .Where(a => a.Amount != 0m && a.AccountId is not null)
                     .OrderBy(a => a.CreatedAt)
-                    .Select(a => new FundReserveAllocation(a.WalletId, a.AccountId, a.CurrencyId, a.Amount))
+                    .Select(a => new FundReserveAllocation(a.WalletId, a.AccountId!.Value, a.CurrencyId, a.Amount))
                     .ToList(),
                 scope.MissingCurrencyIds)
             {

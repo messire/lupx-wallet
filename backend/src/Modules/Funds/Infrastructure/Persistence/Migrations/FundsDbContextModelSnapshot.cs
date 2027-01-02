@@ -172,11 +172,11 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundAllocation", b =>
                 {
-                    b.Property<Guid>("FundId")
+                    b.Property<Guid>("Id")
                         .HasColumnType("uuid")
-                        .HasColumnName("fund_id");
+                        .HasColumnName("id");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
@@ -192,6 +192,10 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("currency_id");
 
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_id");
+
                     b.Property<decimal>("InitialAmount")
                         .HasColumnType("numeric")
                         .HasColumnName("initial_amount");
@@ -204,7 +208,7 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
-                    b.HasKey("FundId", "AccountId")
+                    b.HasKey("Id")
                         .HasName("pk_fund_allocations");
 
                     b.HasIndex("AccountId")
@@ -212,6 +216,16 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                     b.HasIndex("WalletId")
                         .HasDatabaseName("ix_fund_allocations_wallet");
+
+                    b.HasIndex("FundId", "AccountId", "CurrencyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_fund_allocations_account_position")
+                        .HasFilter("account_id IS NOT NULL");
+
+                    b.HasIndex("FundId", "WalletId", "CurrencyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_fund_allocations_wallet_position")
+                        .HasFilter("account_id IS NULL");
 
                     b.ToTable("fund_allocations", "funds", t =>
                         {
@@ -324,7 +338,11 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("operation_id");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid>("AllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_id");
+
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
@@ -344,8 +362,11 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
-                    b.HasKey("FundId", "OperationId", "AccountId")
+                    b.HasKey("FundId", "OperationId", "AllocationId")
                         .HasName("pk_fund_linked_releases");
+
+                    b.HasIndex("AllocationId")
+                        .HasDatabaseName("ix_fund_linked_releases_allocation");
 
                     b.HasIndex("OperationId")
                         .HasDatabaseName("ix_fund_linked_releases_operation");
@@ -362,9 +383,13 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
+
+                    b.Property<Guid>("AllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_id");
 
                     b.Property<decimal>("Amount")
                         .HasColumnType("numeric")
@@ -410,6 +435,9 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_fund_reserve_entries");
+
+                    b.HasIndex("AllocationId")
+                        .HasDatabaseName("ix_fund_reserve_entries_allocation");
 
                     b.HasIndex("BusinessDate")
                         .HasDatabaseName("ix_fund_reserve_entries_date");
@@ -571,6 +599,13 @@ namespace LupexWallet.Funds.Infrastructure.Migrations
 
             modelBuilder.Entity("LupexWallet.Funds.Domain.FundLinkedRelease", b =>
                 {
+                    b.HasOne("LupexWallet.Funds.Domain.FundAllocation", null)
+                        .WithMany()
+                        .HasForeignKey("AllocationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_fund_linked_releases_allocation");
+
                     b.HasOne("LupexWallet.Funds.Domain.Fund", null)
                         .WithMany("LinkedReleases")
                         .HasForeignKey("FundId")

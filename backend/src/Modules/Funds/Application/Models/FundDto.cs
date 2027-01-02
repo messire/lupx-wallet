@@ -57,11 +57,12 @@ public sealed record FundDto(
 }
 
 /// <summary>
-/// Non-zero allocation of a fund on one account. Amount and DeficitAmount are in the account currency (CurrencyId);
-/// ConvertedAmount — in the fund currency at the current rate, null without a rate.
+/// Non-zero reserve position of a fund (ADR-0032 §2; #157): its stable Id, the wallet, the account (null — the whole wallet)
+/// and the nominal Amount in the position currency (CurrencyId). DeficitAmount is in the same currency; ConvertedAmount — in
+/// the fund currency at the current rate, null without a rate.
 /// </summary>
 public sealed record FundAllocationDto(
-    Guid WalletId, Guid AccountId, Guid CurrencyId, decimal Amount, decimal? ConvertedAmount, decimal DeficitAmount);
+    Guid Id, Guid WalletId, Guid? AccountId, Guid CurrencyId, decimal Amount, decimal? ConvertedAmount, decimal DeficitAmount);
 
 /// <summary>
 /// A spending towards the target. Wallet, account (account C), amount, currency and date are taken from the transaction

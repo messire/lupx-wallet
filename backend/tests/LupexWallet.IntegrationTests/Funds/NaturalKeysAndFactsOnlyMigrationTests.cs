@@ -134,8 +134,9 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
             await MigrateFundsAsync();
         }
 
-        (await PrimaryKeyAsync(connection, "funds.fund_allocations")).Should().Be("fund_id,account_id");
-        (await PrimaryKeyAsync(connection, "funds.fund_linked_releases")).Should().Be("fund_id,operation_id,account_id");
+        // #157 (ReservePositions, applied after this migration): positions are keyed by their stable id.
+        (await PrimaryKeyAsync(connection, "funds.fund_allocations")).Should().Be("id");
+        (await PrimaryKeyAsync(connection, "funds.fund_linked_releases")).Should().Be("fund_id,operation_id,allocation_id");
         (await PrimaryKeyAsync(connection, "funds.fund_spendings")).Should().Be("operation_id");
         (await ScalarAsync(connection, "SELECT manual_rate_currency_id FROM funds.fund_spendings WHERE operation_id = @id", ("id", manualOperation)))
             .Should().Be(eur, "the manual rate belongs to the currency the spending was recorded in");
@@ -150,9 +151,9 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
             "INSERT INTO funds.fund_spendings (fund_id, operation_id, created_at) VALUES (@fund, @op, @t)",
             ("fund", fundId), ("op", Guid.NewGuid()), ("t", T0));
         var duplicate = () => ExecAsync(connection,
-            "INSERT INTO funds.fund_allocations (fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at) VALUES (@fund, @w, @a, @c, 1, @t, @t)",
+            "INSERT INTO funds.fund_allocations (id, fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at) VALUES (gen_random_uuid(), @fund, @w, @a, @c, 1, @t, @t)",
             ("fund", fundId), ("w", walletId), ("a", account), ("c", fundCurrency), ("t", T0));
-        await duplicate.Should().ThrowAsync<PostgresException>().Where(e => e.ConstraintName == "pk_fund_allocations");
+        await duplicate.Should().ThrowAsync<PostgresException>().Where(e => e.ConstraintName == "ux_fund_allocations_account_position");
 
         var fund = await Client.GetFundAsync(fundId);
         fund.Allocations.Should().ContainSingle().Which.Amount.Amount.Should().Be("70");
@@ -210,12 +211,12 @@ public sealed class NaturalKeysAndFactsOnlyMigrationTests(ApiTestFixture fixture
         await InsertFundAsync(connection, fundId, currency);
         await ExecAsync(connection,
             """
-            INSERT INTO funds.fund_allocations (fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at)
-            VALUES (@fund, gen_random_uuid(), gen_random_uuid(), @c, 40, @t, @t);
-            INSERT INTO funds.fund_linked_releases (fund_id, wallet_id, account_id, operation_id, amount, created_at, updated_at)
-            VALUES (@fund, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 10, @t, @t);
+            INSERT INTO funds.fund_allocations (id, fund_id, wallet_id, account_id, currency_id, amount, created_at, updated_at)
+            VALUES (@position, @fund, @wallet, @account, @c, 40, @t, @t);
+            INSERT INTO funds.fund_linked_releases (fund_id, allocation_id, wallet_id, account_id, operation_id, amount, created_at, updated_at)
+            VALUES (@fund, @position, @wallet, @account, gen_random_uuid(), 10, @t, @t);
             """,
-            ("fund", fundId), ("c", currency), ("t", T0));
+            ("fund", fundId), ("c", currency), ("t", T0), ("position", Guid.NewGuid()), ("wallet", Guid.NewGuid()), ("account", Guid.NewGuid()));
         await InsertCurrentLoanAsync(connection, loanId, currency);
         await ExecAsync(connection,
             "INSERT INTO debts.loan_schedule_items (loan_id, due_date, amount, position) VALUES (@loan, '2026-02-01', 300, 0), (@loan, '2026-03-01', 600, 1)",

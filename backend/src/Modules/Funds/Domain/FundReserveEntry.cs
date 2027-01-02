@@ -3,22 +3,29 @@ using LupexWallet.SharedKernel;
 namespace LupexWallet.Funds.Domain;
 
 /// <summary>
-/// #126: an append-only line of the reserve journal of a fund — one change of an allocation (a reserve or a release) with the
+/// #126: an append-only line of the reserve journal of a fund — one change of a reserve position (a reserve or a release) with the
 /// business date it happened on, written together with the change (Infrastructure, from the <see cref="Events.FundReserved"/> /
 /// <see cref="Events.FundReleased"/> events of the same save). Not part of the aggregate (it is never loaded with the fund): the
 /// dated fact of a contribution, which the allocation itself does not keep. A contribution of a month is a reserve of reason
 /// Manual or Contribution minus a release of reason Manual or ContributionUndone; a release by a spending or a loan payment is a
-/// repayment, not a cancelled contribution. Amount is signed, in the account currency.
+/// repayment, not a cancelled contribution. Amount is signed, in the currency of the position (#157; before it — the account currency, which the migration kept).
 /// </summary>
 public sealed class FundReserveEntry
 {
     public Guid Id { get; private set; }
     public FundId FundId { get; private set; }
     public WalletId WalletId { get; private set; }
-    public AccountId AccountId { get; private set; }
+
+    /// <summary>#157: the reserve position of the line (ADR-0032 §2).</summary>
+    public Guid AllocationId { get; private set; }
+
+    /// <summary>The account of an addressed position; null for a general position of the whole wallet.</summary>
+    public AccountId? AccountId { get; private set; }
+
+    /// <summary>Currency of the position (= of <see cref="Amount"/>).</summary>
     public CurrencyId CurrencyId { get; private set; }
 
-    /// <summary>Positive — reserved, negative — released (account currency).</summary>
+    /// <summary>Positive — reserved, negative — released (currency of the position).</summary>
     public decimal Amount { get; private set; }
 
     public DateOnly BusinessDate { get; private set; }
@@ -41,10 +48,11 @@ public sealed class FundReserveEntry
     }
 
     public static FundReserveEntry Create(
-        FundId fundId, WalletId walletId, AccountId accountId, CurrencyId currencyId, decimal amount, DateOnly businessDate, string reason,
-        Guid? operationId, DateTimeOffset recordedAt, FundKind fundKind = FundKind.Unclassified) => new()
+        FundId fundId, Guid allocationId, WalletId walletId, AccountId? accountId, CurrencyId currencyId, decimal amount, DateOnly businessDate,
+        string reason, Guid? operationId, DateTimeOffset recordedAt, FundKind fundKind = FundKind.Unclassified) => new()
     {
         Id = Guid.NewGuid(),
+        AllocationId = allocationId,
         FundKind = fundKind,
         FundId = fundId,
         WalletId = walletId,

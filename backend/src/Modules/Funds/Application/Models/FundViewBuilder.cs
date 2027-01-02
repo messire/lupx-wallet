@@ -182,13 +182,15 @@ public sealed class FundViewBuilder(
         decimal reserved = 0m, deficit = 0m;
         foreach (var allocation in fund.Allocations.Where(a => a.Amount != 0m).OrderBy(a => a.CreatedAt))
         {
-            var allocationDeficit = fund.IsActive
-                ? ReservationCoverage.AllocationDeficit(allocation.Amount, accountDeficits.GetValueOrDefault(allocation.AccountId))
+            // The coverage of general positions and of positions in another currency is #158 (ADR-0032 §3).
+            var allocationDeficit = fund.IsActive && allocation.AccountId is { } accountId
+                ? ReservationCoverage.AllocationDeficit(allocation.Amount, accountDeficits.GetValueOrDefault(accountId))
                 : 0m;
             var converted = await scope.ConvertAsync(allocation.Amount, allocation.CurrencyId, cancellationToken);
             allocations.Add(new FundAllocationDto(
+                allocation.Id,
                 allocation.WalletId.Value,
-                allocation.AccountId.Value,
+                allocation.AccountId?.Value,
                 allocation.CurrencyId.Value,
                 allocation.Amount,
                 converted,

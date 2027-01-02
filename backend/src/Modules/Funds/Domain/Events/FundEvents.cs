@@ -12,13 +12,14 @@ public sealed record FundClosed(FundId FundId) : DomainEvent;
 public sealed record FundDeleted(FundId FundId) : DomainEvent;
 
 /// <summary>
-/// An allocation was created or increased. Stage 2 (ADR-0012 М3): the allocation is per account, amounts are in the
-/// account currency (<see cref="CurrencyId"/>); <see cref="WalletId"/> is the account's wallet.
+/// A reserve position was created or increased (ADR-0032 §2): amounts are in the currency of the position
+/// (<see cref="CurrencyId"/>); <see cref="AccountId"/> — the account of an addressed position, null for a general one;
+/// <see cref="AllocationId"/> — the stable id of the position (#157).
 /// </summary>
 public sealed record FundReserved(
     FundId FundId,
     WalletId WalletId,
-    AccountId AccountId,
+    AccountId? AccountId,
     CurrencyId CurrencyId,
     decimal Amount,
     decimal OldAllocation,
@@ -28,6 +29,9 @@ public sealed record FundReserved(
 
     /// <summary>The deleted spending/payment operation whose released reserve came back; null for a manual reserve.</summary>
     public OperationId? OperationId { get; init; }
+
+    /// <summary>#157: the position that was changed.</summary>
+    public Guid AllocationId { get; init; }
 }
 
 /// <summary>
@@ -45,13 +49,13 @@ public sealed record FundSpendingRecorded(FundId FundId, WalletId WalletId, Oper
 }
 
 /// <summary>
-/// An allocation was decreased: by the user, by closing the fund, by a spending of the fund or a linked loan payment.
-/// Amounts are in the account currency (<see cref="CurrencyId"/>).
+/// A reserve position was decreased: by the user, by closing the fund, by a spending of the fund or a linked loan payment.
+/// Amounts are in the currency of the position (<see cref="CurrencyId"/>); <see cref="AccountId"/> null for a general position.
 /// </summary>
 public sealed record FundReleased(
     FundId FundId,
     WalletId WalletId,
-    AccountId AccountId,
+    AccountId? AccountId,
     CurrencyId CurrencyId,
     decimal Amount,
     decimal OldAllocation,
@@ -60,4 +64,7 @@ public sealed record FundReleased(
 {
     /// <summary>The spending/payment operation that released the reserve (reason LinkedPayment); otherwise null.</summary>
     public OperationId? OperationId { get; init; }
+
+    /// <summary>#157: the position that was changed.</summary>
+    public Guid AllocationId { get; init; }
 }

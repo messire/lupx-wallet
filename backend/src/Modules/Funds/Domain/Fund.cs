@@ -175,39 +175,53 @@ public sealed class Fund : AggregateRoot<FundId>
         Raise(new FundUpdated(Id));
     }
 
-    /// <summary>Allocation amount on the account, in the account currency (0 if none).</summary>
-    public decimal AllocatedOn(AccountId accountId) => FindAllocation(accountId)?.Amount ?? 0m;
+    /// <summary>
+    /// Amount of the account's addressed position (0 if none) — in the account currency while the public write creates only
+    /// addressed positions in the account currency (until #158).
+    /// </summary>
+    public decimal AllocatedOn(AccountId accountId) => AccountPosition(accountId)?.Amount ?? 0m;
+
+    /// <summary>The position with this id, or null (ADR-0032 §2: a stable identifier).</summary>
+    public FundAllocation? FindPosition(Guid positionId) => _allocations.FirstOrDefault(a => a.Id == positionId);
 
     /// <summary>
-    /// Creates or increases the allocation on the account (ADR-0012 М3: an account of any currency; the amount is in
-    /// the account currency). The caller (ReservationPolicy) has already checked that <paramref name="amount"/> fits
-    /// into the account's free funds.
+    /// Creates or increases the position of this fund, wallet, scope and currency (ADR-0032 §2): <paramref name="accountId"/>
+    /// — an addressed position on that account of <paramref name="walletId"/>, null — a general position of the whole wallet;
+    /// <paramref name="currencyId"/> — the currency of the position (may differ from the fund and the account currency). The
+    /// caller (ReservationPolicy) has already checked the account (active, of this wallet) and that <paramref name="amount"/>
+    /// is covered. An account already holding a position of another wallet is refused: an account belongs to one wallet.
     /// </summary>
-    public void Reserve(
+    public FundAllocation Reserve(
         WalletId walletId,
-        AccountId accountId,
-        CurrencyId accountCurrencyId,
+        AccountId? accountId,
+        CurrencyId currencyId,
         decimal amount,
         FundReserveReason reason = FundReserveReason.Manual)
     {
         EnsureCanReserve(amount);
-
-        var now = DateTimeOffset.UtcNow;
-        var allocation = FindAllocation(accountId);
-        if (allocation is null)
+        if (accountId is { } account && _allocations.Any(a => a.AccountId == account && a.WalletId != walletId))
         {
-            allocation = FundAllocation.Create(Id, walletId, accountId, accountCurrencyId, now);
-            _allocations.Add(allocation);
+            throw new FundAccountNotInWalletException();
         }
 
-        var old = allocation.Amount;
-        allocation.SetAmount(old + amount, now);
+        var now = DateTimeOffset.UtcNow;
+        var position = _allocations.FirstOrDefault(a => a.Matches(walletId, accountId, currencyId));
+        if (position is null)
+        {
+            position = FundAllocation.Create(Id, walletId, accountId, currencyId, now);
+            _allocations.Add(position);
+        }
+
+        var old = position.Amount;
+        position.SetAmount(old + amount, now);
         UpdatedAt = now;
 
-        Raise(new FundReserved(Id, walletId, accountId, allocation.CurrencyId, amount, old, allocation.Amount)
+        Raise(new FundReserved(Id, walletId, accountId, position.CurrencyId, amount, old, position.Amount)
         {
             Reason = reason,
+            AllocationId = position.Id,
         });
+        return position;
     }
 
     /// <summary>Own-state checks of a reserve, run by ReservationPolicy before the free-funds check.</summary>
@@ -217,49 +231,65 @@ public sealed class Fund : AggregateRoot<FundId>
         EnsurePositive(amount);
     }
 
-    /// <summary>Decreases the allocation on the account by exactly <paramref name="amount"/> (account currency).</summary>
+    /// <summary>
+    /// Decreases the account's addressed position by exactly <paramref name="amount"/> (its currency — the account currency
+    /// of the legacy release form, POST /funds/{id}/release with an account).
+    /// </summary>
     public void Release(AccountId accountId, decimal amount)
     {
         EnsureActive();
         EnsurePositive(amount);
+        ReleasePosition(AccountPosition(accountId), amount);
+    }
 
-        var allocated = AllocatedOn(accountId);
+    /// <summary>Decreases the position by exactly <paramref name="amount"/>, in the currency of the position (ADR-0032 §4).</summary>
+    public void Release(Guid positionId, decimal amount)
+    {
+        EnsureActive();
+        EnsurePositive(amount);
+        ReleasePosition(FindPosition(positionId), amount);
+    }
+
+    private void ReleasePosition(FundAllocation? position, decimal amount)
+    {
+        var allocated = position?.Amount ?? 0m;
         if (amount > allocated)
         {
             throw new FundReleaseExceedsAllocationException(allocated);
         }
 
-        Decrease(FindAllocation(accountId)!, amount, FundReleaseReason.Manual, DateTimeOffset.UtcNow);
+        Decrease(position!, amount, FundReleaseReason.Manual, DateTimeOffset.UtcNow);
     }
 
     /// <summary>
     /// ADR-0010 §4, B9 (ADR-0013 §5): a spending of the fund or a payment of the linked loan releases the reserve on
     /// one account the operation touched, by the operation's part on that account (account currency), not more than
-    /// the allocation. Remembers how much this operation released on the account so that deleting the expense can
-    /// bring it back (<see cref="RestoreLinkedRelease"/>). The remembered amount never exceeds
+    /// the account's addressed position. Remembers how much this operation released from the position so that deleting
+    /// the expense can bring it back (<see cref="RestoreLinkedRelease"/>). The remembered amount never exceeds
     /// <paramref name="paymentAmount"/> (default — <paramref name="amount"/>): after a partial restore a release again
     /// adds to the part still kept released, and without the cap the next deletion would bring back more than the
-    /// payment ever released (review v0.4.0, R4). Returns the released amount (0 for a closed fund or no allocation).
+    /// payment ever released (review v0.4.0, R4). Returns the released amount (0 for a closed fund or no position).
+    /// General positions and positions in another currency are released by the payment distribution of #159, not here.
     /// </summary>
     public decimal ReleaseForPayment(
         WalletId walletId, AccountId accountId, OperationId operationId, decimal amount, decimal? paymentAmount = null)
     {
         EnsurePositive(amount);
 
-        var allocation = FindAllocation(accountId);
-        if (!IsActive || allocation is null || allocation.Amount == 0m)
+        var position = AccountPosition(accountId);
+        if (!IsActive || position is null || position.Amount == 0m)
         {
             return 0m;
         }
 
         var now = DateTimeOffset.UtcNow;
-        var released = Math.Min(amount, allocation.Amount);
-        Decrease(allocation, released, FundReleaseReason.LinkedPayment, now, operationId);
+        var released = Math.Min(amount, position.Amount);
+        Decrease(position, released, FundReleaseReason.LinkedPayment, now, operationId);
 
-        var record = FindLinkedRelease(operationId, accountId);
+        var record = FindLinkedRelease(operationId, position.Id);
         if (record is null)
         {
-            record = FundLinkedRelease.Create(Id, operationId, walletId, accountId, now);
+            record = FundLinkedRelease.Create(Id, operationId, position, now);
             _linkedReleases.Add(record);
         }
 
@@ -267,40 +297,52 @@ public sealed class Fund : AggregateRoot<FundId>
         return released;
     }
 
-    /// <summary>Reserve the operation currently keeps released on the account (0 if none).</summary>
-    public decimal ReleasedBy(OperationId operationId, AccountId accountId) => FindLinkedRelease(operationId, accountId)?.Amount ?? 0m;
+    /// <summary>Reserve the operation currently keeps released from the positions on the account (0 if none).</summary>
+    public decimal ReleasedBy(OperationId operationId, AccountId accountId) =>
+        _linkedReleases.Where(r => r.OperationId == operationId && r.AccountId == accountId).Sum(r => r.Amount);
 
     /// <summary>
-    /// The spending or loan payment expense was soft-deleted (ADR-0010 §4, B9): gives back what it released on the
-    /// account, not more than <paramref name="maxAmount"/> (the account's free funds, checked by the caller).
-    /// Returns the restored amount; 0 for a closed fund.
+    /// The spending or loan payment expense was soft-deleted (ADR-0010 §4, B9): gives back to each position on the account
+    /// exactly what the operation released from it, not more than <paramref name="maxAmount"/> in total (the account's free
+    /// funds, checked by the caller). Returns the restored amount; 0 for a closed fund.
     /// </summary>
     public decimal RestoreLinkedRelease(OperationId operationId, AccountId accountId, decimal maxAmount)
     {
-        var record = FindLinkedRelease(operationId, accountId);
-        if (!IsActive || record is null || record.Amount == 0m || maxAmount <= 0m)
+        if (!IsActive || maxAmount <= 0m)
         {
             return 0m;
         }
 
-        var allocation = FindAllocation(accountId);
-        if (allocation is null)
+        var restored = 0m;
+        var records = _linkedReleases
+            .Where(r => r.OperationId == operationId && r.AccountId == accountId && r.Amount != 0m)
+            .OrderBy(r => r.AllocationId)
+            .ToList();
+        foreach (var record in records)
         {
-            return 0m;
+            var position = FindPosition(record.AllocationId);
+            var left = maxAmount - restored;
+            if (position is null || left <= 0m)
+            {
+                continue;
+            }
+
+            var amount = Math.Min(record.Amount, left);
+            var now = DateTimeOffset.UtcNow;
+            var old = position.Amount;
+            position.SetAmount(old + amount, now);
+            record.SetAmount(record.Amount - amount, now);
+            UpdatedAt = now;
+            restored += amount;
+
+            Raise(new FundReserved(Id, position.WalletId, position.AccountId, position.CurrencyId, amount, old, position.Amount)
+            {
+                Reason = FundReserveReason.LinkedPaymentDeleted,
+                OperationId = operationId,
+                AllocationId = position.Id,
+            });
         }
 
-        var restored = Math.Min(record.Amount, maxAmount);
-        var now = DateTimeOffset.UtcNow;
-        var old = allocation.Amount;
-        allocation.SetAmount(old + restored, now);
-        record.SetAmount(record.Amount - restored, now);
-        UpdatedAt = now;
-
-        Raise(new FundReserved(Id, allocation.WalletId, accountId, allocation.CurrencyId, restored, old, allocation.Amount)
-        {
-            Reason = FundReserveReason.LinkedPaymentDeleted,
-            OperationId = operationId,
-        });
         return restored;
     }
 
@@ -418,13 +460,30 @@ public sealed class Fund : AggregateRoot<FundId>
         Raise(new FundReleased(Id, allocation.WalletId, allocation.AccountId, allocation.CurrencyId, amount, old, allocation.Amount, reason)
         {
             OperationId = operationId,
+            AllocationId = allocation.Id,
         });
     }
 
-    private FundAllocation? FindAllocation(AccountId accountId) => _allocations.FirstOrDefault(a => a.AccountId == accountId);
+    /// <summary>
+    /// The addressed position on the account used by the account-level paths (the legacy release form and the payment
+    /// release): until #158/#159 an account holds at most one position of a fund — in the account currency, the only one
+    /// the public write creates and the one the migration kept. Several positions on one account are refused loudly
+    /// instead of guessing which one an amount in the account currency belongs to.
+    /// </summary>
+    private FundAllocation? AccountPosition(AccountId accountId)
+    {
+        var positions = _allocations.Where(a => a.AccountId == accountId).Take(2).ToList();
+        return positions.Count switch
+        {
+            0 => null,
+            1 => positions[0],
+            _ => throw new InvalidOperationException(
+                $"Fund {Id.Value}: several reserve positions on account {accountId.Value}; an account-level release needs the position-level distribution (#159)."),
+        };
+    }
 
-    private FundLinkedRelease? FindLinkedRelease(OperationId operationId, AccountId accountId) =>
-        _linkedReleases.FirstOrDefault(r => r.OperationId == operationId && r.AccountId == accountId);
+    private FundLinkedRelease? FindLinkedRelease(OperationId operationId, Guid positionId) =>
+        _linkedReleases.FirstOrDefault(r => r.OperationId == operationId && r.AllocationId == positionId);
 
     private void EnsureActive()
     {

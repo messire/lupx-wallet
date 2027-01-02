@@ -79,10 +79,11 @@ public sealed class AllocationsPerAccountTransferTests(ApiTestFixture fixture) :
         // The pre-stage-2 shape: the new columns empty (and the keys of issue #46, which include account_id, not there yet).
         await ExecAsync(connection, transaction,
             """
+            ALTER TABLE funds.fund_linked_releases DROP CONSTRAINT fk_fund_linked_releases_allocation;
             ALTER TABLE funds.fund_allocations DROP CONSTRAINT pk_fund_allocations;
             ALTER TABLE funds.fund_linked_releases DROP CONSTRAINT pk_fund_linked_releases;
             ALTER TABLE funds.fund_allocations ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN currency_id DROP NOT NULL;
-            ALTER TABLE funds.fund_linked_releases ALTER COLUMN account_id DROP NOT NULL;
+            ALTER TABLE funds.fund_linked_releases ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN allocation_id DROP NOT NULL;
             ALTER TABLE funds.fund_spendings ALTER COLUMN account_id DROP NOT NULL, ALTER COLUMN currency_id DROP NOT NULL;
             """);
         await InsertFundAsync(connection, transaction, fundId, currencyId);

@@ -73,6 +73,8 @@
 
 Allowlist ссылается на operationId, а не на DTO: после #156–#161 (ADR-0032) те же операции отдают актуальные контракты.
 
+Эталонное сопоставление инструментов адаптера #169 (проверка связи и четыре обязательных чтения: остаток, дневной лимит, расходы за период, план) хранится в `docs/integrations/chatgpt-site/tool-mapping.json`. Это единственный источник для сверки Site владельца, инструкция — `docs/integrations/chatgpt-site/verify.md`. Unit-тест `ChatGptSiteToolMappingTests` падает, если инструмент ссылается на operationId вне allowlist, меняет метод или маршрут либо отдаёт вычисленное поле вместо JSON Pointer. Интеграционный `ChatGptSiteAdapterMappingTests` исполняет сопоставление синтетическим клиентом `lwi_`. Расходы за период берутся из `getFinancialPlan` (`totals.actual.expenseHistorical`), а не суммой `listOperations`.
+
 ### 4. Ограничения, ошибки, журнал
 
 - **Только для интеграции** (`IntegrationRequestGuards`): `limit` 1–100, `cursor` ≤ 512, `search` ≤ 100, `walletIds` ≤ 20, строка запроса ≤ 2048, периоды из таблицы ≤ 366 дней → иначе `400` (`https://lupexwallet/errors/integration-request-limit`). Даты периода разбираются так же, как binder маршрута (`DateOnly.TryParse`, InvariantCulture): повторённый или неразбираемый параметр периода — тоже `400`, поэтому другой формат даты не обходит ограничение. Прочие неразбираемые значения остаются маршруту — тот же `400`, что у владельца.
@@ -105,4 +107,4 @@ Allowlist ссылается на operationId, а не на DTO: после #156
 
 ## Связанные материалы
 
-Issues #166, #167, #168 (отложен), #169; [high-level-architecture.md](../high-level-architecture.md) §8; [ADR-0016](./0016-prod-copy-to-staging.md); [ADR-0008](./0008-deployment.md); `docs/api/api-design.md` («Интеграционный доступ»); `docs/api/openapi.yaml` (`IntegrationBearer`, `x-integration-scope`); `backend/README.md`.
+Issues #166, #167, #168 (отложен), #169; [high-level-architecture.md](../high-level-architecture.md) §8; [ADR-0016](./0016-prod-copy-to-staging.md); [ADR-0008](./0008-deployment.md); `docs/api/api-design.md` («Интеграционный доступ»); `docs/api/openapi.yaml` (`IntegrationBearer`, `x-integration-scope`); `backend/README.md`; `docs/integrations/chatgpt-site/` (сопоставление инструментов #169 и инструкция сверки).

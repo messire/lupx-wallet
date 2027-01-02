@@ -258,8 +258,9 @@ public static partial class ReservationCoverage
                         reserved[primary.AccountId] += value;
                     }
                 }
-                else
+                else if (!generalMissing[position.Id].Any(m => m.ToCurrencyId == input.WalletCurrencyId))
                 {
+                    // The same pair already blocked a pass (the primary account is in the wallet currency): reported once.
                     generalMissing[position.Id].Add(new MissingCoverageRate(position.CurrencyId, input.WalletCurrencyId, rest));
                 }
             }

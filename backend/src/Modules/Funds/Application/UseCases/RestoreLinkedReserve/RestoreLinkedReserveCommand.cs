@@ -18,12 +18,13 @@ public sealed class RestoreLinkedReserveCommandHandler(IFundsUnitOfWork unitOfWo
 {
     public async Task<decimal> Handle(RestoreLinkedReserveCommand request, CancellationToken cancellationToken)
     {
-        var restored = await releaseService.RestoreAsync(new OperationId(request.OperationId), cancellationToken);
-        if (restored > 0m)
+        // Saved also when nothing was restored but the payment facts are marked cancelled. A repeat writes nothing.
+        var outcome = await releaseService.RestoreWithOutcomeAsync(new OperationId(request.OperationId), cancellationToken);
+        if (outcome.Changed)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return restored;
+        return outcome.Amount;
     }
 }

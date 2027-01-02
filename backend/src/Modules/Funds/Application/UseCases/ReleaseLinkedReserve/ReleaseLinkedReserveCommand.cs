@@ -35,13 +35,13 @@ public sealed class ReleaseLinkedReserveCommandHandler(
             return 0m;
         }
 
-        var eventsBefore = funds.Sum(f => f.DomainEvents.Count);
-        var released = await releaseService.ReleaseAsync(request.Context, funds, cancellationToken);
-        if (funds.Sum(f => f.DomainEvents.Count) != eventsBefore)
+        // Saved also when nothing was released: the processed payment facts are kept. A repeat writes nothing.
+        var outcome = await releaseService.ReleaseWithOutcomeAsync(request.Context, funds, cancellationToken);
+        if (outcome.Changed)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return released;
+        return outcome.Amount;
     }
 }

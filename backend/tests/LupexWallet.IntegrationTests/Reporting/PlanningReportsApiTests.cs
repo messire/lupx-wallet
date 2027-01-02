@@ -173,6 +173,12 @@ public sealed class PlanningReportsApiTests(ApiTestFixture fixture) : Integratio
         // the whole released nominal comes back exactly once, and the shortfall is shown as a deficit (800 − 1000).
         (await FundReservedAsync(linked.Id)).Should().Be(300m);
         (await FundReservedAsync(other.Id)).Should().Be(700m);
+
+        // The observable deficit (critic GPT_FIX 0201 of #174): balance 800 against the reserves 1000.
+        var report = await GetOkAsync<FreeFunds>("/api/v1/reporting/free-funds");
+        var row = report.Wallets.Single(w => w.WalletId == wallet.Id);
+        (D(row.Balance), D(row.Reserved), D(row.Deficit)).Should().Be((800m, 1000m, 200m));
+        D(report.DeficitAmount).Should().Be(200m);
     }
 
     [Fact]

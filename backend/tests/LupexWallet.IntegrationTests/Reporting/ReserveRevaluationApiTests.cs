@@ -302,6 +302,99 @@ public sealed class ReserveRevaluationApiTests(ApiTestFixture fixture) : Integra
         Amount(plan.GetProperty("forecast").GetProperty("days").EnumerateArray().Last().GetProperty("reserveRelease")).Should().Be(0m);
     }
 
+    // ---- #160 acceptance gap: fund currency ≠ account currency ≠ reserve currency, every view in one report currency ----
+
+    /// <summary>
+    /// §5 example 1 with a fund in GBP: reserve 300 EUR of the whole wallet, the only account in USD (EUR→USD 1.10, GBP→USD 1.25,
+    /// so EUR→GBP 0.88). The fund card and GET /funds value the position in the fund currency (264 GBP) — the same amount the
+    /// plan and daily-finance show as reserved in the report currency GBP; in USD every view (free-funds, total-amount,
+    /// wallet-reservations, daily-finance, the plan) shows reserved 330 and free 670. A linked future payment 110 USD releases
+    /// 100 EUR of the position once in both report currencies; the cash-flow forecast starts from cash (reserves do not leave
+    /// the account). A rate change revalues everything consistently without journal lines.
+    /// </summary>
+    [Fact]
+    public async Task R1_FundGbp_Reserve300Eur_AccountUsd_EveryViewAgrees_InOneReportCurrency()
+    {
+        var world = await WorldAsync();
+        await world.SetLatestRateAsync(world.Gbp, world.Usd, 1.25m);
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var fund = await NewFundAsync(world.Gbp, "Лондон");
+        var reserve = await Client.PostAsJsonAsync($"/api/v1/funds/{fund}/reserve",
+            new { WalletId = wallet.Id, CurrencyId = world.Eur, Amount = "300" });
+        reserve.StatusCode.Should().Be(HttpStatusCode.OK, await reserve.Content.ReadAsStringAsync());
+        var date = Today.AddDays(3);
+        await PlanAsync(wallet.Id, world.Usd, 110m, date, fund, world.ExpenseTypeId);
+        var journal = await JournalRowsAsync();
+
+        await AssertEveryViewAsync(usdReserved: 330m, gbpReserved: 264m, eurToUsd: 1.10m);
+
+        // The linked payment releases 100 EUR of the position once — the same release in the report currencies USD and GBP.
+        foreach (var (currency, reservedEnd, freeEnd) in new[] { (world.Usd, 220m, 670m), (world.Gbp, 176m, 536m) })
+        {
+            var plan = await GetAsync(
+                $"/api/v1/reporting/financial-plan?scope=SpendableIncluded&from={Today:yyyy-MM-dd}&to={date.AddDays(2):yyyy-MM-dd}&currencyId={currency}");
+            var release = plan.GetProperty("forecast").GetProperty("movements").EnumerateArray()
+                .Single(m => m.GetProperty("reserveRelease").GetProperty("status").GetString() == "Released")
+                .GetProperty("reserveRelease").GetProperty("releases").EnumerateArray().Should().ContainSingle().Subject;
+            Amount(release.GetProperty("positionAmount")).Should().Be(100m, "110 USD at 1.10 — in the position currency EUR");
+            release.GetProperty("positionAmount").GetProperty("currencyId").GetGuid().Should().Be(world.Eur);
+            var balances = plan.GetProperty("totals").GetProperty("balances");
+            Amount(balances.GetProperty("reservedEnd")).Should().Be(reservedEnd, "the rest 200 EUR in the report currency");
+            Amount(balances.GetProperty("freeEnd")).Should().Be(freeEnd, "the payment is covered by the reserve, free is unchanged");
+        }
+
+        var cashFlow = await GetAsync("/api/v1/reporting/cash-flow-forecast?months=1");
+        Amount(cashFlow.GetProperty("startBalance")).Should().Be(1000m, "a reserve does not leave the account — the forecast starts from cash");
+        cashFlow.GetProperty("startBalance").GetProperty("currencyId").GetGuid().Should().Be(world.Usd);
+        Amount(cashFlow.GetProperty("endBalance")).Should().Be(890m);
+
+        // §5 example 1: EUR→USD 1.10 → 1.15 revalues every view the same way (EUR→GBP 0.92), the nominal and the journal stay.
+        await world.SetLatestRateAsync(world.Eur, world.Usd, 1.15m);
+        await AssertEveryViewAsync(usdReserved: 345m, gbpReserved: 276m, eurToUsd: 1.15m);
+        (await JournalRowsAsync()).Should().Be(journal, "a revaluation is not a contribution, a spending or a release");
+
+        async Task AssertEveryViewAsync(decimal usdReserved, decimal gbpReserved, decimal eurToUsd)
+        {
+            var usdFree = 1000m - usdReserved;
+            var because = $"EUR→USD {eurToUsd}";
+
+            // The fund card and the list value the position in the fund currency GBP; the nominal stays 300 EUR.
+            var card = await GetAsync($"/api/v1/funds/{fund}");
+            var listed = (await GetAsync("/api/v1/funds")).GetProperty("data").EnumerateArray().Single(f => f.GetProperty("id").GetGuid() == fund);
+            foreach (var view in new[] { card, listed })
+            {
+                Amount(view.GetProperty("reserved")).Should().Be(gbpReserved, because);
+                view.GetProperty("reserved").GetProperty("currencyId").GetGuid().Should().Be(world.Gbp);
+                view.GetProperty("missingRateCurrencyIds").GetArrayLength().Should().Be(0);
+                var position = view.GetProperty("allocations").EnumerateArray().Should().ContainSingle().Subject;
+                (Amount(position.GetProperty("amount")), position.GetProperty("amount").GetProperty("currencyId").GetGuid())
+                    .Should().Be((300m, world.Eur), "the nominal in the position currency");
+                position.GetProperty("accountId").ValueKind.Should().Be(JsonValueKind.Null, "a whole-wallet position");
+                Amount(position.GetProperty("convertedAmount")).Should().Be(gbpReserved, because);
+                Amount(position.GetProperty("deficit")).Should().Be(0m);
+            }
+
+            // Report currency USD (the primary wallet): every view sees the same reserve once.
+            (await FreeEverywhereAsync()).Should().Be((usdFree, usdFree, usdFree, usdReserved), because);
+            (await FreeEverywhereAsync(world.Usd)).Should().Be((usdFree, usdFree, usdFree, usdReserved), because);
+            var freeFunds = await GetAsync("/api/v1/reporting/free-funds");
+            Amount(freeFunds.GetProperty("reservedAmount")).Should().Be(usdReserved, because);
+            freeFunds.GetProperty("reserveMissingRates").GetArrayLength().Should().Be(0);
+            var total = await GetAsync("/api/v1/reporting/total-amount");
+            (Amount(total.GetProperty("reservedAmount")), Amount(total.GetProperty("freeAmount"))).Should().Be((usdReserved, usdFree), because);
+            var reservations = await GetAsync($"/api/v1/funds/wallet-reservations/{wallet.Id}");
+            (Amount(reservations.GetProperty("reserved")), Amount(reservations.GetProperty("free"))).Should().Be((usdReserved, usdFree), because);
+            var dailyUsd = await GetAsync($"/api/v1/reporting/daily-finance?currencyId={world.Usd}");
+            Amount(dailyUsd.GetProperty("balances").GetProperty("reserved")).Should().Be(usdReserved, because);
+
+            // Report currency GBP (the fund currency): reserved equals the fund card, free is the USD free at GBP→USD 1.25.
+            var gbp = await FreeEverywhereAsync(world.Gbp);
+            (gbp.Daily, gbp.Plan, gbp.PlanReserved).Should().Be((usdFree / 1.25m, usdFree / 1.25m, gbpReserved), because);
+            var dailyGbp = await GetAsync($"/api/v1/reporting/daily-finance?currencyId={world.Gbp}");
+            Amount(dailyGbp.GetProperty("balances").GetProperty("reserved")).Should().Be(gbpReserved, "the same reserve as on the fund card");
+        }
+    }
+
     // ---- IFundContributionFactsSource: a whole-wallet reserve is a contribution of its wallet ----
 
     [Fact]

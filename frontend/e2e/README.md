@@ -63,6 +63,49 @@ CI splits the suite into three shards (`--shard=N/3`, by spec file), each agains
 clock: a spec must not rely on data or state left by another spec — seed what it needs through the `ensure*`/`create*`
 helpers of `fixtures.ts`.
 
+### Legacy addressed reserve after the migration (#161)
+
+`legacy-addressed-reserve.spec.ts` checks data written in the OLD schema (before the Funds migration `ReservePositions`) and
+migrated by the backend at startup, so it needs a stand of its own. `e2e/support/legacy-addressed-reserve.sh` builds it, runs
+the given command (default: the spec with `--retries=0`) and removes it:
+
+- **Local server only.** `PGHOST` must be `localhost`, `127.0.0.1`, `::1` or a unix socket directory (`PGHOSTADDR`, if set,
+  `127.0.0.1`/`::1`); anything else (`PGHOST=db.example.com`) is refused with exit code 2 before any connection, build or
+  process start. `PGSERVICE`, `PGSERVICEFILE`, `PGDATABASE` and the former `LEGACY_DB` are refused too.
+- **A new one-off database.** `lupex_e2e_legacy_<UTC timestamp>_<8 random hex>`; if that name already exists (checked, then
+  `createdb` itself), the script stops with exit code 1 and touches nothing. Only the database it created is dropped, on any
+  exit (success, failure, Ctrl+C) — never another one.
+- **A backend of its own.** On `BACKEND_PORT` (default 5087, not the suite's 5086), in its own process group; if the port is
+  already taken the script stops — it never stops other processes (no `pkill`), and the suite's backend keeps running. On exit
+  only that process group is stopped.
+- **The stand.** The backend on the new database applies every migration, `legacy-addressed-reserve-seed.mjs` creates the
+  wallet (USD 1000 + EUR 200) and the fund in USD through the API, the backend stops, `dotnet ef database update
+  20261223004605_DropFundDeadlineTargetDateCheck --context FundsDbContext` rolls the Funds schema back, psql writes two
+  addressed positions with their journal in the old schema (250 USD on the USD account — reserve 300, release 50, no position
+  id; 40 EUR on the EUR account — a legacy id), and the backend starts again and migrates them.
+- **The command** gets `E2E_LEGACY_RESERVE_FILE` (a temporary file with the ids and `apiBaseUrl` of the stand, removed on exit)
+  and `E2E_API_BASE_URL` (the stand's backend, for `apiRequest`). The dev server's app calls the suite's API
+  (`environment.development.ts`, http://localhost:5086/api/v1; another address — `E2E_APP_API_BASE_URL`): the spec sends every
+  request of the page to that address to the stand's backend instead (`page.route`), so the suite's backend and database see
+  nothing. Without `E2E_LEGACY_RESERVE_FILE` the spec is skipped, so the normal runs and shards never depend on it. The exit
+  code is the command's.
+
+Needs dotnet-ef 8 (`dotnet tool install --global dotnet-ef --version 8.0.11`), psql/createdb/dropdb, the rates stub and the
+Angular dev server:
+
+```bash
+cd frontend
+node e2e/support/rates-stub.mjs &
+npm start -- --port 4200 &   # if not running yet
+export ASPNETCORE_ENVIRONMENT=Development E2E__ControllableClock=true \
+  ExchangeRates__FrankfurterBaseUrl=http://127.0.0.1:5967/v2/ PGHOST=localhost PGUSER=postgres PGPASSWORD=...
+bash e2e/support/legacy-addressed-reserve.sh            # the spec, --retries=0
+bash e2e/support/legacy-addressed-reserve.sh npx playwright test e2e/legacy-addressed-reserve.spec.ts --headed
+```
+
+CI runs it in shard 1 only, after the shard's own specs, in one step «Browser check of a legacy addressed reserve…» (the
+shard's backend on 5086 keeps running; the stand uses 5087). The shard's database and the other shards are untouched.
+
 ### Вход через Google (#166, ADR-0033)
 
 Настоящий Google в e2e не используется. `google-sign-in.spec.ts` подменяет ответы `/auth/config`, `/auth/google/start`
@@ -212,6 +255,13 @@ fake-provider-спека пропускаются.
   then enters the same rate by hand (`PUT /exchange-rates/manual`, latest and of today). Every later refresh writes the same
   value — no retries, no waiting for quiet. The stub is reset after the file. Closes its funds at the end. One `login()` per
   scenario.
+- `legacy-addressed-reserve.spec.ts` — issue #161, «проверить существующий адресный резерв после миграции» on the legacy stand
+  (see «Legacy addressed reserve after the migration»; skipped without `E2E_LEGACY_RESERVE_FILE`). (1) After the migration the
+  fund has both positions: 250 USD on the USD account (it got an id) and 40 EUR on the EUR account (its legacy id kept); the fund
+  card shows the nominal, the label «<wallet> · USD» / «<wallet> · EUR» (the addressed account), no equivalent for the USD one and
+  the equivalent 43.2 USD of the EUR one (rates stub 1.08), as `GET /funds/{id}`. (2) «Снять резерв» → «<wallet> · EUR · EUR» 15
+  sends `{allocationId, amount}` of the EUR position; it becomes 25 EUR with the same id, the USD position stays 250 USD, the card
+  shows both. Runs serially, one `login()` per test.
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over

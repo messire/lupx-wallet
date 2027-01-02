@@ -22,6 +22,7 @@ namespace LupexWallet.IntegrationTests.Wallets;
 public sealed class Stage2DownGuardsTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
 {
     private const string WalletsPrevious = "20260806193458_InitialCreate";
+    private const string WalletsBeforePrimaryAccount = "20261202142434_AddAccounts";
     private const string FundsPrevious = "20261202122032_MergeDebtsIntoFunds";
 
     private async Task MigrateWalletsAsync(string? target = null)
@@ -83,6 +84,9 @@ public sealed class Stage2DownGuardsTests(ApiTestFixture fixture) : IntegrationT
         var world = await WorldAsync();
         var wallet = await world.CreateWalletAsync("Банк", (world.Eur, 100m));
         await using var connection = await Fixture.OpenConnectionAsync();
+        // ADR-0032 §1: since PrimaryAccount the FK keeps the currency equal to the primary account's — the old state is
+        // produced on the schema before it (Up then derives the currency from the account again).
+        await MigrateWalletsAsync(WalletsBeforePrimaryAccount);
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = "UPDATE wallets.wallets SET display_currency_id = @c WHERE id = @w";

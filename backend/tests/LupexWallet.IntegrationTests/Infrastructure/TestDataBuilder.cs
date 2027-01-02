@@ -47,7 +47,7 @@ public sealed record WalletResponse(
 public static class TestDataBuilder
 {
     /// <summary>Как HttpResponseMessage.EnsureSuccessStatusCode(), но включает тело ответа в сообщение об ошибке — иначе Problem Details (detail с причиной) теряется и диагностировать падение теста сложно.</summary>
-    private static async Task EnsureSuccessWithBodyAsync(this HttpResponseMessage response)
+    public static async Task EnsureSuccessWithBodyAsync(this HttpResponseMessage response)
     {
         if (!response.IsSuccessStatusCode)
         {

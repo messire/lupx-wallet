@@ -235,7 +235,7 @@ public sealed class WalletCommandHandlersTests
     public async Task UpdateWallet_UnknownWallet_ThrowsWalletNotFoundException()
     {
         var repository = RepositoryReturning(null);
-        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(true), CurrencyLookupReturning(true), ViewBuilder());
+        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(true), ViewBuilder());
 
         var act = () => handler.Handle(
             new UpdateWalletCommand(Guid.NewGuid(), "Имя", Guid.NewGuid(), null, true, 0, null, null),
@@ -249,7 +249,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
-        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(null), CurrencyLookupReturning(true), ViewBuilder());
+        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(null), ViewBuilder());
 
         var act = () => handler.Handle(
             new UpdateWalletCommand(wallet.Id.Value, "Имя", Guid.NewGuid(), null, true, 0, null, null),
@@ -263,7 +263,7 @@ public sealed class WalletCommandHandlersTests
     {
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
-        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(false), CurrencyLookupReturning(true), ViewBuilder());
+        var handler = new UpdateWalletCommandHandler(repository, Substitute.For<IWalletsUnitOfWork>(), WalletTypeLookupReturning(false), ViewBuilder());
 
         var act = () => handler.Handle(
             new UpdateWalletCommand(wallet.Id.Value, "Имя", Guid.NewGuid(), null, true, 0, null, null),
@@ -278,7 +278,7 @@ public sealed class WalletCommandHandlersTests
         var wallet = CreateWallet();
         var repository = RepositoryReturning(wallet);
         var unitOfWork = Substitute.For<IWalletsUnitOfWork>();
-        var handler = new UpdateWalletCommandHandler(repository, unitOfWork, WalletTypeLookupReturning(true), CurrencyLookupReturning(true), ViewBuilder());
+        var handler = new UpdateWalletCommandHandler(repository, unitOfWork, WalletTypeLookupReturning(true), ViewBuilder());
         var newWalletTypeId = Guid.NewGuid();
 
         var dto = await handler.Handle(

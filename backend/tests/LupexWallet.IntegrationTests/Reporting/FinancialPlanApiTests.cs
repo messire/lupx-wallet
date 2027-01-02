@@ -718,6 +718,11 @@ public sealed class FinancialPlanApiTests(ApiTestFixture fixture) : IntegrationT
         "FinancialPlanCoverageReason.entryId",
         "FinancialPlanCoverageReason.planId",
         "FinancialPlanCoverageReason.rateCurrencyId",
+        // #160: filled only by the reserve pair reasons without a rate (ReserveRateMissing / ReserveReleaseRateMissing) and a
+        // forecast release without a rate — covered by ReserveRevaluationApiTests (R4).
+        "FinancialPlanCoverageReason.rateToCurrencyId",
+        "FinancialPlanCoverageReason.amount",
+        "FinancialPlanForecastMovement.reserveRelease.missingRates",
         "FinancialPlanPlannedReserve.accountId",
         "FinancialPlanPlannedReserve.walletId",
     ];

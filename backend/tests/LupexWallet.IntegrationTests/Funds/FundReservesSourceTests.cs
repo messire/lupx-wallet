@@ -47,15 +47,15 @@ public sealed class FundReservesSourceTests(ApiTestFixture fixture) : Integratio
         firstView.TargetAmount.Should().Be(500m);
         firstView.RemainingToTarget.Should().Be(300m).And.Be(firstFund.Remaining.Value());
         firstView.LinkedLoanId.Should().BeNull();
-        firstView.Allocations.Should().Equal(
-            new FundReserveAllocation(new WalletId(wallet.Id), accountId, new CurrencyId(wallet.CurrencyId), 100m));
+        firstView.Positions.Should().ContainSingle().Which.Should().Be(new FundReservePosition(
+            firstView.Positions[0].AllocationId, new WalletId(wallet.Id), accountId, new CurrencyId(wallet.CurrencyId), 100m));
         firstFund.Allocations.Single().Amount.Value().Should().Be(100m, "трата 200 высвободила резерв на счёте (B9)");
 
         var secondView = views[1];
         secondView.LinkedLoanId.Should().Be(loanId);
         secondView.RemainingToTarget.Should().Be(400m);
         secondView.CurrencyId.Should().Be(new CurrencyId(wallet.CurrencyId));
-        secondView.Allocations.Should().ContainSingle().Which.Amount.Should().Be(150m);
+        secondView.Positions.Should().ContainSingle().Which.Amount.Should().Be(150m);
         secondView.CreatedAt.Should().BeAfter(firstView.CreatedAt);
     }
 

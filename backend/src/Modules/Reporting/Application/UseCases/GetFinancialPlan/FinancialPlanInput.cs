@@ -243,8 +243,28 @@ public sealed record PlanFundBudgetInput(
     public decimal? ClosedActualConverted { get; init; }
 }
 
-/// <summary>An allocation of an active fund on an account, in the account currency (port IFundReservesSource).</summary>
-public sealed record PlanFundAllocationInput(FundId FundId, AccountId AccountId, decimal Amount, LoanId? LinkedLoanId);
+/// <summary>
+/// A reserve position of an active fund (port IFundReservesSource, ADR-0032 §2; #160): AccountId — the account of an addressed
+/// position, null — the whole wallet (<see cref="WalletId"/>); Amount — the nominal in <see cref="CurrencyId"/> (null — the
+/// currency of the account, the legacy shape of the callers that give only addressed positions in the account currency).
+/// </summary>
+public sealed record PlanFundAllocationInput(FundId FundId, AccountId? AccountId, decimal Amount, LoanId? LinkedLoanId)
+{
+    /// <summary>The position id (FundReservePosition.AllocationId); Guid.Empty — unknown (tests).</summary>
+    public Guid AllocationId { get; init; }
+
+    /// <summary>The wallet of the position; null — the wallet of <see cref="AccountId"/>.</summary>
+    public WalletId? WalletId { get; init; }
+
+    /// <summary>The position currency; null — the currency of <see cref="AccountId"/>.</summary>
+    public CurrencyId? CurrencyId { get; init; }
+}
+
+/// <summary>
+/// #160 (ADR-0032 §3): a pair without a rate in the reserve coverage of a wallet and the amount (in From) it leaves unvalued — the
+/// reserve is not zero, the reserved/free of the scope are partial with this pair and amount.
+/// </summary>
+public sealed record PlanReserveMissingRate(WalletId WalletId, CurrencyId FromCurrencyId, CurrencyId ToCurrencyId, decimal Amount);
 
 /// <summary>A limit of a budget category with its actual of the whole month (port IBudgetAnalyticsSource, ADR-0017 §13).</summary>
 /// <param name="Actual">Actual of the category in the budget currency, as GET /budgets/{id}/execution (all wallets, historical rate).</param>
@@ -364,6 +384,17 @@ public sealed record FinancialPlanInput(
     /// the fact; any status of the fund).
     /// </summary>
     public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
+
+    /// <summary>
+    /// #160 (ADR-0032 §3): the reserved amount of each account after the coverage of the wallet (IFundReservationsLookup — the same
+    /// numbers as free-funds): addressed positions, the covered parts of the whole-wallet positions and, on the primary account,
+    /// their uncovered rest, in the account currency. Null — no coverage given (unit tests of the calculator): the addressed
+    /// positions in the account currency are summed per account.
+    /// </summary>
+    public IReadOnlyDictionary<AccountId, decimal>? AccountReservations { get; init; }
+
+    /// <summary>#160: the pairs without a rate of the reserve coverage (pair and amount), per wallet.</summary>
+    public IReadOnlyList<PlanReserveMissingRate> ReserveMissingRates { get; init; } = [];
 }
 
 /// <summary>#126, #139: a dated reserve movement of a fund (signed), account currency; IsDebt — the fund was a Debt at the time of the line (critic C2).</summary>

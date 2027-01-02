@@ -36,13 +36,6 @@ public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExch
                 fund.Remaining(spent),
                 fund.LinkedLoanId,
                 fund.CreatedAt,
-                // #157: only addressed positions reach Reporting; general positions (not written publicly before #158) come
-                // with the revaluation of #160.
-                fund.Allocations
-                    .Where(a => a.Amount != 0m && a.AccountId is not null)
-                    .OrderBy(a => a.CreatedAt)
-                    .Select(a => new FundReserveAllocation(a.WalletId, a.AccountId!.Value, a.CurrencyId, a.Amount))
-                    .ToList(),
                 scope.MissingCurrencyIds)
             {
                 Kind = fund.Kind.ToString(),
@@ -50,6 +43,13 @@ public sealed class FundReserveViewBuilder(PaymentFactsReader factsReader, IExch
                 Priority = fund.Priority,
                 TargetDate = fund.TargetDate,
                 ReserveJournalFrom = fund.ReserveJournalFrom,
+                // #160 (ADR-0032 §2): every non-zero position, addressed and whole-wallet, nominal in the position currency.
+                Positions = fund.Allocations
+                    .Where(a => a.Amount != 0m)
+                    .OrderBy(a => a.CreatedAt)
+                    .ThenBy(a => a.Id)
+                    .Select(a => new FundReservePosition(a.Id, a.WalletId, a.AccountId, a.CurrencyId, a.Amount))
+                    .ToList(),
             });
         }
 

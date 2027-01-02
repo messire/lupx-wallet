@@ -29,12 +29,16 @@ public interface IFundContributionFactsSource
 }
 
 /// <summary>
-/// #139: a dated movement of what a fund set aside on one account, in the account currency (signed). <see cref="IsDebt"/> — the fund was
+/// #139: a dated movement of what a fund set aside, in the position currency <paramref name="CurrencyId"/> (signed): on one account,
+/// or — #160 (ADR-0032 §2), <paramref name="AccountId"/> null — on the whole wallet <see cref="WalletId"/>. <see cref="IsDebt"/> — the fund was
 /// a Debt when the line was written (critic C2: by the type at the time, never the current one); <see cref="IsWithdrawal"/> — a release
 /// by the user (it lowers the contribution of its month, never below 0).
 /// </summary>
-public sealed record FundReserveMovement(FundId FundId, AccountId AccountId, CurrencyId CurrencyId, DateOnly Date, decimal Amount)
+public sealed record FundReserveMovement(FundId FundId, AccountId? AccountId, CurrencyId CurrencyId, DateOnly Date, decimal Amount)
 {
+    /// <summary>#160: the wallet of the position (of the account for an addressed line).</summary>
+    public WalletId WalletId { get; init; }
+
     public bool IsDebt { get; init; }
 
     public bool IsWithdrawal { get; init; }

@@ -16,20 +16,58 @@ public sealed class FundReserveCoverageSource(ReserveCoverageReader reader) : IF
 {
     /// <summary>Reserves per account after the coverage, in the account currency — for Reporting.</summary>
     public async Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(
-        IReadOnlyList<WalletAccountsTotalInfo> wallets, CancellationToken cancellationToken)
+        IReadOnlyList<WalletAccountsTotalInfo> wallets, CancellationToken cancellationToken) =>
+        await ReservedAsync(wallets, await reader.ListPositionsAsync(null, cancellationToken), cancellationToken);
+
+    /// <summary>#160: the same over the positions the caller already read (<see cref="FundReserveView.Positions"/>).</summary>
+    public Task<IReadOnlyList<AccountReservation>> GetReservedByAccountAsync(
+        IReadOnlyList<WalletAccountsTotalInfo> wallets, IReadOnlyList<FundReserveView> funds, CancellationToken cancellationToken) =>
+        ReservedAsync(
+            wallets,
+            funds.SelectMany(f => f.Positions
+                    .Where(p => p.Amount != 0m)
+                    .Select(p => new ReservePosition(p.AllocationId, f.FundId, p.WalletId, p.AccountId, p.CurrencyId, p.Amount)))
+                .ToList(),
+            cancellationToken);
+
+    private async Task<IReadOnlyList<AccountReservation>> ReservedAsync(
+        IReadOnlyList<WalletAccountsTotalInfo> wallets, IReadOnlyList<ReservePosition> positions, CancellationToken cancellationToken)
     {
-        var positions = await reader.ListPositionsAsync(null, cancellationToken);
         if (positions.Count == 0)
         {
             return [];
         }
 
         var coverage = await reader.ComputeAsync(wallets, positions, cancellationToken);
-        return coverage.Values
-            .SelectMany(w => w.Accounts
-                .Where(a => a.Reserved != 0m || !a.FreeIsProven)
-                .Select(a => new AccountReservation(w.WalletId, a.AccountId, a.CurrencyId, a.Reserved, a.FreeIsProven)))
-            .ToList();
+        var result = new List<AccountReservation>();
+        foreach (var wallet in wallets)
+        {
+            if (!coverage.TryGetValue(wallet.WalletId, out var walletCoverage))
+            {
+                continue;
+            }
+
+            // #160: the pairs without a rate go once per wallet, on its primary account (the one that carries the uncovered rest of
+            // the general positions), otherwise on its first account — so a consumer never shows such a reserve as zero.
+            var carrier = walletCoverage.MissingRates.Count == 0
+                ? (AccountId?)null
+                : (wallet.Accounts.FirstOrDefault(a => a.CurrencyId == wallet.DisplayCurrencyId && !a.IsArchived) ?? wallet.Accounts.FirstOrDefault())?.AccountId;
+            foreach (var account in walletCoverage.Accounts)
+            {
+                var missing = account.AccountId == carrier ? walletCoverage.MissingRates : [];
+                if (account.Reserved == 0m && account.FreeIsProven && missing.Count == 0)
+                {
+                    continue;
+                }
+
+                result.Add(new AccountReservation(wallet.WalletId, account.AccountId, account.CurrencyId, account.Reserved, account.FreeIsProven)
+                {
+                    MissingRates = missing,
+                });
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Free funds per given account after the coverage — the expense spill takes only free funds (Operations).</summary>

@@ -111,7 +111,18 @@ internal static class FinancialPlanResponseMapper
                     new FinancialPlanReserveReleaseResponse(
                         m.ReserveRelease.ToString(),
                         m.Releases.Select(r => new FinancialPlanReserveReleaseItemResponse(
-                            r.FundId.Value, r.AccountId.Value, A(r.Amount, m.CurrencyId.Value))).ToList()))).ToList(),
+                            r.FundId.Value, r.AccountId.Value, A(r.Amount, m.CurrencyId.Value))
+                        {
+                            AllocationId = r.AllocationId,
+                            PositionAmount = r.PositionAmount is { } nominal && r.PositionCurrencyId is { } currency
+                                ? new MoneyResponse(nominal.ToString(System.Globalization.CultureInfo.InvariantCulture), currency.Value)
+                                : null,
+                        }).ToList())
+                    {
+                        MissingRates = m.ReleaseMissingRates.Select(x => new ReserveMissingRateResponse(
+                            x.FromCurrencyId.Value, x.ToCurrencyId.Value,
+                            new MoneyResponse(x.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture), x.FromCurrencyId.Value))).ToList(),
+                    })).ToList(),
                 plan.Forecast.Days.Select(d => new FinancialPlanForecastDayResponse(
                     d.Date, M(d.Inflow), M(d.Outflow), M(d.BudgetOutflow), M(d.PlannedReserve), M(d.CashClose), M(d.ReservedClose), M(d.FreeClose),
                     d.IsCashNegative, d.IsFreeNegative, M(d.ReserveRelease))).ToList()),

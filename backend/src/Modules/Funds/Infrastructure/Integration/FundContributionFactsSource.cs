@@ -20,13 +20,15 @@ public sealed class FundContributionFactsSource(FundsDbContext dbContext) : IFun
         var reasons = FundReserveEntry.ContributionReasons;
         // Critic C2: a line is a debt contribution by the type of the fund at the time of the line (a Debt never has a loan link,
         // CHECK ck_funds_kind_debt_no_loan) — never by the current type, so a later type change does not rewrite closed months.
-        // #157: the lines of addressed positions (the scope of Reporting is per account); general positions come with #160.
+        // #160 (ADR-0032 §2): the lines of addressed and whole-wallet positions (the consumer scopes a whole-wallet line by its wallet).
+        // The releases by a linked payment and their undo are repayments, not contributions — not in ContributionReasons.
         var rows = await dbContext.FundReserveEntries.AsNoTracking()
-            .Where(e => e.BusinessDate >= @from && e.BusinessDate <= to && reasons.Contains(e.Reason) && e.AccountId != null)
+            .Where(e => e.BusinessDate >= @from && e.BusinessDate <= to && reasons.Contains(e.Reason))
             .OrderBy(e => e.BusinessDate).ThenBy(e => e.RecordedAt)
             .ToListAsync(cancellationToken);
-        return rows.Select(e => new FundReserveMovement(e.FundId, e.AccountId!.Value, e.CurrencyId, e.BusinessDate, e.Amount)
+        return rows.Select(e => new FundReserveMovement(e.FundId, e.AccountId, e.CurrencyId, e.BusinessDate, e.Amount)
         {
+            WalletId = e.WalletId,
             IsDebt = e.FundKind == FundKind.Debt,
             IsWithdrawal = e.Reason == FundReserveEntry.ManualRelease,
         }).ToList();

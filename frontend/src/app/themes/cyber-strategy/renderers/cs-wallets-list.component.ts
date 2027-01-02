@@ -7,9 +7,9 @@ import { CsSwatchComponent } from '../ui/cs-swatch.component';
 import { pulseOnMotionEvents } from '../ui/cs-pulse';
 
 /**
- * `wallets.list` — wallets as «плиты-узлы» of the resource network (mockup .ncard): cut-corner plates with the
- * wallet colour as a ringed hex swatch, node code, flags, balance, accounts of a multi-currency wallet, free/reserved
- * and warnings. Keeps the slot DOM contract (`data-wallet-id`, `.wallet-card__menu` with
+ * `wallets.list` — wallets as «плиты-узлы» of the resource network (mockup .ncard), compact rows since #163: cut-corner
+ * plates with the wallet colour as a ringed hex swatch, name with flags, node code, balance; accounts, free/reserved
+ * and warnings are in the detail panel of the selected row. Keeps the slot DOM contract (`data-wallet-id`, `.wallet-card__menu` with
  * `data-wallet-menu-trigger`) and the e2e class names (`wallet-card`, `wallet-card__balance`, …); forwards the
  * drag-to-transfer gestures. Amounts are the server texts.
  */

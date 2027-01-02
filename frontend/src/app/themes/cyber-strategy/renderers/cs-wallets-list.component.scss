@@ -1,5 +1,8 @@
 @use '../ui/cs' as cs;
 
+/* `wallets.list` of Cyber Strategy (#163): the node plates as compact rows — hex swatch, node code, name with flags,
+   balance, «···»; a small cut corner, the amber edge of the selected row, the teal data pulse of a confirmed write. */
+
 :host {
   display: block;
   min-width: 0;
@@ -9,9 +12,10 @@
 @include cs.chips;
 
 .ngrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
+  container: cs-nodes / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -19,14 +23,16 @@
 
 .ncard {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 12px 14px;
+  min-height: 52px;
+  padding: 6px 6px 6px 12px;
   border: 1px solid var(--cs-line);
   background: linear-gradient(160deg, rgba(22, 48, 57, .95), rgba(11, 25, 30, .95));
-  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
   transition: border-color var(--lw-motion-fast) ease-out, opacity var(--lw-motion-fast) ease-out;
   touch-action: pan-y;
   user-select: none;
@@ -37,9 +43,9 @@
     position: absolute;
     right: 0;
     top: 0;
-    width: 20px;
-    height: 20px;
-    background: linear-gradient(225deg, var(--cs-line-2) 0 10px, transparent 10px);
+    width: 14px;
+    height: 14px;
+    background: linear-gradient(225deg, var(--cs-line-2) 0 7px, transparent 7px);
     pointer-events: none;
   }
 
@@ -54,10 +60,11 @@
 
 .ncard.is-sel {
   border-color: var(--cs-amber);
-  box-shadow: inset 0 0 0 1px var(--cs-amber);
+  box-shadow: inset 3px 0 0 var(--cs-amber), inset 0 0 0 1px var(--cs-amber);
+  background: linear-gradient(160deg, rgba(58, 52, 30, .9), rgba(11, 25, 30, .95));
 
   &::after {
-    background: linear-gradient(225deg, var(--cs-amber) 0 10px, transparent 10px);
+    background: linear-gradient(225deg, var(--cs-amber) 0 7px, transparent 7px);
   }
 }
 
@@ -85,35 +92,22 @@
   box-shadow: inset 0 0 0 2px rgba(255, 107, 129, .6);
 }
 
-.nc-head {
+.nc-t {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 8px;
   min-width: 0;
 }
 
-.nc-t {
-  flex: 1;
-  min-width: 0;
-
-  h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  p {
-    margin: 0;
-    color: var(--lw-text-secondary);
-    font-size: 12px;
-  }
+.nc-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .wallet-card__link {
-  color: inherit;
+  color: var(--lw-text);
   text-decoration: none;
 
   &::after {
@@ -135,11 +129,24 @@
   }
 }
 
+.nc-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .nc-id {
   flex: none;
   font: 500 10px var(--cs-num);
   letter-spacing: .1em;
   color: var(--lw-text-muted);
+}
+
+.wallet-card__balance {
+  margin: 0;
+  font-size: 15px;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .wallet-card__menu {
@@ -166,131 +173,37 @@
   }
 }
 
-.nc-flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+@container cs-nodes (max-width: 440px) {
+  .ncard {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'sw main menu'
+      'sw bal menu';
+    row-gap: 2px;
+  }
 
-.nc-bal {
-  display: flex;
-  flex-direction: column;
+  cs-swatch {
+    grid-area: sw;
+  }
 
-  > span {
-    font-size: 11px;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    color: var(--lw-text-secondary);
+  .nc-t {
+    grid-area: main;
+  }
+
+  .nc-id {
+    display: none;
+  }
+
+  .wallet-card__balance {
+    grid-area: bal;
+    text-align: left;
+  }
+
+  .wallet-card__menu {
+    grid-area: menu;
   }
 }
 
-.wallet-card__balance {
-  margin: 0;
-  font-size: 22px;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.nc-accounts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 6px 0 0;
-  list-style: none;
-  border-top: 1px dashed var(--cs-line);
-
-  li {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 13px;
-  }
-
-  li.is-archived {
-    color: var(--lw-text-secondary);
-  }
-}
-
-.nc-acc-code {
-  font-family: var(--cs-num);
-  color: var(--lw-text-secondary);
-}
-
-.nc-dl {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 0;
-  padding-top: 8px;
-  border-top: 1px dashed var(--cs-line);
-
-  dt {
-    display: flex;
-    align-items: center;
-    font-size: 11.5px;
-    color: var(--lw-text-secondary);
-    white-space: nowrap;
-  }
-
-  dd {
-    margin: 0;
-    font-size: 13.5px;
-  }
-}
-
-.dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-}
-
-.dot--free {
-  background: var(--cs-teal);
-}
-
-.dot--res {
-  background: var(--cs-violet);
-}
-
-.nc-warn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12px;
-  color: var(--cs-warn);
-}
-
-.nc-warn--danger {
-  color: var(--cs-danger);
-}
-
-.nc-drop {
-  margin: 0;
-  font: 500 11px var(--cs-num);
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--cs-teal);
-}
-
-.ncard.is-drop-blocked .nc-drop {
-  color: var(--cs-danger);
-}
-
-@media (max-width: 767px) {
-  .ngrid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .nc-menu {
-    width: 44px;
-    height: 44px;
-  }
-}
 
 /* Theme transition at «full»: plates deploy in sequence (≤ 420 ms). */
 :host-context([data-motion='full']) .ncard {

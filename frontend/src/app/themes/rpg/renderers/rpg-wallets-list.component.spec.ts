@@ -50,8 +50,9 @@ describe('RpgWalletsListComponent', () => {
     expect(card?.querySelector('.wallet-card__menu [data-wallet-menu-trigger="w-main"]')).not.toBeNull();
     const text = host.textContent ?? '';
     expect(text).toContain('6 120.75 USD');
-    expect(text).toContain('2 920.75 USD');
-    expect(text).toContain('3 200.00 USD');
+    // #163: compact row — reserve/free live in the detail panel, not in the row.
+    expect(text).not.toContain('2 920.75 USD');
+    expect(text).not.toContain('3 200.00 USD');
     expect(text).toContain('Основной');
   });
 

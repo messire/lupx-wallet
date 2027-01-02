@@ -7,6 +7,10 @@
 - Проверка (ng serve + Playwright с моками API): 8 тем × 1440/768/390 — без горизонтальной прокрутки, перекрытия нижней навигацией; при 1440×900 кнопка сохранения видна целиком для расхода и дохода, в том числе с ошибками валидации; смена всех 8 тем сохраняет черновик формы. Снимки — `issues162-165/b162/`.
 - Тесты: `dashboard-page.component.spec.ts` — блок «issue #162» (ячейки и модификаторы сетки, слоты `dashboard.position`/`dashboard.daily`, 8 ссылок по порядку, состояния без основного/активных кошельков).
 - Документация: `docs/design/v2/02-dashboard.md`, `05-responsive-and-interactions.md`, `docs/design/v3/03-theme-system.md`, `docs/design/v3/themes/ronin.md`.
+## CI: пилот шардирования e2e (#174, 2027-01-02)
+
+- **Что сделано.** Job `e2e` в `.github/workflows/ci.yml` разбит на матрицу `e2e-shard` (`shard: [1, 2, 3]`, `fail-fast: false`): каждый шард — отдельный runner со своим сервисом Postgres, своим процессом backend и своими управляемыми часами (`E2E__ControllableClock`), Playwright запускается с `--shard=N/3` (при `fullyParallel: false` Playwright делит по spec-файлам, каждый тест попадает ровно в один шард). Отчёт и скриншоты — отдельный артефакт `playwright-report-shard-N`. Итоговый job с прежним именем «Browser smoke tests (Playwright)» зависит от всех шардов и падает, если хотя бы один не прошёл.
+- **Замеры и сравнение** — `/mnt/project-files/issue174/ci-pilot.md` (вне репозитория) и описание PR.
 
 ## Issue #167 — интеграционный API, только чтение (2027-01-01)
 

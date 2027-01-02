@@ -70,6 +70,10 @@ export interface FinancialPlanCoverageReason {
   rateCurrencyId: string | null;
   planId: string | null;
   entryId: string | null;
+  /** #160: the other side of a reserve pair without a rate (ReserveRateMissing / ReserveReleaseRateMissing); null otherwise. */
+  rateToCurrencyId?: string | null;
+  /** #160: the amount the missing rate leaves unvalued, in `rateCurrencyId`; null otherwise. */
+  amount?: Money | null;
 }
 
 export interface FinancialPlanMetricCoverage {
@@ -293,6 +297,17 @@ export interface FinancialPlanReserveRelease {
   fundId: string;
   accountId: string;
   amount: FinancialPlanAmount;
+  /** #160: the released reserve position and the nominal released in its currency. */
+  allocationId?: string | null;
+  positionAmount?: Money | null;
+}
+
+/** #160: a reserve pair without a rate and the unvalued amount in `fromCurrencyId` (ADR-0032 §3–§4). */
+export interface ReserveMissingRate {
+  fromCurrencyId: string;
+  toCurrencyId: string;
+  amount: Money;
+  walletId: string | null;
 }
 
 export interface FinancialPlanForecastMovement {
@@ -314,6 +329,8 @@ export interface FinancialPlanForecastMovement {
   reserveRelease: {
     status: FinancialPlanReserveReleaseStatus;
     releases: FinancialPlanReserveRelease[];
+    /** #160: pairs without a rate of this release — an incomplete estimate, the reserve is not released. */
+    missingRates?: ReserveMissingRate[];
   };
 }
 

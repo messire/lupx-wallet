@@ -5536,7 +5536,7 @@ components:
       description: >
         Суммы кошелька — в валюте отображения по последним известным курсам (счета без курса
         не входят, excludedAccountIds); по счетам — accounts[] в валюте счёта.
-      required: [walletId, displayCurrencyId, includeInTotal, isPrimary, balance, reserved, free, deficit, accounts, excludedAccountIds]
+      required: [walletId, displayCurrencyId, includeInTotal, isPrimary, balance, reserved, free, deficit, accounts, excludedAccountIds, reserveMissingRates]
       properties:
         walletId: { type: string, format: uuid }
         displayCurrencyId: { type: string, format: uuid }
@@ -5548,9 +5548,26 @@ components:
         deficit: { $ref: "#/components/schemas/Money", description: "Сумма дефицитов счетов в валюте отображения." }
         accounts: { type: array, items: { $ref: "#/components/schemas/AccountFreeFunds" } }
         excludedAccountIds: { type: array, items: { type: string, format: uuid } }
+        reserveMissingRates:
+          type: array
+          description: >
+            #160 (ADR-0032 §3): пары валют без курса в покрытии резервов кошелька и затронутая сумма (в fromCurrencyId).
+            Такой резерв не нулевой: reserved — нижняя граница, free — верхняя. Пусто, если все курсы есть.
+          items: { $ref: "#/components/schemas/ReportingReserveMissingRate" }
+    ReportingReserveMissingRate:
+      type: object
+      description: >
+        #160: пара без курса в покрытии резервов (ADR-0032 §3) или в прогнозном освобождении (§4) и затронутая сумма
+        в валюте fromCurrencyId. walletId — кошелёк (в free-funds), в прогнозе — null.
+      required: [fromCurrencyId, toCurrencyId, amount, walletId]
+      properties:
+        fromCurrencyId: { type: string, format: uuid }
+        toCurrencyId: { type: string, format: uuid }
+        amount: { $ref: "#/components/schemas/Money" }
+        walletId: { type: [string, "null"], format: uuid }
     FreeFunds:
       type: object
-      required: [actualAmount, reservedAmount, freeAmount, deficitAmount, ratesAsOfDate, rateSource, rates, excludedWallets, excludedAccounts, wallets]
+      required: [actualAmount, reservedAmount, freeAmount, deficitAmount, ratesAsOfDate, rateSource, rates, excludedWallets, excludedAccounts, wallets, reserveMissingRates]
       properties:
         actualAmount: { $ref: "#/components/schemas/Money" }
         reservedAmount: { $ref: "#/components/schemas/Money" }
@@ -5565,6 +5582,10 @@ components:
           type: array
           description: Все кошельки (сначала основной), суммы в валюте отображения кошелька.
           items: { $ref: "#/components/schemas/WalletFreeFunds" }
+        reserveMissingRates:
+          type: array
+          description: "#160: пары без курса в покрытии резервов кошельков сводки (область «в общей сумме»); сводка reserved/free неполная."
+          items: { $ref: "#/components/schemas/ReportingReserveMissingRate" }
     UpcomingPayment:
       type: object
       required: [kind, date, isOverdue, amount, convertedAmount]
@@ -5865,7 +5886,7 @@ components:
         Limitation — штатное ограничение модели, действий не требует (история резервов не хранится, будущий период
         не сверяется) и предупреждением не является. scope: Metric — показатель целиком (значение на конец периода);
         Start — только значение на начало периода.
-      required: [code, kind, scope, text, exclusionIds, rateCurrencyId, planId, entryId]
+      required: [code, kind, scope, text, exclusionIds, rateCurrencyId, planId, entryId, rateToCurrencyId, amount]
       properties:
         code:
           type: string
@@ -5873,7 +5894,9 @@ components:
             Устойчивый код: RateMissing, ForecastIncomplete, ReserveHistoryNotStored, FutureNotReconciled, LoanUnscheduled,
             UnassignedPlans, PlanConflict, AssignmentRateMissing, DebtBudgetRateMissing, BudgetRateMissing, BudgetsOverlap,
             LoanWithoutExpenseType, PossibleLoanDuplicate, ReserveReleaseAccountUnknown, RowsNotReconciled, ItemUnavailable,
-            DirectionUnknown, Other. Список может расширяться.
+            DirectionUnknown, ReserveRateMissing (#160: пара без курса в покрытии резервов сейчас — резерв не нулевой),
+            ReserveReleaseRateMissing (#160: пара без курса в прогнозном освобождении — резерв не освобождается), Other.
+            Список может расширяться.
         kind: { type: string, enum: [Problem, RateMissing, Derived, Limitation] }
         scope: { type: string, enum: [Metric, Start] }
         text: { type: string }
@@ -5881,6 +5904,8 @@ components:
         rateCurrencyId: { type: [string, "null"], format: uuid, description: "Валюта без курса к валюте расчёта, когда причина — не исключение (назначение плана)." }
         planId: { type: [string, "null"], format: uuid, description: "Сохранённый план, к статье которого относится причина." }
         entryId: { type: [string, "null"], format: uuid, description: "Статья плана (sourceId)." }
+        rateToCurrencyId: { type: [string, "null"], format: uuid, description: "#160: вторая валюта пары без курса (rateCurrencyId → rateToCurrencyId) для ReserveRateMissing / ReserveReleaseRateMissing; иначе null." }
+        amount: { $ref: "#/components/schemas/NullableMoney", description: "#160: затронутая сумма в валюте rateCurrencyId для ReserveRateMissing / ReserveReleaseRateMissing; иначе null." }
     FinancialPlanScheduleTotals:
       type: object
       description: >
@@ -6161,7 +6186,7 @@ components:
         amount: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Остаток к исполнению, без знака; оценка Latest." }
         reserveRelease:
           type: object
-          required: [status, releases]
+          required: [status, releases, missingRates]
           properties:
             status:
               type: string
@@ -6177,14 +6202,25 @@ components:
                 быть 0). Фонд связан с платежом, если к дате платежа у него есть аллокация или открытый плановый резерв.
             releases:
               type: array
-              description: Освобождения по фондам на счёте платежа (только при Released); reserved ↓ и free ↑ на projectionDate.
+              description: >
+                Освобождения по позициям фондов (только при Released); reserved ↓ и free ↑ на projectionDate. #160: правило
+                факта ADR-0032 §4 (PaymentReleasePlanner) по виртуальным позициям — сначала адресные на счёте платежа, затем
+                общие позиции кошелька; курсы — текущие (Latest) из одного набора курсов плана.
               items:
                 type: object
-                required: [fundId, accountId, amount]
+                required: [fundId, accountId, amount, allocationId, positionAmount]
                 properties:
                   fundId: { type: string, format: uuid }
                   accountId: { type: string, format: uuid }
                   amount: { $ref: "#/components/schemas/FinancialPlanAmount", description: "Освобождённая сумма в валюте счёта и её оценка Latest." }
+                  allocationId: { type: [string, "null"], format: uuid, description: "#160: освобождаемая позиция резерва." }
+                  positionAmount: { $ref: "#/components/schemas/NullableMoney", description: "#160: освобождённый номинал в валюте позиции." }
+            missingRates:
+              type: array
+              description: >
+                #160: пары без курса для освобождения этим платежом и сумма платежа — неполная оценка: резерв не
+                освобождается (не ложный ноль), ReservedBalance/FreeBalance — Partial с причиной ReserveReleaseRateMissing.
+              items: { $ref: "#/components/schemas/ReportingReserveMissingRate" }
     FinancialPlanForecastDay:
       type: object
       required: [date, inflow, outflow, budgetOutflow, plannedReserve, cashClose, reservedClose, freeClose, isCashNegative, isFreeNegative, reserveRelease]

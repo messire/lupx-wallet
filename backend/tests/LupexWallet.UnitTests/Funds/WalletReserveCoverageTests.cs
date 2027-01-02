@@ -277,6 +277,18 @@ public sealed class WalletReserveCoverageTests
     }
 
     [Fact]
+    public void MissingRate_GeneralPositionOnlyToThePrimaryCurrency_IsReportedOnce()
+    {
+        var general = General(Eur, 100m);
+
+        var coverage = Cover(Rates(eurUsd: null), [Account(UsdAccount, Usd, 1000m)], general);
+
+        coverage.MissingRates.Should().Equal(new MissingCoverageRate(Eur, Usd, 100m));
+        coverage.GeneralDeficit.Should().Be(0m, "an unvalued rest is reported as a missing rate, not as a valued deficit");
+        coverage.Account(UsdAccount)!.FreeIsProven.Should().BeFalse();
+    }
+
+    [Fact]
     public void SameCurrency_NeedsNoRateAtAll()
     {
         var coverage = Cover(CoverageRates.None, [Account(UsdAccount, Usd, 100m)], Addressed(UsdAccount, Usd, 30m), Addressed(UsdAccount, Usd, 20m));

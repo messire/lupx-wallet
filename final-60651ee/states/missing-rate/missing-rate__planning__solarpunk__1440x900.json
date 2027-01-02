@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__planning__solarpunk__1440x900",
+  "state": "missing-rate",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "solarpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__planning__solarpunk__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 673,
+        "bottom": 801,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 673,
+        "bottom": 801,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 673,
+        "bottom": 801,
+        "fullyVisible": true
+      },
+      "min-free": {
+        "top": 673,
+        "bottom": 801,
+        "fullyVisible": true
+      },
+      "chartStart": {
+        "top": 934,
+        "bottom": 1154,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

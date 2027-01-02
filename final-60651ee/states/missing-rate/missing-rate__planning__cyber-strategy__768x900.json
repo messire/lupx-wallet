@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__planning__cyber-strategy__768x900",
+  "state": "missing-rate",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "cyber-strategy",
+  "width": 768,
+  "height": 900,
+  "screenshot": "missing-rate__planning__cyber-strategy__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 752,
+        "bottom": 838,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 752,
+        "bottom": 838,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 846,
+        "bottom": 954,
+        "fullyVisible": false
+      },
+      "min-free": {
+        "top": 846,
+        "bottom": 954,
+        "fullyVisible": false
+      },
+      "chartStart": {
+        "top": 1074,
+        "bottom": 1310,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

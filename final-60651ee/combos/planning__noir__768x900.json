@@ -1,0 +1,55 @@
+{
+  "id": "planning__noir__768x900",
+  "route": "planning",
+  "theme": "noir",
+  "width": 768,
+  "height": 900,
+  "screenshot": "planning__noir__768x900.png",
+  "reconciled": {
+    "freeNow": "185189911.4200",
+    "netFlow": "1450",
+    "freeEnd": "185190503.92000000",
+    "minFree": "185189825.67000001",
+    "from": "2027-01-01",
+    "to": "2027-01-31"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 352,
+        "bottom": 443,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 352,
+        "bottom": 443,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 451,
+        "bottom": 542,
+        "fullyVisible": true
+      },
+      "min-free": {
+        "top": 451,
+        "bottom": 542,
+        "fullyVisible": true
+      },
+      "chartStart": {
+        "top": 687,
+        "bottom": 907,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

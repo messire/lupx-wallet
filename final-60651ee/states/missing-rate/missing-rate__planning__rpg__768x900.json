@@ -1,0 +1,49 @@
+{
+  "id": "missing-rate__planning__rpg__768x900",
+  "state": "missing-rate",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "rpg",
+  "width": 768,
+  "height": 900,
+  "screenshot": "missing-rate__planning__rpg__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 762,
+        "bottom": 852,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 762,
+        "bottom": 852,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 860,
+        "bottom": 973,
+        "fullyVisible": false
+      },
+      "min-free": {
+        "top": 860,
+        "bottom": 973,
+        "fullyVisible": false
+      },
+      "chartStart": {
+        "top": 1111,
+        "bottom": 1301,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

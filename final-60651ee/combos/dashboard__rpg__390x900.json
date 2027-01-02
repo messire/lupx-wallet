@@ -1,0 +1,36 @@
+{
+  "id": "dashboard__rpg__390x900",
+  "route": "dashboard",
+  "theme": "rpg",
+  "width": 390,
+  "height": 900,
+  "screenshot": "dashboard__rpg__390x900.png",
+  "reconciled": {
+    "freeEnd": "185190503.92000000",
+    "available": "857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1470,
+        "bottom": 1514,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 591,
+        "bottom": 655,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

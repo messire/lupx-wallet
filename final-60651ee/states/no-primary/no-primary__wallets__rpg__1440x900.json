@@ -1,0 +1,39 @@
+{
+  "id": "no-primary__wallets__rpg__1440x900",
+  "state": "no-primary",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "rpg",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "no-primary__wallets__rpg__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 233,
+        "bottom": 285,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 197,
+        "bottom": 221,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 415,
+        "bottom": 459,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

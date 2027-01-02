@@ -1,0 +1,39 @@
+{
+  "id": "no-primary__wallets__solarpunk__1440x900",
+  "state": "no-primary",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "solarpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "no-primary__wallets__solarpunk__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 229,
+        "bottom": 286,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 194,
+        "bottom": 217,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 416,
+        "bottom": 463,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

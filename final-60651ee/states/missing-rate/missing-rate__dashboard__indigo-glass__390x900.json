@@ -1,0 +1,34 @@
+{
+  "id": "missing-rate__dashboard__indigo-glass__390x900",
+  "state": "missing-rate",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "indigo-glass",
+  "width": 390,
+  "height": 900,
+  "screenshot": "missing-rate__dashboard__indigo-glass__390x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1418,
+        "bottom": 1462,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 625,
+        "bottom": 689,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

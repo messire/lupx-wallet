@@ -1,0 +1,694 @@
+{
+  "config": {
+    "argv": [
+      "/opt/node22/bin/node",
+      "/home/user/wt-final/frontend/node_modules/.bin/playwright",
+      "test",
+      "e2e/layout-state-no-primary.spec.ts",
+      "--retries=0",
+      "--reporter=list,json"
+    ],
+    "configFile": "/home/user/wt-final/frontend/playwright.config.ts",
+    "rootDir": "/home/user/wt-final/frontend/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/user/wt-final/frontend/e2e/screenshots",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/home/user/wt-final/frontend/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "layout-state-no-primary.spec.ts",
+      "file": "layout-state-no-primary.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "нет основного кошелька, тема indigo-glass: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9502,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__indigo-glass__1440x900",
+                      "duration": 1228
+                    },
+                    {
+                      "title": "no-primary__dashboard__indigo-glass__768x900",
+                      "duration": 910
+                    },
+                    {
+                      "title": "no-primary__dashboard__indigo-glass__390x900",
+                      "duration": 867
+                    },
+                    {
+                      "title": "no-primary__wallets__indigo-glass__1440x900",
+                      "duration": 1113
+                    },
+                    {
+                      "title": "no-primary__wallets__indigo-glass__768x900",
+                      "duration": 999
+                    },
+                    {
+                      "title": "no-primary__wallets__indigo-glass__390x900",
+                      "duration": 802
+                    },
+                    {
+                      "title": "no-primary__planning__indigo-glass__1440x900",
+                      "duration": 1065
+                    },
+                    {
+                      "title": "no-primary__planning__indigo-glass__768x900",
+                      "duration": 915
+                    },
+                    {
+                      "title": "no-primary__planning__indigo-glass__390x900",
+                      "duration": 649
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:26:30.504Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-1e5873be82bd16c0d39e",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема cyberpunk: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8022,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__cyberpunk__1440x900",
+                      "duration": 1036
+                    },
+                    {
+                      "title": "no-primary__dashboard__cyberpunk__768x900",
+                      "duration": 767
+                    },
+                    {
+                      "title": "no-primary__dashboard__cyberpunk__390x900",
+                      "duration": 663
+                    },
+                    {
+                      "title": "no-primary__wallets__cyberpunk__1440x900",
+                      "duration": 804
+                    },
+                    {
+                      "title": "no-primary__wallets__cyberpunk__768x900",
+                      "duration": 770
+                    },
+                    {
+                      "title": "no-primary__wallets__cyberpunk__390x900",
+                      "duration": 778
+                    },
+                    {
+                      "title": "no-primary__planning__cyberpunk__1440x900",
+                      "duration": 915
+                    },
+                    {
+                      "title": "no-primary__planning__cyberpunk__768x900",
+                      "duration": 755
+                    },
+                    {
+                      "title": "no-primary__planning__cyberpunk__390x900",
+                      "duration": 683
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:26:42.627Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-fde4e257321171ae9d62",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема rpg: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10198,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__rpg__1440x900",
+                      "duration": 1132
+                    },
+                    {
+                      "title": "no-primary__dashboard__rpg__768x900",
+                      "duration": 981
+                    },
+                    {
+                      "title": "no-primary__dashboard__rpg__390x900",
+                      "duration": 968
+                    },
+                    {
+                      "title": "no-primary__wallets__rpg__1440x900",
+                      "duration": 1258
+                    },
+                    {
+                      "title": "no-primary__wallets__rpg__768x900",
+                      "duration": 975
+                    },
+                    {
+                      "title": "no-primary__wallets__rpg__390x900",
+                      "duration": 1020
+                    },
+                    {
+                      "title": "no-primary__planning__rpg__1440x900",
+                      "duration": 1104
+                    },
+                    {
+                      "title": "no-primary__planning__rpg__768x900",
+                      "duration": 876
+                    },
+                    {
+                      "title": "no-primary__planning__rpg__390x900",
+                      "duration": 841
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:26:50.669Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-b5a880a34c45eadc3056",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема cyber-strategy: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9784,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__cyber-strategy__1440x900",
+                      "duration": 1352
+                    },
+                    {
+                      "title": "no-primary__dashboard__cyber-strategy__768x900",
+                      "duration": 931
+                    },
+                    {
+                      "title": "no-primary__dashboard__cyber-strategy__390x900",
+                      "duration": 849
+                    },
+                    {
+                      "title": "no-primary__wallets__cyber-strategy__1440x900",
+                      "duration": 1141
+                    },
+                    {
+                      "title": "no-primary__wallets__cyber-strategy__768x900",
+                      "duration": 986
+                    },
+                    {
+                      "title": "no-primary__wallets__cyber-strategy__390x900",
+                      "duration": 920
+                    },
+                    {
+                      "title": "no-primary__planning__cyber-strategy__1440x900",
+                      "duration": 1010
+                    },
+                    {
+                      "title": "no-primary__planning__cyber-strategy__768x900",
+                      "duration": 858
+                    },
+                    {
+                      "title": "no-primary__planning__cyber-strategy__390x900",
+                      "duration": 789
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:27:00.880Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-c4712bb899a4378b523b",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема ronin: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10516,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__ronin__1440x900",
+                      "duration": 1398
+                    },
+                    {
+                      "title": "no-primary__dashboard__ronin__768x900",
+                      "duration": 985
+                    },
+                    {
+                      "title": "no-primary__dashboard__ronin__390x900",
+                      "duration": 864
+                    },
+                    {
+                      "title": "no-primary__wallets__ronin__1440x900",
+                      "duration": 1498
+                    },
+                    {
+                      "title": "no-primary__wallets__ronin__768x900",
+                      "duration": 1157
+                    },
+                    {
+                      "title": "no-primary__wallets__ronin__390x900",
+                      "duration": 931
+                    },
+                    {
+                      "title": "no-primary__planning__ronin__1440x900",
+                      "duration": 1082
+                    },
+                    {
+                      "title": "no-primary__planning__ronin__768x900",
+                      "duration": 946
+                    },
+                    {
+                      "title": "no-primary__planning__ronin__390x900",
+                      "duration": 785
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:27:10.676Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-5bf609bf10a2af0336e8",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема corsair: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10008,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__corsair__1440x900",
+                      "duration": 1463
+                    },
+                    {
+                      "title": "no-primary__dashboard__corsair__768x900",
+                      "duration": 1011
+                    },
+                    {
+                      "title": "no-primary__dashboard__corsair__390x900",
+                      "duration": 943
+                    },
+                    {
+                      "title": "no-primary__wallets__corsair__1440x900",
+                      "duration": 1213
+                    },
+                    {
+                      "title": "no-primary__wallets__corsair__768x900",
+                      "duration": 846
+                    },
+                    {
+                      "title": "no-primary__wallets__corsair__390x900",
+                      "duration": 900
+                    },
+                    {
+                      "title": "no-primary__planning__corsair__1440x900",
+                      "duration": 1147
+                    },
+                    {
+                      "title": "no-primary__planning__corsair__768x900",
+                      "duration": 838
+                    },
+                    {
+                      "title": "no-primary__planning__corsair__390x900",
+                      "duration": 761
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:27:21.205Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-5f59852c2de45965cb36",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема solarpunk: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8577,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__solarpunk__1440x900",
+                      "duration": 1124
+                    },
+                    {
+                      "title": "no-primary__dashboard__solarpunk__768x900",
+                      "duration": 931
+                    },
+                    {
+                      "title": "no-primary__dashboard__solarpunk__390x900",
+                      "duration": 809
+                    },
+                    {
+                      "title": "no-primary__wallets__solarpunk__1440x900",
+                      "duration": 1021
+                    },
+                    {
+                      "title": "no-primary__wallets__solarpunk__768x900",
+                      "duration": 904
+                    },
+                    {
+                      "title": "no-primary__wallets__solarpunk__390x900",
+                      "duration": 843
+                    },
+                    {
+                      "title": "no-primary__planning__solarpunk__1440x900",
+                      "duration": 849
+                    },
+                    {
+                      "title": "no-primary__planning__solarpunk__768x900",
+                      "duration": 672
+                    },
+                    {
+                      "title": "no-primary__planning__solarpunk__390x900",
+                      "duration": 654
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:27:31.231Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-5d1ad10bd177458becab",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька, тема noir: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9767,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "no-primary__dashboard__noir__1440x900",
+                      "duration": 1237
+                    },
+                    {
+                      "title": "no-primary__dashboard__noir__768x900",
+                      "duration": 1009
+                    },
+                    {
+                      "title": "no-primary__dashboard__noir__390x900",
+                      "duration": 960
+                    },
+                    {
+                      "title": "no-primary__wallets__noir__1440x900",
+                      "duration": 1130
+                    },
+                    {
+                      "title": "no-primary__wallets__noir__768x900",
+                      "duration": 1062
+                    },
+                    {
+                      "title": "no-primary__wallets__noir__390x900",
+                      "duration": 885
+                    },
+                    {
+                      "title": "no-primary__planning__noir__1440x900",
+                      "duration": 1025
+                    },
+                    {
+                      "title": "no-primary__planning__noir__768x900",
+                      "duration": 844
+                    },
+                    {
+                      "title": "no-primary__planning__noir__390x900",
+                      "duration": 767
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:27:39.822Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-84e2d8a97ec3f20bf23a",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 93,
+          "column": 7
+        },
+        {
+          "title": "нет основного кошелька: ровно 72 сочетания, без отклонений раскладки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1185,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T14:27:49.600Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "ced9b5020f925a7e5f3c-079b41253067d5f2070f",
+          "file": "layout-state-no-primary.spec.ts",
+          "line": 101,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2027-01-02T14:26:29.870Z",
+    "duration": 81110.11899999999,
+    "expected": 9,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -1,0 +1,20 @@
+commit 60651ee8ae9bea6dc2521ccb997ce2edab33590b start 2027-01-02T14:23:45Z
+== layout-matrix 2027-01-02T14:23:45Z
+exit 0 ;  15 passed (1.5m);
+== layout-state-no-primary 2027-01-02T14:26:28Z
+exit 0 ;  9 passed (1.4m);
+== layout-state-empty 2027-01-02T14:29:01Z
+exit 0 ;  9 passed (1.3m);
+== layout-state-missing-rate 2027-01-02T14:31:27Z
+exit 0 ;  9 passed (1.1m);
+== wallets-layout 2027-01-02T14:33:41Z
+exit 0 ;  12 passed (56.8s);
+== wallet-card-menu 2027-01-02T14:35:50Z
+exit 0 ;  7 passed (28.3s);
+== context-menus 2027-01-02T14:37:29Z
+exit 0 ;  5 passed (15.8s);
+== wallet-drag-transfer 2027-01-02T14:38:56Z
+exit 0 ;  20 passed (1.4m);
+== wallet-reserves 2027-01-02T14:41:33Z
+exit 0 ;  5 passed (44.8s);
+end 2027-01-02T14:43:29Z

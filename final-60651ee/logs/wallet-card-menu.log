@@ -1,0 +1,12 @@
+
+Running 7 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/wallet-card-menu.spec.ts:8:5 › opens via mouse click, closes via Escape, and returns focus to the trigger (3.9s)
+  ✓  2 [chromium] › e2e/wallet-card-menu.spec.ts:28:5 › opens via keyboard (Enter and Space) on the trigger (2.6s)
+  ✓  3 [chromium] › e2e/wallet-card-menu.spec.ts:47:5 › a click outside closes the menu; only one menu is open at a time (10.5s)
+  ✓  4 [chromium] › e2e/wallet-card-menu.spec.ts:88:5 › a click on the trigger or inside the popover does not dismiss it as an outside click (2.9s)
+  ✓  5 [chromium] › e2e/wallet-card-menu.spec.ts:104:5 › "Изменить" closes the menu and moves focus into the edit form's first field (2.7s)
+  ✓  6 [chromium] › e2e/wallet-card-menu.spec.ts:118:5 › "Удалить" closes the menu, opens the confirm dialog, and focus returns to the trigger once that dialog is cancelled (2.7s)
+  ✓  7 [chromium] › e2e/wallet-card-menu.spec.ts:139:5 › does not offer "Сделать основным" for the wallet that is already primary (1.8s)
+
+  7 passed (28.3s)

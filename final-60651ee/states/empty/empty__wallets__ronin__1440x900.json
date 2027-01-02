@@ -1,0 +1,26 @@
+{
+  "id": "empty__wallets__ronin__1440x900",
+  "state": "empty",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "ronin",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "empty__wallets__ronin__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

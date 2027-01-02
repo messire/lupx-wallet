@@ -1,0 +1,44 @@
+{
+  "id": "missing-rate__wallets__ronin__1440x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "ronin",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__ronin__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 425,
+        "bottom": 477,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 483,
+        "bottom": 535,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 390,
+        "bottom": 413,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 641,
+        "bottom": 689,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

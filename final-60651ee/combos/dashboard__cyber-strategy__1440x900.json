@@ -1,0 +1,36 @@
+{
+  "id": "dashboard__cyber-strategy__1440x900",
+  "route": "dashboard",
+  "theme": "cyber-strategy",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "dashboard__cyber-strategy__1440x900.png",
+  "reconciled": {
+    "freeEnd": "185190503.92000000",
+    "available": "857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 624,
+        "bottom": 660,
+        "fullyVisible": true
+      },
+      "dailyLimit": {
+        "top": 507,
+        "bottom": 563,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

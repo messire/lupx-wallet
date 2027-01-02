@@ -1,0 +1,44 @@
+{
+  "id": "missing-rate__wallets__noir__1440x900",
+  "state": "missing-rate",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "noir",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "missing-rate__wallets__noir__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 381,
+        "bottom": 433,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 439,
+        "bottom": 491,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 345,
+        "bottom": 369,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 586,
+        "bottom": 631,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

@@ -1,0 +1,1969 @@
+{
+  "issue": 165,
+  "state": "empty",
+  "generatedAt": "2027-01-02T14:30:16.653Z",
+  "commit": "60651ee8ae9bea6dc2521ccb997ce2edab33590b",
+  "themes": [
+    "indigo-glass",
+    "cyberpunk",
+    "rpg",
+    "cyber-strategy",
+    "ronin",
+    "corsair",
+    "solarpunk",
+    "noir"
+  ],
+  "sizes": [
+    "1440x900",
+    "768x900",
+    "390x900"
+  ],
+  "count": 72,
+  "withProblems": 0,
+  "combinations": [
+    {
+      "id": "empty__dashboard__indigo-glass__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "indigo-glass",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__indigo-glass__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__indigo-glass__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "indigo-glass",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__indigo-glass__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__indigo-glass__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "indigo-glass",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__indigo-glass__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__cyberpunk__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "cyberpunk",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__cyberpunk__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__cyberpunk__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "cyberpunk",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__cyberpunk__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__cyberpunk__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "cyberpunk",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__cyberpunk__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__rpg__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "rpg",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__rpg__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__rpg__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "rpg",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__rpg__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__rpg__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "rpg",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__rpg__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__cyber-strategy__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "cyber-strategy",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__cyber-strategy__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__cyber-strategy__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "cyber-strategy",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__cyber-strategy__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__cyber-strategy__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "cyber-strategy",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__cyber-strategy__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__ronin__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "ronin",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__ronin__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__ronin__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "ronin",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__ronin__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__ronin__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "ronin",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__ronin__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__corsair__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "corsair",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__corsair__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__corsair__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "corsair",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__corsair__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__corsair__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "corsair",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__corsair__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__solarpunk__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "solarpunk",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__solarpunk__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__solarpunk__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "solarpunk",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__solarpunk__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__solarpunk__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "solarpunk",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__solarpunk__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__noir__1440x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "noir",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__dashboard__noir__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__noir__768x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "noir",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__dashboard__noir__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__dashboard__noir__390x900",
+      "state": "empty",
+      "route": "dashboard",
+      "path": "/dashboard",
+      "theme": "noir",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__dashboard__noir__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "quickSubmit": null,
+          "dailyLimit": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__indigo-glass__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "indigo-glass",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__indigo-glass__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__indigo-glass__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "indigo-glass",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__indigo-glass__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__indigo-glass__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "indigo-glass",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__indigo-glass__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__cyberpunk__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "cyberpunk",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__cyberpunk__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__cyberpunk__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "cyberpunk",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__cyberpunk__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__cyberpunk__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "cyberpunk",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__cyberpunk__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__rpg__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "rpg",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__rpg__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__rpg__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "rpg",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__rpg__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__rpg__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "rpg",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__rpg__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__cyber-strategy__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "cyber-strategy",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__cyber-strategy__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__cyber-strategy__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "cyber-strategy",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__cyber-strategy__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__cyber-strategy__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "cyber-strategy",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__cyber-strategy__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__ronin__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "ronin",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__ronin__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__ronin__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "ronin",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__ronin__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__ronin__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "ronin",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__ronin__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__corsair__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "corsair",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__corsair__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__corsair__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "corsair",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__corsair__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__corsair__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "corsair",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__corsair__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__solarpunk__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "solarpunk",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__solarpunk__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__solarpunk__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "solarpunk",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__solarpunk__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__solarpunk__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "solarpunk",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__solarpunk__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__noir__1440x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "noir",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__wallets__noir__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__noir__768x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "noir",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__wallets__noir__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__wallets__noir__390x900",
+      "state": "empty",
+      "route": "wallets",
+      "path": "/wallets",
+      "theme": "noir",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__wallets__noir__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "panelName": null,
+          "panelFree": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__indigo-glass__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "indigo-glass",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__indigo-glass__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__indigo-glass__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "indigo-glass",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__indigo-glass__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__indigo-glass__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "indigo-glass",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__indigo-glass__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__cyberpunk__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "cyberpunk",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__cyberpunk__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__cyberpunk__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "cyberpunk",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__cyberpunk__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__cyberpunk__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "cyberpunk",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__cyberpunk__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__rpg__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "rpg",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__rpg__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__rpg__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "rpg",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__rpg__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__rpg__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "rpg",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__rpg__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__cyber-strategy__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "cyber-strategy",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__cyber-strategy__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__cyber-strategy__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "cyber-strategy",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__cyber-strategy__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__cyber-strategy__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "cyber-strategy",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__cyber-strategy__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__ronin__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "ronin",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__ronin__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__ronin__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "ronin",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__ronin__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__ronin__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "ronin",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__ronin__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__corsair__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "corsair",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__corsair__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__corsair__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "corsair",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__corsair__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__corsair__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "corsair",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__corsair__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__solarpunk__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "solarpunk",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__solarpunk__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__solarpunk__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "solarpunk",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__solarpunk__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__solarpunk__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "solarpunk",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__solarpunk__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__noir__1440x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "noir",
+      "width": 1440,
+      "height": 900,
+      "screenshot": "empty__planning__noir__1440x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__noir__768x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "noir",
+      "width": 768,
+      "height": 900,
+      "screenshot": "empty__planning__noir__768x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 768,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    },
+    {
+      "id": "empty__planning__noir__390x900",
+      "state": "empty",
+      "route": "planning",
+      "path": "/planning",
+      "theme": "noir",
+      "width": 390,
+      "height": 900,
+      "screenshot": "empty__planning__noir__390x900.png",
+      "measurements": {
+        "viewport": {
+          "width": 390,
+          "height": 900
+        },
+        "horizontalOverflow": 0,
+        "clipped": [],
+        "outsideViewport": [],
+        "overlaps": [],
+        "underFixedBars": [],
+        "firstScreen": {
+          "free-now": null,
+          "net-flow": null,
+          "free-end": null,
+          "min-free": null,
+          "chartStart": null
+        }
+      },
+      "problems": []
+    }
+  ]
+}

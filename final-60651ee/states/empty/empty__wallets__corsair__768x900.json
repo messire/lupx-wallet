@@ -1,0 +1,26 @@
+{
+  "id": "empty__wallets__corsair__768x900",
+  "state": "empty",
+  "route": "wallets",
+  "path": "/wallets",
+  "theme": "corsair",
+  "width": 768,
+  "height": 900,
+  "screenshot": "empty__wallets__corsair__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

@@ -1,0 +1,694 @@
+{
+  "config": {
+    "argv": [
+      "/opt/node22/bin/node",
+      "/home/user/wt-final/frontend/node_modules/.bin/playwright",
+      "test",
+      "e2e/layout-state-missing-rate.spec.ts",
+      "--retries=0",
+      "--reporter=list,json"
+    ],
+    "configFile": "/home/user/wt-final/frontend/playwright.config.ts",
+    "rootDir": "/home/user/wt-final/frontend/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/user/wt-final/frontend/e2e/screenshots",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/home/user/wt-final/frontend/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "layout-state-missing-rate.spec.ts",
+      "file": "layout-state-missing-rate.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "нет курса JPY, тема indigo-glass: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6994,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__indigo-glass__1440x900",
+                      "duration": 1019
+                    },
+                    {
+                      "title": "missing-rate__dashboard__indigo-glass__768x900",
+                      "duration": 691
+                    },
+                    {
+                      "title": "missing-rate__dashboard__indigo-glass__390x900",
+                      "duration": 549
+                    },
+                    {
+                      "title": "missing-rate__wallets__indigo-glass__1440x900",
+                      "duration": 839
+                    },
+                    {
+                      "title": "missing-rate__wallets__indigo-glass__768x900",
+                      "duration": 704
+                    },
+                    {
+                      "title": "missing-rate__wallets__indigo-glass__390x900",
+                      "duration": 513
+                    },
+                    {
+                      "title": "missing-rate__planning__indigo-glass__1440x900",
+                      "duration": 758
+                    },
+                    {
+                      "title": "missing-rate__planning__indigo-glass__768x900",
+                      "duration": 642
+                    },
+                    {
+                      "title": "missing-rate__planning__indigo-glass__390x900",
+                      "duration": 503
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:31:28.783Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-d9e3f0912fd2f0827342",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема cyberpunk: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6199,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__cyberpunk__1440x900",
+                      "duration": 804
+                    },
+                    {
+                      "title": "missing-rate__dashboard__cyberpunk__768x900",
+                      "duration": 555
+                    },
+                    {
+                      "title": "missing-rate__dashboard__cyberpunk__390x900",
+                      "duration": 551
+                    },
+                    {
+                      "title": "missing-rate__wallets__cyberpunk__1440x900",
+                      "duration": 662
+                    },
+                    {
+                      "title": "missing-rate__wallets__cyberpunk__768x900",
+                      "duration": 510
+                    },
+                    {
+                      "title": "missing-rate__wallets__cyberpunk__390x900",
+                      "duration": 530
+                    },
+                    {
+                      "title": "missing-rate__planning__cyberpunk__1440x900",
+                      "duration": 664
+                    },
+                    {
+                      "title": "missing-rate__planning__cyberpunk__768x900",
+                      "duration": 627
+                    },
+                    {
+                      "title": "missing-rate__planning__cyberpunk__390x900",
+                      "duration": 549
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:31:38.034Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-c9ac03bde1d4646c5ce8",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема rpg: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7437,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__rpg__1440x900",
+                      "duration": 986
+                    },
+                    {
+                      "title": "missing-rate__dashboard__rpg__768x900",
+                      "duration": 723
+                    },
+                    {
+                      "title": "missing-rate__dashboard__rpg__390x900",
+                      "duration": 717
+                    },
+                    {
+                      "title": "missing-rate__wallets__rpg__1440x900",
+                      "duration": 864
+                    },
+                    {
+                      "title": "missing-rate__wallets__rpg__768x900",
+                      "duration": 655
+                    },
+                    {
+                      "title": "missing-rate__wallets__rpg__390x900",
+                      "duration": 623
+                    },
+                    {
+                      "title": "missing-rate__planning__rpg__1440x900",
+                      "duration": 787
+                    },
+                    {
+                      "title": "missing-rate__planning__rpg__768x900",
+                      "duration": 712
+                    },
+                    {
+                      "title": "missing-rate__planning__rpg__390x900",
+                      "duration": 569
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:31:44.248Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-3553ae996248b34db8a2",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема cyber-strategy: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6950,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__cyber-strategy__1440x900",
+                      "duration": 1077
+                    },
+                    {
+                      "title": "missing-rate__dashboard__cyber-strategy__768x900",
+                      "duration": 636
+                    },
+                    {
+                      "title": "missing-rate__dashboard__cyber-strategy__390x900",
+                      "duration": 595
+                    },
+                    {
+                      "title": "missing-rate__wallets__cyber-strategy__1440x900",
+                      "duration": 811
+                    },
+                    {
+                      "title": "missing-rate__wallets__cyber-strategy__768x900",
+                      "duration": 573
+                    },
+                    {
+                      "title": "missing-rate__wallets__cyber-strategy__390x900",
+                      "duration": 528
+                    },
+                    {
+                      "title": "missing-rate__planning__cyber-strategy__1440x900",
+                      "duration": 803
+                    },
+                    {
+                      "title": "missing-rate__planning__cyber-strategy__768x900",
+                      "duration": 644
+                    },
+                    {
+                      "title": "missing-rate__planning__cyber-strategy__390x900",
+                      "duration": 536
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:31:51.697Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-31fd0fd79623ec8b79e3",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема ronin: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7760,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__ronin__1440x900",
+                      "duration": 981
+                    },
+                    {
+                      "title": "missing-rate__dashboard__ronin__768x900",
+                      "duration": 802
+                    },
+                    {
+                      "title": "missing-rate__dashboard__ronin__390x900",
+                      "duration": 655
+                    },
+                    {
+                      "title": "missing-rate__wallets__ronin__1440x900",
+                      "duration": 1081
+                    },
+                    {
+                      "title": "missing-rate__wallets__ronin__768x900",
+                      "duration": 731
+                    },
+                    {
+                      "title": "missing-rate__wallets__ronin__390x900",
+                      "duration": 565
+                    },
+                    {
+                      "title": "missing-rate__planning__ronin__1440x900",
+                      "duration": 827
+                    },
+                    {
+                      "title": "missing-rate__planning__ronin__768x900",
+                      "duration": 715
+                    },
+                    {
+                      "title": "missing-rate__planning__ronin__390x900",
+                      "duration": 549
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:31:58.661Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-8f5558a2321ef9b87843",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема corsair: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7968,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__corsair__1440x900",
+                      "duration": 1186
+                    },
+                    {
+                      "title": "missing-rate__dashboard__corsair__768x900",
+                      "duration": 731
+                    },
+                    {
+                      "title": "missing-rate__dashboard__corsair__390x900",
+                      "duration": 669
+                    },
+                    {
+                      "title": "missing-rate__wallets__corsair__1440x900",
+                      "duration": 980
+                    },
+                    {
+                      "title": "missing-rate__wallets__corsair__768x900",
+                      "duration": 653
+                    },
+                    {
+                      "title": "missing-rate__wallets__corsair__390x900",
+                      "duration": 668
+                    },
+                    {
+                      "title": "missing-rate__planning__corsair__1440x900",
+                      "duration": 893
+                    },
+                    {
+                      "title": "missing-rate__planning__corsair__768x900",
+                      "duration": 784
+                    },
+                    {
+                      "title": "missing-rate__planning__corsair__390x900",
+                      "duration": 567
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:32:06.433Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-0fcc0dcf10884a8b34c5",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема solarpunk: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7172,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__solarpunk__1440x900",
+                      "duration": 1035
+                    },
+                    {
+                      "title": "missing-rate__dashboard__solarpunk__768x900",
+                      "duration": 677
+                    },
+                    {
+                      "title": "missing-rate__dashboard__solarpunk__390x900",
+                      "duration": 697
+                    },
+                    {
+                      "title": "missing-rate__wallets__solarpunk__1440x900",
+                      "duration": 766
+                    },
+                    {
+                      "title": "missing-rate__wallets__solarpunk__768x900",
+                      "duration": 637
+                    },
+                    {
+                      "title": "missing-rate__wallets__solarpunk__390x900",
+                      "duration": 565
+                    },
+                    {
+                      "title": "missing-rate__planning__solarpunk__1440x900",
+                      "duration": 739
+                    },
+                    {
+                      "title": "missing-rate__planning__solarpunk__768x900",
+                      "duration": 697
+                    },
+                    {
+                      "title": "missing-rate__planning__solarpunk__390x900",
+                      "duration": 569
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:32:14.410Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-235435f26fa915a8ed7b",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса JPY, тема noir: 3 маршрута × 1440/768/390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7768,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "missing-rate__dashboard__noir__1440x900",
+                      "duration": 1107
+                    },
+                    {
+                      "title": "missing-rate__dashboard__noir__768x900",
+                      "duration": 831
+                    },
+                    {
+                      "title": "missing-rate__dashboard__noir__390x900",
+                      "duration": 704
+                    },
+                    {
+                      "title": "missing-rate__wallets__noir__1440x900",
+                      "duration": 869
+                    },
+                    {
+                      "title": "missing-rate__wallets__noir__768x900",
+                      "duration": 677
+                    },
+                    {
+                      "title": "missing-rate__wallets__noir__390x900",
+                      "duration": 628
+                    },
+                    {
+                      "title": "missing-rate__planning__noir__1440x900",
+                      "duration": 846
+                    },
+                    {
+                      "title": "missing-rate__planning__noir__768x900",
+                      "duration": 702
+                    },
+                    {
+                      "title": "missing-rate__planning__noir__390x900",
+                      "duration": 616
+                    }
+                  ],
+                  "startTime": "2027-01-02T14:32:21.593Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-5c3473f2fac2bbf42a5c",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 79,
+          "column": 7
+        },
+        {
+          "title": "нет курса: ровно 72 сочетания, без отклонений раскладки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1167,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T14:32:29.370Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "47c7689a90c09bf65f3e-5420da01ad6d9c4d1bba",
+          "file": "layout-state-missing-rate.spec.ts",
+          "line": 87,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2027-01-02T14:31:28.220Z",
+    "duration": 63688.986,
+    "expected": 9,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

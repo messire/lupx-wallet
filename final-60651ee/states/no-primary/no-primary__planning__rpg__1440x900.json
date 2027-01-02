@@ -1,0 +1,29 @@
+{
+  "id": "no-primary__planning__rpg__1440x900",
+  "state": "no-primary",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "rpg",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "no-primary__planning__rpg__1440x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": null,
+      "net-flow": null,
+      "free-end": null,
+      "min-free": null,
+      "chartStart": null
+    }
+  },
+  "problems": []
+}

@@ -1,0 +1,34 @@
+{
+  "id": "missing-rate__dashboard__ronin__768x900",
+  "state": "missing-rate",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "ronin",
+  "width": 768,
+  "height": 900,
+  "screenshot": "missing-rate__dashboard__ronin__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1355,
+        "bottom": 1393,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 655,
+        "bottom": 722,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

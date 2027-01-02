@@ -1,0 +1,29 @@
+{
+  "combination": "wallets/indigo-glass/768x900",
+  "theme": "indigo-glass",
+  "viewport": {
+    "width": 768,
+    "height": 900
+  },
+  "split": false,
+  "page": {
+    "scrollWidth": 768,
+    "innerWidth": 768,
+    "horizontalScroll": false
+  },
+  "amounts": {
+    "checked": 9,
+    "clipped": [],
+    "outsideViewport": []
+  },
+  "bottomNavigation": {
+    "present": false,
+    "top": null,
+    "contentBottom": null,
+    "overlap": false
+  },
+  "rows": {
+    "total": 6,
+    "visibleOnFirstScreen": 6
+  }
+}

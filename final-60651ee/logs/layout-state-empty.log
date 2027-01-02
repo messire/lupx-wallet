@@ -1,0 +1,14 @@
+
+Running 9 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема indigo-glass: 3 маршрута × 1440/768/390 (10.1s)
+  ✓  2 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема cyberpunk: 3 маршрута × 1440/768/390 (8.0s)
+  ✓  3 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема rpg: 3 маршрута × 1440/768/390 (8.5s)
+  ✓  4 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема cyber-strategy: 3 маршрута × 1440/768/390 (8.8s)
+  ✓  5 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема ronin: 3 маршрута × 1440/768/390 (10.2s)
+  ✓  6 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема corsair: 3 маршрута × 1440/768/390 (9.0s)
+  ✓  7 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема solarpunk: 3 маршрута × 1440/768/390 (8.9s)
+  ✓  8 [chromium] › e2e/layout-state-empty.spec.ts:65:7 › пустой список кошельков, тема noir: 3 маршрута × 1440/768/390 (9.3s)
+  ✓  9 [chromium] › e2e/layout-state-empty.spec.ts:73:5 › пустой список кошельков: ровно 72 сочетания, без отклонений раскладки (1.2s)
+
+  9 passed (1.3m)

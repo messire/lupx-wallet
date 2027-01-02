@@ -1,0 +1,34 @@
+{
+  "id": "missing-rate__dashboard__solarpunk__768x900",
+  "state": "missing-rate",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "solarpunk",
+  "width": 768,
+  "height": 900,
+  "screenshot": "missing-rate__dashboard__solarpunk__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1303,
+        "bottom": 1343,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 596,
+        "bottom": 659,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

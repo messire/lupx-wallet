@@ -1,0 +1,14 @@
+
+Running 9 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема indigo-glass: 3 маршрута × 1440/768/390 (7.0s)
+  ✓  2 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема cyberpunk: 3 маршрута × 1440/768/390 (6.2s)
+  ✓  3 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема rpg: 3 маршрута × 1440/768/390 (7.4s)
+  ✓  4 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема cyber-strategy: 3 маршрута × 1440/768/390 (7.0s)
+  ✓  5 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема ronin: 3 маршрута × 1440/768/390 (7.8s)
+  ✓  6 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема corsair: 3 маршрута × 1440/768/390 (8.0s)
+  ✓  7 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема solarpunk: 3 маршрута × 1440/768/390 (7.2s)
+  ✓  8 [chromium] › e2e/layout-state-missing-rate.spec.ts:79:7 › нет курса JPY, тема noir: 3 маршрута × 1440/768/390 (7.8s)
+  ✓  9 [chromium] › e2e/layout-state-missing-rate.spec.ts:87:5 › нет курса: ровно 72 сочетания, без отклонений раскладки (1.2s)
+
+  9 passed (1.1m)

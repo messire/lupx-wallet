@@ -1,0 +1,34 @@
+{
+  "id": "missing-rate__dashboard__corsair__768x900",
+  "state": "missing-rate",
+  "route": "dashboard",
+  "path": "/dashboard",
+  "theme": "corsair",
+  "width": 768,
+  "height": 900,
+  "screenshot": "missing-rate__dashboard__corsair__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1247,
+        "bottom": 1283,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 564,
+        "bottom": 629,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

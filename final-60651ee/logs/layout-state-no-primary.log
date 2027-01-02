@@ -1,0 +1,14 @@
+
+Running 9 tests using 1 worker
+
+  ✓  1 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема indigo-glass: 3 маршрута × 1440/768/390 (9.5s)
+  ✓  2 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема cyberpunk: 3 маршрута × 1440/768/390 (8.0s)
+  ✓  3 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема rpg: 3 маршрута × 1440/768/390 (10.2s)
+  ✓  4 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема cyber-strategy: 3 маршрута × 1440/768/390 (9.8s)
+  ✓  5 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема ronin: 3 маршрута × 1440/768/390 (10.5s)
+  ✓  6 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема corsair: 3 маршрута × 1440/768/390 (10.0s)
+  ✓  7 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема solarpunk: 3 маршрута × 1440/768/390 (8.6s)
+  ✓  8 [chromium] › e2e/layout-state-no-primary.spec.ts:93:7 › нет основного кошелька, тема noir: 3 маршрута × 1440/768/390 (9.8s)
+  ✓  9 [chromium] › e2e/layout-state-no-primary.spec.ts:101:5 › нет основного кошелька: ровно 72 сочетания, без отклонений раскладки (1.2s)
+
+  9 passed (1.4m)

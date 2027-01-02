@@ -1,0 +1,29 @@
+{
+  "id": "empty__planning__corsair__768x900",
+  "state": "empty",
+  "route": "planning",
+  "path": "/planning",
+  "theme": "corsair",
+  "width": 768,
+  "height": 900,
+  "screenshot": "empty__planning__corsair__768x900.png",
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": null,
+      "net-flow": null,
+      "free-end": null,
+      "min-free": null,
+      "chartStart": null
+    }
+  },
+  "problems": []
+}

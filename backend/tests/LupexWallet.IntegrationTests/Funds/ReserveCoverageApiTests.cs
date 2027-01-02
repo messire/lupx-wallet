@@ -16,7 +16,8 @@ namespace LupexWallet.IntegrationTests.Funds;
 
 /// <summary>
 /// #158, ADR-0032 §3 and §5 on PostgreSQL through the API: the single coverage in GET /funds/wallet-reservations, the fund
-/// card, the reserve check under the wallet lock (general vs addressed, parallel reserves), the expense spill and
+/// card, the reserve check under the wallet lock (general vs addressed, parallel reserves, a conflict in both lock orders with
+/// the positions and the journal checked, an account of another wallet on the first reserve), the expense spill and
 /// /reporting/free-funds (+ /reporting/daily-finance for the legacy write; the financial plan behind daily-finance takes general
 /// positions with #160). General positions and positions in another currency are written through ReserveFundCommand (the HTTP
 /// form of the new write ships with #160/#161). World: USD primary, EUR→USD 1.10.
@@ -185,6 +186,153 @@ public sealed class ReserveCoverageApiTests(ApiTestFixture fixture) : Integratio
         var after = await ReservationsAsync(wallet.Id);
         after.Reserved.Value.Should().Be(600m);
         after.Deficit.Value.Should().Be(0m);
+    }
+
+    private static async Task<List<string>> RowsAsync(NpgsqlConnection connection, string sql, Guid walletId)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("w", walletId);
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount)
+                .Select(i => reader.IsDBNull(i) ? "null" : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture))));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// A general and an addressed reserve that do not both fit, in a fixed lock order: a barrier transaction holds the wallet
+    /// lock, the first command queues on it, then the second; the barrier is released and PostgreSQL grants the lock in queue
+    /// order. Exactly the first one is written (position and its journal line), the second sees it under the lock and writes
+    /// nothing; the coverage equals the sum of the positions and of the journal.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConflictingGeneralAndAddressedReserves_InEitherLockOrder_OnlyTheFirstIsWritten_CoverageAndJournalAgree(bool generalFirst)
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var usdAccount = wallet.Account(world.Usd).Id;
+        var generalFund = await NewFundAsync(world.Usd, "Общий");
+        var addressedFund = await NewFundAsync(world.Usd, "Адресный");
+
+        async Task<bool> Run(Guid fund, Guid? account)
+        {
+            try
+            {
+                await ReserveAsync(fund, wallet.Id, account, world.Usd, 600m);
+                return true;
+            }
+            catch (FundInsufficientFreeFundsException)
+            {
+                return false;
+            }
+        }
+
+        await using var barrier = await Fixture.OpenConnectionAsync();
+        await using var barrierTx = await barrier.BeginTransactionAsync();
+        await using (var take = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@w, 0))", barrier, barrierTx))
+        {
+            take.Parameters.AddWithValue("w", wallet.Id.ToString());
+            await take.ExecuteNonQueryAsync();
+        }
+
+        async Task WaitForWaitersAsync(int count)
+        {
+            await using var probe = await Fixture.OpenConnectionAsync();
+            for (var i = 0; i < 200; i++)
+            {
+                await using var command = new NpgsqlCommand(
+                    """
+                    SELECT count(*) FROM pg_locks
+                    WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                    """, probe);
+                if ((long)(await command.ExecuteScalarAsync())! >= count)
+                {
+                    return;
+                }
+
+                await Task.Delay(25);
+            }
+
+            throw new TimeoutException($"{count} command(s) did not queue on the wallet lock");
+        }
+
+        Task<bool> first, second;
+        try
+        {
+            first = Task.Run(() => generalFirst ? Run(generalFund, null) : Run(addressedFund, usdAccount));
+            await WaitForWaitersAsync(1);
+            second = Task.Run(() => generalFirst ? Run(addressedFund, usdAccount) : Run(generalFund, null));
+            await WaitForWaitersAsync(2);
+            first.IsCompleted.Should().BeFalse("the first command waits for the barrier");
+        }
+        finally
+        {
+            await barrierTx.RollbackAsync();
+        }
+
+        (await first).Should().BeTrue("the first in the lock queue fits");
+        (await second).Should().BeFalse("the second sees the first under the wallet lock and would create a deficit");
+
+        var (winner, loser, scope) = generalFirst
+            ? (generalFund, addressedFund, "null")
+            : (addressedFund, generalFund, usdAccount.ToString());
+        await using var connection = await Fixture.OpenConnectionAsync();
+        var positions = await RowsAsync(connection,
+            "SELECT id, fund_id, account_id, currency_id, amount FROM funds.fund_allocations WHERE wallet_id = @w", wallet.Id);
+        var position = positions.Should().ContainSingle("no partial write of the refused reserve").Subject.Split('|');
+        position[1..].Should().Equal(winner.ToString(), scope, world.Usd.ToString(), "600");
+        (await RowsAsync(connection,
+            "SELECT allocation_id, fund_id, account_id, currency_id, amount FROM funds.fund_reserve_entries WHERE wallet_id = @w", wallet.Id))
+            .Should().Equal(new[] { $"{position[0]}|{winner}|{scope}|{world.Usd}|600" }, "one journal line, of the written position");
+        (await RowsAsync(connection,
+            """
+            SELECT a.id FROM funds.fund_allocations a
+            WHERE a.wallet_id = @w
+              AND a.amount <> (SELECT coalesce(sum(e.amount), 0) FROM funds.fund_reserve_entries e WHERE e.allocation_id = a.id)
+            """, wallet.Id)).Should().BeEmpty("every position equals the sum of its journal");
+
+        var view = await ReservationsAsync(wallet.Id);
+        view.Reserved.Value.Should().Be(600m, "the coverage equals the sum of the positions");
+        view.Free.Value.Should().Be(400m);
+        view.Deficit.Value.Should().Be(0m);
+        (view.GeneralDeficit?.Value ?? 0m).Should().Be(0m);
+        view.Account(world.Usd).Reserved.Value.Should().Be(600m);
+        var card = await FundAsync(winner);
+        card.Reserved.Value.Should().Be(600m);
+        card.Allocations.Should().ContainSingle().Which.Deficit.Value.Should().Be(0m);
+        if (generalFirst)
+        {
+            card.Allocations.Single().Coverage.Sum(p => p.PositionAmount.Value).Should().Be(600m, "the general position is covered in full");
+        }
+
+        var refused = await FundAsync(loser);
+        refused.Allocations.Should().BeEmpty();
+        refused.Reserved.Value.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task FirstReserve_OnAnAccountOfAnotherWallet_IsRefused_BeforeAnyWrite()
+    {
+        // The fund has no position on that account yet, so the aggregate cannot tell; the command checks the account's wallet.
+        var world = await WorldAsync();
+        var walletA = await world.CreateWalletAsync("Кошелёк A", (world.Usd, 1000m));
+        var walletB = await world.CreateWalletAsync("Кошелёк B", (world.Usd, 1000m));
+        var fund = await NewFundAsync(world.Usd, "Отпуск");
+        var journal = await JournalRowsAsync();
+
+        var act = () => ReserveAsync(fund, walletA.Id, walletB.Account(world.Usd).Id, world.Usd, 10m);
+
+        await act.Should().ThrowAsync<FundAccountNotInWalletException>();
+        (await FundAsync(fund)).Allocations.Should().BeEmpty();
+        (await JournalRowsAsync()).Should().Be(journal);
+        (await ReservationsAsync(walletA.Id)).Reserved.Value.Should().Be(0m);
+        (await ReservationsAsync(walletB.Id)).Reserved.Value.Should().Be(0m);
     }
 
     [Fact]

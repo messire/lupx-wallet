@@ -23,7 +23,9 @@ namespace LupexWallet.IntegrationTests.Funds;
 /// and account (a legacy id kept, a missing one filled), the journal and the linked release bound to the position, the totals
 /// per currency unchanged, the deletion of the old spending restoring exactly the released reserve; a journal line without a
 /// position stops the migration before any write; uniqueness of general positions (also concurrent) and the refused Down once
-/// one exists; a general position through the aggregate and EF. A test always leaves the database migrated to the latest version
+/// one exists; a zero position with history and a linked release unchanged through Down and Up; the refused Down (before any
+/// write, with the id) on an addressed position in another currency than its account; a general position through the
+/// aggregate and EF. A test always leaves the database migrated to the latest version
 /// and without general positions.
 /// </summary>
 public sealed class ReservePositionsMigrationTests(ApiTestFixture fixture) : IntegrationTestBase(fixture)
@@ -235,6 +237,116 @@ public sealed class ReservePositionsMigrationTests(ApiTestFixture fixture) : Int
         finally
         {
             await ExecAsync(connection, "DELETE FROM funds.fund_allocations WHERE fund_id = @f", ("f", fund.Id));
+            await MigrateFundsAsync();
+        }
+    }
+
+    private const string PositionRows =
+        "SELECT id, fund_id, wallet_id, account_id, currency_id, amount FROM funds.fund_allocations WHERE fund_id = @f ORDER BY id";
+
+    private const string JournalRows =
+        "SELECT id, fund_id, wallet_id, account_id, currency_id, amount, reason, operation_id FROM funds.fund_reserve_entries WHERE fund_id = @f ORDER BY id";
+
+    private const string LinkedReleaseRows =
+        "SELECT fund_id, operation_id, wallet_id, account_id, amount FROM funds.fund_linked_releases WHERE fund_id = @f ORDER BY operation_id";
+
+    [Fact]
+    public async Task A_zero_position_with_history_and_a_linked_release_survives_Down_and_Up_unchanged()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(1000m);
+        var main = wallet.Accounts.Single().Id;
+        var fund = await Client.CreateFundAsync(wallet.DisplayCurrencyId, 1000m, name: "Ноль туда и обратно");
+        await PostAsync($"/api/v1/funds/{fund.Id}/reserve", new { AccountId = main, Amount = "40" });
+        var expenseType = await Client.CreateOperationTypeIdAsync("Expense");
+        await (await Client.SpendAsync(fund.Id, wallet.Id, expenseType, 15m)).EnsureSuccessWithBodyAsync();
+        await PostAsync($"/api/v1/funds/{fund.Id}/release", new { AccountId = main, Amount = "25" });
+        await using var connection = await Fixture.OpenConnectionAsync();
+        var positions = await RowsAsync(connection, PositionRows, ("f", fund.Id));
+        var journal = await RowsAsync(connection, JournalRows, ("f", fund.Id));
+        var releases = await RowsAsync(connection, LinkedReleaseRows, ("f", fund.Id));
+        positions.Should().ContainSingle().Which.Should().EndWith("|0", "the position is zero");
+        journal.Should().HaveCount(3, "reserve, linked release, release");
+        releases.Should().ContainSingle();
+        (await RowsAsync(connection, ReservePositions.DownProblemsReportSql)).Should().BeEmpty();
+
+        await MigrateFundsAsync(Previous);
+        try
+        {
+            (await ColumnExistsAsync(connection, "fund_reserve_entries", "allocation_id")).Should().BeFalse();
+            (await RowsAsync(connection, PositionRows, ("f", fund.Id))).Should().Equal(positions, "Down keeps the zero position and its id");
+            (await RowsAsync(connection, JournalRows, ("f", fund.Id))).Should().Equal(journal, "Down keeps the history");
+            (await RowsAsync(connection, LinkedReleaseRows, ("f", fund.Id))).Should().Equal(releases);
+        }
+        finally
+        {
+            await MigrateFundsAsync();
+        }
+
+        (await RowsAsync(connection, PositionRows, ("f", fund.Id))).Should().Equal(positions, "Up again keeps the same position id");
+        (await RowsAsync(connection, JournalRows, ("f", fund.Id))).Should().Equal(journal);
+        (await RowsAsync(connection, LinkedReleaseRows, ("f", fund.Id))).Should().Equal(releases);
+        var positionId = positions.Single().Split('|')[0];
+        (await RowsAsync(connection,
+            "SELECT DISTINCT allocation_id FROM funds.fund_reserve_entries WHERE fund_id = @f UNION SELECT allocation_id FROM funds.fund_linked_releases WHERE fund_id = @f",
+            ("f", fund.Id))).Should().Equal(positionId);
+    }
+
+    [Fact]
+    public async Task Down_refuses_before_any_write_on_an_addressed_position_in_another_currency_than_its_account_and_lists_it()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(100m);
+        var account = wallet.Accounts.Single().Id;
+        var fund = await Client.CreateFundAsync(wallet.DisplayCurrencyId, 1000m, name: "EUR на USD-счёте");
+        var otherCurrency = (await Client.CreateCurrencyAsync("X" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), "Тест")).Id;
+        await using var connection = await Fixture.OpenConnectionAsync();
+        try
+        {
+            Guid positionId;
+            using (var scope = Fixture.Factory.Services.CreateScope())
+            {
+                var repository = scope.ServiceProvider.GetRequiredService<IFundRepository>();
+                var unitOfWork = scope.ServiceProvider.GetRequiredService<IFundsUnitOfWork>();
+                var aggregate = (await repository.GetByIdAsync(new FundId(fund.Id), CancellationToken.None))!;
+                positionId = aggregate.Reserve(new WalletId(wallet.Id), new AccountId(account), new CurrencyId(otherCurrency), 9m).Id;
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            }
+
+            // A linked release of that position (a payment released 4 of it): the old key would read it in the account currency.
+            await ExecAsync(connection,
+                """
+                INSERT INTO funds.fund_linked_releases (fund_id, operation_id, allocation_id, wallet_id, account_id, amount, created_at, updated_at)
+                VALUES (@f, gen_random_uuid(), @p, @w, @a, 4, now(), now());
+                """,
+                ("f", fund.Id), ("p", positionId), ("w", wallet.Id), ("a", account));
+            var positions = await RowsAsync(connection, PositionRows, ("f", fund.Id));
+            var journal = await RowsAsync(connection, JournalRows, ("f", fund.Id));
+            var releases = await RowsAsync(connection, LinkedReleaseRows, ("f", fund.Id));
+            (await RowsAsync(connection, ReservePositions.DownProblemsReportSql))
+                .Should().Equal($"position in another currency than its account|{positionId}|{fund.Id}|{account}");
+
+            var down = () => MigrateFundsAsync(Previous);
+            (await down.Should().ThrowAsync<PostgresException>()).Which.MessageText
+                .Should().Contain("cannot be reverted").And.Contain(positionId.ToString());
+
+            (await ColumnExistsAsync(connection, "fund_reserve_entries", "allocation_id")).Should().BeTrue("nothing was written");
+            (await ColumnExistsAsync(connection, "fund_linked_releases", "allocation_id")).Should().BeTrue("nothing was written");
+            (await connection.CountAsync(
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = 'funds' AND indexname = @i", ("i", FundAllocationConfiguration.WalletPositionIndexName)))
+                .Should().Be(1);
+            (await RowsAsync(connection, PositionRows, ("f", fund.Id))).Should().Equal(positions);
+            (await RowsAsync(connection, JournalRows, ("f", fund.Id))).Should().Equal(journal);
+            (await RowsAsync(connection, LinkedReleaseRows, ("f", fund.Id))).Should().Equal(releases);
+        }
+        finally
+        {
+            await ExecAsync(connection,
+                """
+                DELETE FROM funds.fund_linked_releases WHERE fund_id = @f;
+                DELETE FROM funds.fund_reserve_entries WHERE fund_id = @f;
+                DELETE FROM funds.fund_allocations WHERE fund_id = @f;
+                """, ("f", fund.Id));
             await MigrateFundsAsync();
         }
     }

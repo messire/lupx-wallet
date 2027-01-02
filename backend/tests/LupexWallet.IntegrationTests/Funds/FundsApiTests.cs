@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using LupexWallet.Funds.Application;
 using LupexWallet.IntegrationTests.Infrastructure;
@@ -269,6 +270,33 @@ public sealed class FundsApiTests(ApiTestFixture fixture) : IntegrationTestBase(
         (await ReleaseAsync(fund.Id, wallet.Id, "100")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await Client.PostAsync($"/api/v1/wallets/{wallet.Id}/archive", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task AccountWithAddressedReserve_CannotBeArchivedOrDeleted_UntilReleased()
+    {
+        await AuthenticateAsync();
+        var wallet = await Client.CreateWalletAsync(1000m);
+        var code = "Q" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        await Client.CreateCurrencyAsync(code, "Тест");
+        var added = await Client.PostAsJsonAsync(
+            $"/api/v1/wallets/{wallet.Id}/accounts", new { CurrencyCode = code, InitialBalanceAmount = "50" });
+        await added.EnsureSuccessWithBodyAsync();
+        var second = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var fund = await CreateFundAsync(wallet.DisplayCurrencyId);
+        await ReserveOkAsync(fund.Id, second, "20");
+
+        var archive = await Client.PostAsync($"/api/v1/wallets/{wallet.Id}/accounts/{second}/archive", null);
+        archive.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ProblemOf(archive)).Type.Should().Be("https://lupexwallet/errors/account-has-reservations");
+        var delete = await Client.DeleteAsync($"/api/v1/wallets/{wallet.Id}/accounts/{second}");
+        delete.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ProblemOf(delete)).Type.Should().Be("https://lupexwallet/errors/account-has-reservations");
+        (await Client.GetFundAsync(fund.Id)).Allocations.Should().ContainSingle().Which.Amount.Amount.Should().Be("20", "the refusal changes nothing");
+
+        (await ReleaseAsync(fund.Id, second, "20")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await Client.PostAsync($"/api/v1/wallets/{wallet.Id}/accounts/{second}/archive", null)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

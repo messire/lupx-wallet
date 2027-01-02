@@ -30,7 +30,12 @@ import { formatRate } from '@shared/money/rate-math';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { appendPage } from '@shared/pagination/cursor-page';
-import { AllocationAccountOption, AllocationFormComponent } from '../../components/allocation-form/allocation-form.component';
+import {
+  AllocationCurrencyOption,
+  AllocationFormComponent,
+  AllocationPositionOption,
+  AllocationWalletOption,
+} from '../../components/allocation-form/allocation-form.component';
 import { FUND_KIND_LABELS, FundFormComponent } from '../../components/fund-form/fund-form.component';
 import { SPENDING_FORM_DRAFT_KEY, SPENDING_FORM_DRAFT_PARAM, SpendingFormComponent } from '../../components/spending-form/spending-form.component';
 import { SPENDING_NOT_COUNTED_HINT, SpendingWalletOption, fundSaveErrorMessage, spendingStateLabel } from '../../funds.models';
@@ -205,44 +210,67 @@ export class FundsComponent implements OnInit {
   protected readonly formatDate = formatDateText;
 
   /**
-   * Accounts for a reserve (any currency, ADR-0012 М3: not archived accounts of not archived wallets, with their free
-   * funds) or a release (the fund's allocations).
+   * Wallets for a reserve (ADR-0032 §2, #161): not archived wallets with their not archived accounts (any currency) and
+   * their free funds — the account's and the wallet's (in the wallet currency = the primary account's, ADR-0032 §1).
    */
-  readonly allocationAccounts = computed<AllocationAccountOption[]>(() => {
-    const state = this.allocationState();
-    if (!state) {
+  readonly allocationWallets = computed<AllocationWalletOption[]>(() => {
+    if (this.allocationState()?.mode !== 'reserve') {
       return [];
     }
-    if (state.mode === 'release') {
-      return state.fund.allocations.map((allocation) => ({
-        id: allocation.accountId,
-        walletId: allocation.walletId,
-        label: this.accountLabel(allocation.walletId, allocation.amount.currencyId),
-        currencyId: allocation.amount.currencyId,
-        currencyCode: allocation.amount.currencyCode ?? this.currencyCode(allocation.amount.currencyId),
-        available: allocation.amount.amount,
-      }));
-    }
-    const free = new Map<string, string>();
+    const accountFree = new Map<string, string>();
+    const walletFree = new Map<string, Money>();
     for (const reservation of this.reservations()) {
+      walletFree.set(reservation.walletId, reservation.free);
       for (const account of reservation.accounts ?? []) {
-        free.set(account.accountId, account.free.amount);
+        accountFree.set(account.accountId, account.free.amount);
       }
     }
     return this.wallets()
       .filter((wallet) => !wallet.isArchived)
-      .flatMap((wallet) =>
-        wallet.accounts
-          .filter((account) => !account.isArchived)
-          .map((account) => ({
-            id: account.id,
-            walletId: wallet.id,
-            label: this.accountLabel(wallet.id, account.currencyId),
-            currencyId: account.currencyId,
-            currencyCode: this.currencyCode(account.currencyId),
-            available: free.get(account.id) ?? account.currentBalance.amount,
-          })),
-      );
+      .map((wallet) => {
+        const primary = wallet.accounts.find((account) => account.id === wallet.primaryAccountId);
+        const primaryCurrencyId = primary?.currencyId ?? wallet.displayCurrencyId;
+        const free = walletFree.get(wallet.id);
+        return {
+          id: wallet.id,
+          label: wallet.name,
+          primaryCurrencyId,
+          free: free && free.currencyId === primaryCurrencyId ? free.amount : null,
+          accounts: wallet.accounts
+            .filter((account) => !account.isArchived)
+            .map((account) => ({
+              id: account.id,
+              walletId: wallet.id,
+              label: this.currencyCode(account.currencyId),
+              currencyId: account.currencyId,
+              currencyCode: this.currencyCode(account.currencyId),
+              available: accountFree.get(account.id) ?? account.currentBalance.amount,
+            })),
+        };
+      });
+  });
+
+  /** Currencies a reserve may be in (ADR-0032 §2: no account of it is needed). */
+  readonly allocationCurrencies = computed<AllocationCurrencyOption[]>(() =>
+    this.currencies().map((currency) => ({ id: currency.id, code: currency.code })),
+  );
+
+  /** The fund's positions for a release by id (ADR-0032 §4, #161), each in its currency. */
+  readonly allocationPositions = computed<AllocationPositionOption[]>(() => {
+    const state = this.allocationState();
+    if (state?.mode !== 'release') {
+      return [];
+    }
+    return state.fund.allocations.map((allocation) => {
+      const currencyCode = allocation.amount.currencyCode ?? this.currencyCode(allocation.amount.currencyId);
+      return {
+        id: allocation.id,
+        label: `${this.positionLabel(allocation)} · ${currencyCode}`,
+        currencyId: allocation.amount.currencyId,
+        currencyCode,
+        available: allocation.amount.amount,
+      };
+    });
   });
 
   /** Non-archived wallets, plus archived ones that still show a reserve (never expected, but not hidden if it happens). */
@@ -687,8 +715,8 @@ export class FundsComponent implements OnInit {
       ratesNote: rates ? { text: rates, missing: missingRates !== null } : null,
       showConverted: this.hasOtherCurrencies(fund),
       allocations: fund.allocations.map((allocation) => ({
-        accountId: allocation.accountId,
-        label: this.accountLabel(allocation.walletId, allocation.amount.currencyId),
+        id: allocation.id,
+        label: this.positionLabel(allocation),
         amountText: this.money(allocation.amount),
         convertedText: this.allocationConverted(fund, allocation),
         deficitText: this.hasDeficit(allocation.deficit) ? this.money(allocation.deficit) : null,
@@ -782,6 +810,17 @@ export class FundsComponent implements OnInit {
   }
 
   /** «Наличные · USD» — an account by its wallet and currency. */
+  /** «Карта · весь кошелёк» (ADR-0032 §2) or «Карта · USD» — the wallet and the account (its currency) of a position. */
+  positionLabel(allocation: FundAllocation): string {
+    if (allocation.accountId === null) {
+      return `${this.walletName(allocation.walletId)} · весь кошелёк`;
+    }
+    const account = this.wallets()
+      .find((wallet) => wallet.id === allocation.walletId)
+      ?.accounts.find((candidate) => candidate.id === allocation.accountId);
+    return this.accountLabel(allocation.walletId, account?.currencyId ?? allocation.amount.currencyId);
+  }
+
   accountLabel(walletId: string, currencyId: string): string {
     const code = this.currencyCode(currencyId);
     return code ? `${this.walletName(walletId)} · ${code}` : this.walletName(walletId);

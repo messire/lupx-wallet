@@ -74,8 +74,9 @@ test('creates a fund, records an expense against it: «Осталось» decrea
     await card.getByRole('button', { name: `Зарезервировать в фонде: ${fundName}` }).click();
     const reserve = page.getByRole('dialog', { name: 'Зарезервировать в фонде' });
     await expect(reserve).toBeVisible();
-    // Stage 2 (ADR-0012 М3): the reserve is taken from an account — "wallet · currency".
-    await chooseOption(reserve, 'accountId', `${walletName} · EUR`);
+    // #161 (ADR-0032 §2): wallet, then the account (optional; «Весь кошелёк» by default) — an addressed reserve here.
+    await chooseOption(reserve, 'walletId', walletName);
+    await chooseOption(reserve, 'accountId', 'EUR');
     await reserve.locator('input[formcontrolname="amount"]').fill('200');
     await reserve.getByRole('button', { name: 'Зарезервировать', exact: true }).click();
     await expect(reserve).toBeHidden();

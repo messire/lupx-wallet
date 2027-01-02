@@ -15,8 +15,9 @@ import { FundRouteLink } from './funds-list.view-model';
  */
 
 export interface FundDetailAllocationViewModel {
-  readonly accountId: string;
-  /** «Наличные · USD» — wallet and account currency. */
+  /** The position id (#157). */
+  readonly id: string;
+  /** «Наличные · USD» — wallet and account currency; «Наличные · весь кошелёк» — a position without an account (#161). */
   readonly label: string;
   readonly amountText: string;
   /** The reserve in the fund currency: amount text, «—» (same currency) or «нет курса». */

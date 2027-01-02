@@ -74,7 +74,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (allocation of fund.allocations; track allocation.accountId) {
+        @for (allocation of fund.allocations; track allocation.id) {
           <tr>
             <td class="cell-main">{{ allocation.label }}</td>
             <td class="amount-col money" data-label="Резерв">{{ allocation.amountText }}</td>

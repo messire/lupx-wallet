@@ -43,6 +43,18 @@ describe('FundsApiService', () => {
     release.flush({});
   });
 
+  it('posts a reserve of the whole wallet in a chosen currency and a release of a position by id as is (#161)', () => {
+    service.reserve('f-1', { walletId: 'w-1', accountId: null, currencyId: 'c-eur', amount: '700' }).subscribe();
+    const reserve = httpMock.expectOne(`${base}/f-1/reserve`);
+    expect(reserve.request.body).toEqual({ walletId: 'w-1', accountId: null, currencyId: 'c-eur', amount: '700' });
+    reserve.flush({});
+
+    service.release('f-1', { allocationId: 'pos-1', amount: '200' }).subscribe();
+    const release = httpMock.expectOne(`${base}/f-1/release`);
+    expect(release.request.body).toEqual({ allocationId: 'pos-1', amount: '200' });
+    release.flush({});
+  });
+
   it('recordSpending posts the expense against the goal to /funds/{id}/spendings', () => {
     const body = { walletId: 'w-1', operationTypeId: 'ot-1', amount: '40.00', spendingDate: '2026-12-01' };
     service.recordSpending('f-1', body).subscribe();

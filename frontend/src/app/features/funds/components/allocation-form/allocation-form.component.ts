@@ -18,20 +18,48 @@ import { AmountInputDirective } from '@shared/money/amount-input.directive';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
 
-/**
- * An account for a reserve/release: `available` is its free funds (reserve) or this fund's allocation on it (release),
- * in the account currency.
- */
+/** An account of a wallet for an addressed reserve: `available` — its free funds in the account currency. */
 export interface AllocationAccountOption {
   /** The account id. */
   id: string;
   walletId: string;
-  /** «Наличные · USD». */
+  /** «USD» (the wallet is chosen separately). */
   label: string;
   currencyId: string;
   currencyCode: string;
   available: string;
 }
+
+/**
+ * A wallet for a reserve (ADR-0032 §2): its active accounts, the currency of the primary account (the default currency of
+ * the reserve, ADR-0032 §1) and the wallet's free funds in it (null — unknown).
+ */
+export interface AllocationWalletOption {
+  id: string;
+  label: string;
+  primaryCurrencyId: string;
+  free: string | null;
+  accounts: AllocationAccountOption[];
+}
+
+export interface AllocationCurrencyOption {
+  id: string;
+  code: string;
+}
+
+/** A position of the fund to release (ADR-0032 §4, #161): `available` — its nominal in the position currency. */
+export interface AllocationPositionOption {
+  /** The position (allocation) id. */
+  id: string;
+  /** «Карта · весь кошелёк · EUR». */
+  label: string;
+  currencyId: string;
+  currencyCode: string;
+  available: string;
+}
+
+/** The value of «Счёт» for the position of the whole wallet (no account). */
+export const WHOLE_WALLET = '';
 
 type RateState =
   | { status: 'none' }
@@ -41,11 +69,12 @@ type RateState =
   | { status: 'error' };
 
 /**
- * Reserve money of an account in a fund, or release a reserve (#7, ADR-0010 §4, В7; ADR-0012 М3). The account may be
- * in any currency: the amount is in the account currency and is kept in it; the fund counts it in its own currency at
- * the current rate, shown here with the rate date (question 9). The balance does not change. A reserve may not exceed
- * the account's free funds (balance − reserves of all active funds on it), a release — the fund's allocation on that
- * account; both are shown next to the account and checked here, the server re-checks (409).
+ * Reserve money in a fund, or release a reserve position (#7, ADR-0010 §4; ADR-0032 §2, §4; #161). A reserve needs a wallet,
+ * an amount and a currency: «Счёт» is optional and «Весь кошелёк» by default (even with one account); the currency defaults to
+ * the primary account's (or the chosen account's) until the user picks one, and needs no account of it. Changing the wallet
+ * resets an account of another wallet. A release names the position by id and is in the position currency. The amount is
+ * shown converted into the fund currency at the current rate. Known limits (account free funds, wallet free funds in its
+ * currency, the position nominal) are checked here; the server re-checks the coverage of ADR-0032 §3 (409).
  */
 @Component({
   selector: 'app-allocation-form',
@@ -60,7 +89,12 @@ export class AllocationFormComponent implements OnInit {
   private readonly exchangeRatesApi = inject(ExchangeRatesApiService);
 
   readonly mode = input<'reserve' | 'release'>('reserve');
-  readonly accounts = input.required<AllocationAccountOption[]>();
+  /** Reserve: active wallets with their active accounts. */
+  readonly wallets = input<AllocationWalletOption[]>([]);
+  /** Reserve: the currencies a reserve may be in. */
+  readonly currencies = input<AllocationCurrencyOption[]>([]);
+  /** Release: the fund's positions. */
+  readonly positions = input<AllocationPositionOption[]>([]);
   /** The fund currency — the reserve is shown converted into it. */
   readonly fundCurrencyId = input('');
   /** Code of the fund currency. */
@@ -71,33 +105,72 @@ export class AllocationFormComponent implements OnInit {
   readonly save = output<FundAllocationRequest>();
   readonly cancel = output<void>();
 
-  private readonly accountId = signal('');
-  private readonly amount = signal('');
-  readonly selectedAccount = computed(() => this.accounts().find((account) => account.id === this.accountId()) ?? null);
+  readonly wholeWallet = WHOLE_WALLET;
 
-  /** The current rate account currency → fund currency, when they differ. */
+  private readonly walletId = signal('');
+  private readonly accountId = signal(WHOLE_WALLET);
+  private readonly currencyId = signal('');
+  private readonly positionId = signal('');
+  private readonly amount = signal('');
+
+  readonly selectedWallet = computed(() => this.wallets().find((wallet) => wallet.id === this.walletId()) ?? null);
+  readonly walletAccounts = computed(() => this.selectedWallet()?.accounts ?? []);
+  readonly selectedAccount = computed(() => this.walletAccounts().find((account) => account.id === this.accountId()) ?? null);
+  readonly selectedPosition = computed(() => this.positions().find((position) => position.id === this.positionId()) ?? null);
+
+  /** The currency of the amount: the chosen one (reserve) or the position's (release). */
+  readonly positionCurrencyId = computed(() =>
+    this.mode() === 'release' ? (this.selectedPosition()?.currencyId ?? '') : this.currencyId(),
+  );
+
+  /** The known limit in the position currency: the nominal (release), the account's or the wallet's free funds (reserve). */
+  readonly limit = computed<{ amount: string; code: string; text: string } | null>(() => {
+    if (this.mode() === 'release') {
+      const position = this.selectedPosition();
+      return position ? { amount: position.available, code: position.currencyCode, text: 'Зарезервировано' } : null;
+    }
+    const currencyId = this.currencyId();
+    const code = this.codeOf(currencyId);
+    const account = this.selectedAccount();
+    if (account) {
+      return account.currencyId === currencyId ? { amount: account.available, code, text: 'Свободно на счёте' } : null;
+    }
+    const wallet = this.selectedWallet();
+    return wallet && wallet.free !== null && wallet.primaryCurrencyId === currencyId
+      ? { amount: wallet.free, code, text: 'Свободно в кошельке' }
+      : null;
+  });
+
+  /** The current rate position currency → fund currency, when they differ. */
   readonly rateState = signal<RateState>({ status: 'none' });
 
   private readonly notMoreThanAvailable: ValidatorFn = (control): ValidationErrors | null => {
     const value = String(control.value ?? '').trim();
-    const account = this.selectedAccount();
-    if (!account || !value || !isValidAmount(value)) {
+    const limit = this.limit();
+    if (!limit || !value || !isValidAmount(value)) {
       return null;
     }
-    return compareAmounts(value, account.available) > 0 ? { moreThanAvailable: true } : null;
+    return compareAmounts(value, limit.amount) > 0 ? { moreThanAvailable: true } : null;
   };
 
   readonly form = this.formBuilder.nonNullable.group({
-    accountId: ['', Validators.required],
+    walletId: [''],
+    accountId: [WHOLE_WALLET as string],
+    currencyId: [''],
+    positionId: [''],
     amount: ['', [Validators.required, amountValidator, positiveAmountValidator]],
   });
 
   constructor() {
     this.form.controls.amount.addValidators(this.notMoreThanAvailable);
-    this.form.controls.accountId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.accountId.set(id));
-    this.form.controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
+    const controls = this.form.controls;
+    controls.walletId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.onWalletChanged(id));
+    controls.accountId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.onAccountChanged(id));
+    controls.currencyId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.currencyId.set(id));
+    controls.positionId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((id) => this.positionId.set(id));
+    controls.amount.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((value) => this.amount.set(value));
     effect(() => {
-      this.selectedAccount();
+      this.limit();
       this.form.controls.amount.updateValueAndValidity({ emitEvent: false });
     });
     effect(() => {
@@ -110,7 +183,7 @@ export class AllocationFormComponent implements OnInit {
 
     toObservable(
       computed(() => {
-        const from = this.selectedAccount()?.currencyId;
+        const from = this.positionCurrencyId();
         const to = this.fundCurrencyId();
         return from && to && from !== to ? `${from}|${to}` : '';
       }),
@@ -136,33 +209,74 @@ export class AllocationFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const accounts = this.accounts();
-    if (accounts.length === 1) {
-      this.form.controls.accountId.setValue(accounts[0].id);
+    const controls = this.form.controls;
+    if (this.mode() === 'release') {
+      controls.positionId.addValidators(Validators.required);
+      const positions = this.positions();
+      if (positions.length === 1) {
+        controls.positionId.setValue(positions[0].id);
+      }
+      return;
+    }
+    controls.walletId.addValidators(Validators.required);
+    controls.currencyId.addValidators(Validators.required);
+    const wallets = this.wallets();
+    if (wallets.length === 1) {
+      controls.walletId.setValue(wallets[0].id);
     }
   }
 
-  /** "Всё доступное" — fills the whole free amount / allocation. */
+  /**
+   * ADR-0032 §2: an account of another wallet is reset to «Весь кошелёк»; a currency the user has not picked follows the
+   * primary account of the new wallet (an explicit choice is kept).
+   */
+  private onWalletChanged(id: string): void {
+    this.walletId.set(id);
+    const controls = this.form.controls;
+    if (!this.walletAccounts().some((account) => account.id === controls.accountId.value)) {
+      controls.accountId.setValue(WHOLE_WALLET);
+    }
+    this.applyDefaultCurrency();
+  }
+
+  private onAccountChanged(id: string): void {
+    this.accountId.set(id);
+    this.applyDefaultCurrency();
+  }
+
+  /** The default currency — of the chosen account, else of the primary account — unless the user picked one. */
+  private applyDefaultCurrency(): void {
+    const control = this.form.controls.currencyId;
+    if (control.dirty) {
+      return;
+    }
+    const currencyId = this.selectedAccount()?.currencyId ?? this.selectedWallet()?.primaryCurrencyId ?? '';
+    if (control.value !== currencyId) {
+      control.setValue(currencyId);
+    }
+  }
+
+  private codeOf(currencyId: string): string {
+    return this.currencies().find((currency) => currency.id === currencyId)?.code ?? '';
+  }
+
+  /** «Всё свободное» / «Весь резерв» — fills the known limit. */
   fillAvailable(): void {
-    const account = this.selectedAccount();
-    if (account) {
-      this.form.controls.amount.setValue(account.available);
+    const limit = this.limit();
+    if (limit) {
+      this.form.controls.amount.setValue(limit.amount);
       this.form.controls.amount.markAsTouched();
     }
   }
 
-  /** The amount field's currency: the account's (a reserve is kept in it). */
+  /** The amount field's currency: the position's (a reserve is kept in it). */
   amountCurrencyCode(): string {
-    return this.selectedAccount()?.currencyCode ?? '';
+    return this.mode() === 'release' ? (this.selectedPosition()?.currencyCode ?? '') : this.codeOf(this.currencyId());
   }
 
   availableHint(): string | null {
-    const account = this.selectedAccount();
-    if (!account) {
-      return this.accounts().length === 0 ? this.emptyText() : null;
-    }
-    const prefix = this.mode() === 'reserve' ? 'Свободно на счёте' : 'Зарезервировано на этом счёте';
-    return `${prefix}: ${formatAmount(account.available, account.currencyCode)} ${account.currencyCode}`;
+    const limit = this.limit();
+    return limit ? `${limit.text}: ${formatAmount(limit.amount, limit.code)} ${limit.code}` : null;
   }
 
   /**
@@ -170,8 +284,9 @@ export class AllocationFormComponent implements OnInit {
    * it changes with the rate (question 9).
    */
   conversionText(): string | null {
-    const account = this.selectedAccount();
-    if (!account || account.currencyId === this.fundCurrencyId()) {
+    const currencyId = this.positionCurrencyId();
+    const code = this.amountCurrencyCode();
+    if (!currencyId || currencyId === this.fundCurrencyId()) {
       return null;
     }
     const state = this.rateState();
@@ -179,7 +294,7 @@ export class AllocationFormComponent implements OnInit {
       return 'Загружаем курс…';
     }
     if (state.status === 'missing') {
-      return `Курса ${account.currencyCode} → ${this.currencyCode()} пока нет — резерв войдёт в фонд, когда курс появится`;
+      return `Курса ${code} → ${this.currencyCode()} пока нет — резерв войдёт в фонд, когда курс появится`;
     }
     if (state.status === 'error') {
       return 'Не удалось загрузить курс — резерв в валюте фонда посчитается позже';
@@ -187,7 +302,7 @@ export class AllocationFormComponent implements OnInit {
     if (state.status !== 'ready') {
       return null;
     }
-    const rateText = `1 ${account.currencyCode} = ${formatRate(state.pair.rate)} ${this.currencyCode()} на ${formatDateText(state.pair.ratesAsOfDate)}`;
+    const rateText = `1 ${code} = ${formatRate(state.pair.rate)} ${this.currencyCode()} на ${formatDateText(state.pair.ratesAsOfDate)}`;
     const amount = this.amount().trim();
     const converted = isValidAmount(amount) ? multiplyByRate(amount, state.pair.rate, currencyFractionDigits(this.currencyCode())) : null;
     return converted
@@ -195,13 +310,9 @@ export class AllocationFormComponent implements OnInit {
       : `В валюту фонда — по текущему курсу: ${rateText}`;
   }
 
-  emptyText(): string {
-    return this.mode() === 'reserve' ? 'Нет счетов, с которых можно зарезервировать' : 'В фонде нет резервов';
-  }
-
   canFillAvailable(): boolean {
-    const account = this.selectedAccount();
-    return !!account && compareAmounts(account.available, '0') > 0;
+    const limit = this.limit();
+    return !!limit && compareAmounts(limit.amount, '0') > 0;
   }
 
   submit(): void {
@@ -213,21 +324,40 @@ export class AllocationFormComponent implements OnInit {
       return;
     }
     const value = this.form.getRawValue();
-    this.save.emit({ accountId: value.accountId, amount: value.amount.trim() });
+    const amount = value.amount.trim();
+    if (this.mode() === 'release') {
+      this.save.emit({ allocationId: value.positionId, amount });
+      return;
+    }
+    this.save.emit({ walletId: value.walletId, accountId: value.accountId || null, currencyId: value.currencyId, amount });
   }
 
-  accountError(): string | null {
-    return fieldError(this.form.controls.accountId, 'Выберите счёт');
+  walletError(): string | null {
+    return fieldError(this.form.controls.walletId, 'Выберите кошелёк');
+  }
+
+  currencyError(): string | null {
+    return fieldError(this.form.controls.currencyId, 'Выберите валюту');
+  }
+
+  positionError(): string | null {
+    return fieldError(this.form.controls.positionId, 'Выберите резерв');
   }
 
   amountError(): string | null {
-    const account = this.selectedAccount();
-    const available = `${formatAmount(account?.available ?? '0', account?.currencyCode)} ${account?.currencyCode ?? ''}`.trim();
+    const limit = this.limit();
+    const available = limit ? `${formatAmount(limit.amount, limit.code)} ${limit.code}`.trim() : '';
+    const moreThan =
+      this.mode() === 'release'
+        ? `Не больше резерва (${available})`
+        : this.selectedAccount()
+          ? `Не больше свободных средств счёта (${available})`
+          : `Не больше свободных средств кошелька (${available})`;
     return fieldError(this.form.controls.amount, {
       required: 'Укажите сумму',
       amount: 'Сумма — число или выражение, например 1234.56 или 100+50',
       positiveAmount: 'Сумма должна быть больше нуля',
-      moreThanAvailable: this.mode() === 'reserve' ? `Не больше свободных средств счёта (${available})` : `Не больше резерва на этом счёте (${available})`,
+      moreThanAvailable: moreThan,
     });
   }
 }

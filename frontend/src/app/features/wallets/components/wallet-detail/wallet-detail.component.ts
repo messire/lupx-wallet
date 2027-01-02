@@ -403,6 +403,7 @@ export class WalletDetailComponent {
       id: account.id,
       currencyCode: this.accountCode(account),
       archived: account.isArchived,
+      primary: account.id === wallet.primaryAccountId,
       excluded: this.isExcluded(account),
       accountingStartText: this.formatDate(account.accountingStartDate),
       balanceText: this.money(account.currentBalance),

@@ -5,6 +5,7 @@
 import { CursorPage } from '../../shared/pagination/cursor-page';
 import { Money } from '../../shared/money/money';
 import { OperationPartRequest } from '../operations/operations-api.models';
+import { ReserveMissingRate } from '../reporting/financial-plan.models';
 
 export type FundStatus = 'Active' | 'Closed';
 
@@ -14,16 +15,35 @@ export type FundStatus = 'Active' | 'Closed';
  */
 export type FundKind = 'Unclassified' | 'Goal' | 'Debt';
 
-/** A reserve of the fund on one account (ADR-0012 М3): kept in the account currency, converted when read. */
-export interface FundAllocation {
-  walletId: string;
+/** A part of the current coverage of a position (ADR-0032 §3, #158): recomputed on every read, no binding. */
+export interface FundAllocationCoveragePart {
   accountId: string;
-  /** In the account currency (question 9). */
+  /** In the account currency. */
+  amount: Money;
+  /** In the position currency. */
+  positionAmount: Money;
+}
+
+/**
+ * A reserve position of the fund (ADR-0032 §2, #157): a stable id, the wallet, an optional account and the nominal in the
+ * position currency (`amount.currencyId`, may differ from the account's and the fund's).
+ */
+export interface FundAllocation {
+  /** #157: the stable position id — a release names it (#161). */
+  id: string;
+  walletId: string;
+  /** null — the position of the whole wallet («Весь кошелёк»). */
+  accountId: string | null;
+  /** The nominal in the position currency. */
   amount: Money;
   /** In the fund currency at the current rate; null — no rate. */
   convertedAmount: Money | null;
-  /** The account's reserve-coverage deficit, limited by this allocation, in the account currency. */
+  /** The uncovered part in the position currency (ADR-0032 §3). */
   deficit: Money;
+  /** #158: the accounts covering the position now; absent on an old server. */
+  coverage?: FundAllocationCoveragePart[];
+  /** #158: pairs without a current rate the coverage needs. */
+  missingRates?: ReserveMissingRate[];
 }
 
 /**
@@ -115,10 +135,18 @@ export interface FundWriteRequest {
   priority?: number;
 }
 
-/** A reserve/release on an account of any currency (ADR-0012 М3). */
+/**
+ * POST /funds/{id}/reserve and /release (#161, ADR-0032 §2, §4). Reserve: `walletId` + `currencyId` with `accountId` null — a
+ * position of the whole wallet; with `accountId` — an addressed position in `currencyId`. Release: `allocationId` — that
+ * position in its currency. The legacy `{ accountId, amount }` (in the account currency) is still accepted.
+ */
 export interface FundAllocationRequest {
-  accountId: string;
-  /** > 0, in the account currency. */
+  walletId?: string;
+  accountId?: string | null;
+  currencyId?: string;
+  /** Release only. */
+  allocationId?: string;
+  /** > 0, in the position currency. */
   amount: string;
 }
 

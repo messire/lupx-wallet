@@ -11,8 +11,11 @@ import { test, expect, login, apiRequest, chooseOption } from './fixtures';
  * The fund card shows both positions with their nominal, the equivalent of the EUR one in the fund currency and the addressed
  * account; a release by the EUR position through «Снять резерв» sends its `allocationId` and changes only it.
  *
- * Runs only with `E2E_LEGACY_RESERVE_FILE` (the ids written by the script): CI runs it in shard 1 as a separate step after the
- * shard's own specs; everywhere else it is skipped (e2e/README.md).
+ * Runs only with `E2E_LEGACY_RESERVE_FILE` (the ids written by the script, which also runs this spec): CI runs it in shard 1
+ * as a separate step after the shard's own specs; everywhere else it is skipped (e2e/README.md). The stand's backend has its
+ * own port (`apiBaseUrl` of the file, 5087), the dev server's app calls the suite's API (`E2E_APP_API_BASE_URL`, default
+ * http://localhost:5086/api/v1 of environment.development.ts): every request of the page to that address is sent to the
+ * stand's backend instead, so the suite's backend and database are never touched.
  */
 
 interface MoneyDto {
@@ -47,6 +50,7 @@ interface LegacyStand {
   fundId: string;
   fundName: string;
   legacyPositionId: string;
+  apiBaseUrl: string;
 }
 
 const STAND_FILE = process.env['E2E_LEGACY_RESERVE_FILE'];
@@ -56,6 +60,10 @@ test.skip(!STAND_FILE, 'needs the legacy stand: bash e2e/support/legacy-addresse
 test.describe.configure({ mode: 'serial' });
 
 const stand = (): LegacyStand => JSON.parse(readFileSync(STAND_FILE!, 'utf8')) as LegacyStand;
+
+const APP_API_BASE_URL = (process.env['E2E_APP_API_BASE_URL'] ?? 'http://localhost:5086/api/v1').replace(/\/$/, '');
+
+test.use({ serviceWorkers: 'block' });
 
 const amountOf = (money: MoneyDto | null | undefined): number => Number(money?.amount ?? NaN);
 
@@ -95,6 +103,14 @@ function positionOf(fund: FundDto, accountId: string): AllocationDto {
 }
 
 test.beforeEach(async ({ page }) => {
+  const standApi = stand().apiBaseUrl.replace(/\/$/, '');
+  expect(process.env['E2E_API_BASE_URL'], 'apiRequest must call the stand\'s backend, not the suite\'s').toBe(standApi);
+  if (standApi !== APP_API_BASE_URL) {
+    await page.route(
+      (url) => url.href.startsWith(`${APP_API_BASE_URL}/`),
+      (route) => route.continue({ url: standApi + route.request().url().slice(APP_API_BASE_URL.length) }),
+    );
+  }
   await login(page);
 });
 

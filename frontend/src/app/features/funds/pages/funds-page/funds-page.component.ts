@@ -55,6 +55,7 @@ import { MotionEventsService, isGoalReachedTransition } from '../../../../core/m
 import { FundsListComponent } from '../../components/funds-list/funds-list.component';
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
 import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
+import { reservePositionView } from '@shared/ui/reserve-positions/reserve-position-view';
 import { FundDetailComponent } from '../../components/fund-detail/fund-detail.component';
 import {
   FundDetailIntent,
@@ -836,43 +837,9 @@ export class FundsComponent implements OnInit {
     return `Нет курса к ${this.currencyCode(fund.currencyId)}: ${ids.map((id) => this.currencyCode(id) || id).join(', ')} — эти суммы не вошли в итоги фонда`;
   }
 
-  /**
-   * A reserve position as the server gives it (#161, ADR-0032 §2–§3): the nominal in its currency; the equivalent in the fund
-   * currency (`convertedAmount`) when the currency differs; the current coverage by account in the account currencies (listed,
-   * never added; a part in another currency than the position also shows its value in the position currency); the
-   * shortfall (`deficit`); the pairs without a rate (`missingRates`, plus position → fund currency when `convertedAmount` is
-   * null) instead of a zero. Nothing is recomputed on the client.
-   */
+  /** A reserve position as the server gives it (#161, ADR-0032 §2–§3) — the one mapping shared with the wallet detail (#163). */
   positionView(fund: Fund, allocation: FundAllocation): ReservePositionViewModel {
-    const currencyId = allocation.amount.currencyId;
-    const otherCurrency = currencyId !== fund.currencyId;
-    const missingRates = (allocation.missingRates ?? []).map((pair) => ({
-      pairText: `${this.currencyCode(pair.fromCurrencyId) || pair.fromCurrencyId} → ${this.currencyCode(pair.toCurrencyId) || pair.toCurrencyId}`,
-      amountText: this.money(pair.amount),
-    }));
-    if (otherCurrency && !allocation.convertedAmount) {
-      const pairText = `${this.currencyCode(currencyId) || currencyId} → ${this.currencyCode(fund.currencyId) || fund.currencyId}`;
-      if (!missingRates.some((missing) => missing.pairText === pairText)) {
-        missingRates.push({ pairText, amountText: this.money(allocation.amount) });
-      }
-    }
-    const coverage = allocation.coverage ?? [];
-    return {
-      id: allocation.id,
-      label: this.positionLabel(allocation),
-      nominalText: this.money(allocation.amount),
-      equivalentText: otherCurrency && allocation.convertedAmount ? this.money(allocation.convertedAmount) : null,
-      coveredText:
-        coverage.length > 0
-          ? coverage
-              .map((part) =>
-                part.amount.currencyId === currencyId ? this.money(part.amount) : `${this.money(part.amount)} (${this.money(part.positionAmount)})`,
-              )
-              .join(' + ')
-          : null,
-      deficitText: this.hasDeficit(allocation.deficit) ? this.money(allocation.deficit) : null,
-      missingRates,
-    };
+    return reservePositionView(allocation, fund.currencyId, this.positionLabel(allocation), (id) => this.currencyCode(id));
   }
 
   /** The expense in the fund currency and the rate it was counted by. */

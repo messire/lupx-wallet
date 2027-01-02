@@ -24,6 +24,9 @@ import {
  *    is 5 USD.
  * 4. A fund in a currency without any rate (JPY): the position shows the missing pair «Нет курса EUR → JPY» and no equivalent
  *    — never a zero — while its coverage in USD is still shown.
+ *    The wallet panel (#163) shows this position, and one of a second fund in USD (with an equivalent), with exactly the
+ *    figures of the fund card — nominal, equivalent, coverage, missing pair (one source: the same allocation, the same
+ *    `app-reserve-positions`).
  * The wallet figures of «Резервы по кошелькам и счетам» are reconciled with `GET /reporting/free-funds`. Each reserve position
  * of the fund card (every theme shows the same `app-reserve-positions` view) is checked against the server: nominal, covered
  * part, shortfall, missing pair — after a rate change too (GPT_FIX 0201 of #161).
@@ -500,6 +503,8 @@ test('позиция фонда без курса к его валюте: кон
   const stamp = Date.now();
   const walletName = `E2E ADR32 без курса ${stamp}`;
   const fundName = `E2E ADR32 фонд JPY ${stamp}`;
+  const usdFundName = `E2E ADR32 фонд USD ${stamp}`;
+  let usdFundId = '';
 
   await ensureCurrency(page, 'JPY');
   const walletId = await createWallet(page, { name: walletName, initialBalance: '1000', currencyCode: 'USD' });
@@ -532,7 +537,50 @@ test('позиция фонда без курса к его валюте: кон
     await expect(positionValue(after, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(345, 'USD').source}`));
     const reservation = await walletReservation(page, walletId);
     expect(amountOf(reservation.reserved)).toBeCloseTo(345, 2);
+
+    // #163: the wallet panel shows the same position from the same data — nominal, coverage and the missing pair.
+    await expectWalletPanelShowsFundPosition(page, fundName, walletId, position.id, ['Номинал', 'Покрыто', 'Нет курса']);
+
+    // A second fund in USD on the same wallet: the position has an equivalent in the fund currency — the same in both.
+    const usdFund = await apiRequest<{ id: string }>(page, 'POST', '/funds', { name: usdFundName, kind: 'Goal', currencyId: ids['USD'], targetAmount: '2000' });
+    expect(usdFund.status, JSON.stringify(usdFund.body)).toBe(201);
+    usdFundId = usdFund.body!.id;
+    const usdReserve = await apiRequest(page, 'POST', `/funds/${usdFundId}/reserve`, { walletId, accountId: null, currencyId: ids['EUR'], amount: '300' });
+    expect(usdReserve.status, JSON.stringify(usdReserve.body)).toBe(200);
+    const usdPosition = (await getFund(page, usdFundId)).allocations[0];
+    const usdCard = await cardPosition(page, usdFundName, usdPosition.id);
+    await expect(positionValue(usdCard, 'Эквивалент')).toHaveText(moneyText(345, 'USD'));
+    await expectWalletPanelShowsFundPosition(page, usdFundName, walletId, usdPosition.id, ['Номинал', 'Эквивалент', 'Покрыто']);
   } finally {
     await apiRequest(page, 'POST', `/funds/${fundId}/close`, {}).catch(() => undefined);
+    if (usdFundId) {
+      await apiRequest(page, 'POST', `/funds/${usdFundId}/close`, {}).catch(() => undefined);
+    }
   }
 });
+
+/**
+ * The fund card and the wallet panel (#163) list one position with the same figures (`app-reserve-positions` over the same
+ * `FundAllocation`): every «term amount» pair of the card equals the panel's, and the named figures are there.
+ */
+async function expectWalletPanelShowsFundPosition(
+  page: Page,
+  fundName: string,
+  walletId: string,
+  allocationId: string,
+  required: string[],
+): Promise<void> {
+  const figures = (position: Locator) =>
+    position.locator('[data-label]').evaluateAll((nodes) =>
+      nodes.map((node) => `${node.querySelector('dt')?.textContent?.trim()} | ${node.querySelector('dd')?.textContent?.trim()}`),
+    );
+  const onCard = await figures(await cardPosition(page, fundName, allocationId));
+  for (const label of required) {
+    expect(onCard.some((figure) => figure.startsWith(label)), `the fund card shows «${label}»: ${onCard.join('; ')}`).toBe(true);
+  }
+  await page.goto(`/wallets?wallet=${walletId}`);
+  const inPanel = page.locator(`#main-content app-reserve-positions li[data-allocation-id="${allocationId}"]`).filter({ visible: true });
+  await expect(inPanel).toHaveCount(1);
+  await expect(inPanel.locator('.reserve-position__label')).toContainText(fundName);
+  expect(await figures(inPanel), 'the wallet panel shows the position as the fund card does').toEqual(onCard);
+}

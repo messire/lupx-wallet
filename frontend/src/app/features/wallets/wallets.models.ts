@@ -152,6 +152,8 @@ export {
 export interface WalletReservePosition {
   readonly fundId: string;
   readonly fundName: string;
+  /** The fund currency: the equivalent of the position and its missing pair are in it (the same as the fund card). */
+  readonly fundCurrencyId: string;
   readonly allocation: FundAllocation;
 }
 

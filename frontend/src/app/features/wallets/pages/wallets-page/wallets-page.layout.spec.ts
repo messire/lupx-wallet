@@ -10,6 +10,7 @@ import { Fund } from '../../../../data-access/funds/funds-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { walletShare } from '../../wallets.models';
 import { WalletsComponent } from './wallets-page.component';
+import { reservePositionView } from '@shared/ui/reserve-positions/reserve-position-view';
 
 const api = environment.apiBaseUrl;
 const usd = (amount: string) => ({ amount, currencyId: 'c-usd' });
@@ -179,6 +180,10 @@ describe('WalletsComponent — list and detail panel (#163)', () => {
       .filter((row) => row.className.includes('--selected'))
       .map((row) => row.getAttribute('data-wallet-id'));
   const text = (element: Element | null) => (element?.textContent ?? '').replace(/\s+/g, ' ');
+  /** A figure of a reserve position of the shared list (`app-reserve-positions`: `[data-label] dd`). */
+  const value = (position: Element, label: string) => text(position.querySelector(`[data-label="${label}"] dd`)).trim();
+  /** «dt dd» of a figure: the term and the amount are separate cells. */
+  const cells = (node: Element) => Array.from(node.querySelectorAll('dt, dd')).map((cell) => text(cell).trim()).join(' ');
 
   it('on entry selects the first visible wallet and shows it in the one panel beside the list (no drawer)', () => {
     const fixture = create();
@@ -302,12 +307,13 @@ describe('WalletsComponent — list and detail panel (#163)', () => {
       expect(lines).not.toContain('Дефицит');
       expect(detail.querySelector('[data-testid="primary-wallet"]')).not.toBeNull();
 
-      const position = detail.querySelector('.reserve[data-allocation-id="a-1"]')!;
-      expect(text(position)).toContain('Отпуск');
-      expect(text(position)).toContain('Весь кошелёк');
-      expect(text(position.querySelector('.reserve__nominal'))).toContain('300.00 EUR');
-      expect(text(position.querySelector('.reserve__equivalent'))).toContain('330.00 USD');
-      expect(position.querySelector('.reserve__deficit')).toBeNull();
+      // The shared list of the fund card (#161), not a rendering of its own.
+      const position = detail.querySelector('app-reserve-positions li[data-allocation-id="a-1"]')!;
+      expect(text(position.querySelector('.reserve-position__label')).trim()).toBe('Отпуск · весь кошелёк');
+      expect(value(position, 'Номинал')).toBe('300.00 EUR');
+      expect(value(position, 'Покрыто')).toBe('330.00 USD (300.00 EUR)');
+      expect(position.querySelector('[data-label="Эквивалент"]')).toBeNull();
+      expect(position.querySelector('[data-label="Не хватает"]')).toBeNull();
     });
 
     it('340 USD under the same reserve: a deficit of 5 USD, the uncovered part and the missing rate pair with its amount', () => {
@@ -321,13 +327,30 @@ describe('WalletsComponent — list and detail panel (#163)', () => {
       expect(lines).toContain('-5.00 USD');
       expect(detail.querySelector('[data-testid="primary-wallet"]')).toBeNull();
 
-      const position = detail.querySelector('.reserve[data-allocation-id="a-2"]')!;
-      expect(text(position.querySelector('.reserve__equivalent'))).toContain('340.00 USD');
-      expect(text(position.querySelector('.reserve__deficit'))).toContain('4.35 EUR');
-      expect(text(position.querySelector('.reserve__missing'))).toContain('EUR → GBP');
-      expect(text(position.querySelector('.reserve__missing'))).toContain('10.00 EUR');
+      const position = detail.querySelector('app-reserve-positions li[data-allocation-id="a-2"]')!;
+      expect(value(position, 'Покрыто')).toBe('340.00 USD (295.65 EUR)');
+      expect(value(position, 'Не хватает')).toBe('4.35 EUR');
+      expect(text(position.querySelector('[data-label="Нет курса"] dt')).trim()).toBe('Нет курса EUR → GBP');
+      expect(value(position, 'Нет курса')).toBe('10.00 EUR');
       // Only the positions of the selected wallet.
-      expect(detail.querySelector('.reserve[data-allocation-id="a-1"]')).toBeNull();
+      expect(detail.querySelector('[data-allocation-id="a-1"]')).toBeNull();
+    });
+
+    it('shows every figure of a position exactly as the fund card mapping builds it (one source: reservePositionView)', () => {
+      const fixture = create();
+      params.next(convertToParamMap({ wallet: 'w-2' }));
+      fixture.detectChanges();
+      const detail = loadDetail(fixture, second);
+      const codes: Record<string, string> = { 'c-usd': 'USD', 'c-eur': 'EUR', 'c-gbp': 'GBP' };
+      const expected = reservePositionView(fund.allocations[1], fund.currencyId, 'Отпуск · весь кошелёк', (id) => codes[id] ?? '');
+      const position = detail.querySelector('app-reserve-positions li[data-allocation-id="a-2"]')!;
+      expect(text(position.querySelector('.reserve-position__label')).trim()).toBe(expected.label);
+      expect(value(position, 'Номинал')).toBe(expected.nominalText);
+      expect(value(position, 'Покрыто')).toBe(expected.coveredText!);
+      expect(value(position, 'Не хватает')).toBe(expected.deficitText!);
+      expect(Array.from(position.querySelectorAll('[data-label="Нет курса"]')).map((node) => cells(node))).toEqual(
+        expected.missingRates.map((pair) => `Нет курса ${pair.pairText} ${pair.amountText}`),
+      );
     });
 
     it('shows the share of the total for an included wallet of the total currency', () => {

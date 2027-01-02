@@ -197,40 +197,8 @@
           @if (reserves.positions.length === 0) {
             <p class="muted">Резервов нет.</p>
           } @else {
-            <ul class="reserve-list">
-              @for (position of reserves.positions; track position.id) {
-                <li class="reserve" [attr.data-allocation-id]="position.id">
-                  <div class="reserve__text">
-                    <span class="reserve__fund">{{ position.fundName }}</span>
-                    <span class="reserve__meta">{{ position.targetText }}</span>
-                  </div>
-                  <dl class="reserve__amounts">
-                    <div>
-                      <dt>Номинал</dt>
-                      <dd class="reserve__nominal">{{ position.nominalText }}</dd>
-                    </div>
-                    @if (position.equivalentText) {
-                      <div>
-                        <dt>{{ position.deficitText ? 'Покрыто' : 'Эквивалент' }}</dt>
-                        <dd class="reserve__equivalent">{{ position.equivalentText }}</dd>
-                      </div>
-                    }
-                    @if (position.deficitText) {
-                      <div class="reserve__deficit">
-                        <dt>Не хватает</dt>
-                        <dd>{{ position.deficitText }}</dd>
-                      </div>
-                    }
-                    @for (pair of position.missingRates; track pair) {
-                      <div class="reserve__missing">
-                        <dt>Нет курса</dt>
-                        <dd>{{ pair }}</dd>
-                      </div>
-                    }
-                  </dl>
-                </li>
-              }
-            </ul>
+            <!-- The same list as the fund card (#161): one mapping, one component — the same figures in both places. -->
+            <app-reserve-positions class="reserve-list" [positions]="reserves.positions" label="Резервы кошелька" />
             @if (reserves.partial) {
               <p class="muted small">Показаны резервы не всех фондов.</p>
             }

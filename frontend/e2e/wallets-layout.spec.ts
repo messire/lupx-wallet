@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Locator, Page } from '@playwright/test';
 import { test, expect, login, apiRequest, ensureAvailableCurrency, isoDateDaysAgo } from './fixtures';
@@ -12,10 +12,11 @@ import { test, expect, login, apiRequest, ensureAvailableCurrency, isoDateDaysAg
  *    «Дефицит обеспечения» 5 USD at 1.15. The position keeps «Весь кошелёк» and its nominal 300 EUR. Every figure is
  *    reconciled with `GET /reporting/free-funds` (#160).
  * 2. Selection: the first visible row on entry, a click and ArrowDown move it (no dialog), a reload keeps it by id.
- * 3. Layout: at 1440, 768 and 390 px (deviceScaleFactor 1) and in the themes of `E2E_THEMES` (default: indigo-glass,
- *    cyberpunk, ronin) — no horizontal scroll of the page, no clipped amount, nothing under the bottom navigation; a narrow
- *    content area opens the detail over the list and returns focus to the same row. Screenshots go to
- *    `E2E_SCREENSHOT_DIR` when set.
+ * 3. Layout: at 1440, 768 and 390 px (deviceScaleFactor 1) in every theme of the registry (`themes.json`, 8; `E2E_THEMES`
+ *    narrows the run) — no horizontal scroll of the page, no clipped amount, nothing under the bottom navigation; a narrow
+ *    content area opens the detail over the list and returns focus to the same row. Each combination is opened at its
+ *    size, after the theme, the fonts and the data; with `E2E_SCREENSHOT_DIR` set, its first screen
+ *    (`wallets-<theme>-<width>.png`) and its measurements (`wallets-<theme>-<width>.json`) are saved there.
  *
  * The rate is global: the file runs serially. One `login()`.
  */
@@ -31,7 +32,10 @@ const catalog = JSON.parse(readFileSync(path.join(__dirname, '../src/app/themes/
   storageKey: string;
   themes: Array<{ id: string }>;
 };
-const THEMES = (process.env['E2E_THEMES'] ?? 'indigo-glass,cyberpunk,ronin').split(',').map((id) => id.trim()).filter(Boolean);
+/** Every theme of the registry (8), unless `E2E_THEMES` narrows the run (comma-separated ids). */
+const THEMES = process.env['E2E_THEMES']
+  ? process.env['E2E_THEMES'].split(',').map((id) => id.trim()).filter(Boolean)
+  : catalog.themes.map((theme) => theme.id);
 const WIDTHS = [1440, 768, 390];
 const SCREENSHOT_DIR = process.env['E2E_SCREENSHOT_DIR'];
 
@@ -82,6 +86,11 @@ function row(page: Page, walletId: string): Locator {
 
 function panel(page: Page): Locator {
   return page.locator('[data-wallet-panel]');
+}
+
+/** A figure of a reserve position of the shared list (`app-reserve-positions`: `[data-label] dd`). */
+function figure(position: Locator, label: string): Locator {
+  return position.locator(`[data-label="${label}"] dd`);
 }
 
 /** A line «label … value» of the detail. */
@@ -148,18 +157,20 @@ test('панель: 1000 USD и резерв 300 EUR — свободно 670 �
   const detail = panel(page);
   await expect(line(detail, 'Свободно')).toHaveText(moneyText(670, 'USD'));
   await expect(line(detail, 'Резерв')).toHaveText(moneyText(330, 'USD'));
-  const position = detail.locator('.reserve', { hasText: fundName });
-  await expect(position).toContainText('Весь кошелёк');
-  await expect(position.locator('.reserve__nominal')).toHaveText(moneyText(300, 'EUR'));
-  await expect(position.locator('.reserve__equivalent')).toHaveText(moneyText(330, 'USD'));
+  // The shared list of the fund card (`app-reserve-positions`, #161): «Фонд · весь кошелёк», nominal, coverage.
+  const position = detail.locator('app-reserve-positions li', { hasText: fundName });
+  await expect(position.locator('.reserve-position__label')).toHaveText(`${fundName} · весь кошелёк`);
+  await expect(figure(position, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+  await expect(figure(position, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(330, 'USD').source}`));
   expect((await reportWallet(page, richId)).free).toBeCloseTo(670, 2);
 
   await setEurUsdRate(page, '1.15');
   await openWallet(page, richId);
   await expect(line(detail, 'Свободно')).toHaveText(moneyText(655, 'USD'));
   await expect(line(detail, 'Резерв')).toHaveText(moneyText(345, 'USD'));
-  await expect(position.locator('.reserve__nominal')).toHaveText(moneyText(300, 'EUR'));
-  await expect(position).toContainText('Весь кошелёк');
+  await expect(figure(position, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+  await expect(figure(position, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(345, 'USD').source}`));
+  await expect(position.locator('.reserve-position__label')).toHaveText(`${fundName} · весь кошелёк`);
   expect((await reportWallet(page, richId)).free).toBeCloseTo(655, 2);
 
   await openWallet(page, shortId);
@@ -169,9 +180,9 @@ test('панель: 1000 USD и резерв 300 EUR — свободно 670 �
   expect(report.deficit).toBeCloseTo(5, 2);
   expect(report.free).toBeCloseTo(-5, 2);
   // The uncovered part of the position, in its own currency; the coverage is in the account's.
-  const shortPosition = detail.locator('.reserve', { hasText: fundName });
-  await expect(shortPosition.locator('.reserve__deficit')).toBeVisible();
-  await expect(shortPosition.locator('.reserve__equivalent')).toHaveText(moneyText(340, 'USD'));
+  const shortPosition = detail.locator('app-reserve-positions li', { hasText: fundName });
+  await expect(figure(shortPosition, 'Не хватает')).toBeVisible();
+  await expect(figure(shortPosition, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(340, 'USD').source}`));
 });
 
 test('выбор: первая строка при входе, клик и ArrowDown без модалки, перезагрузка сохраняет выбор', async ({ page }) => {
@@ -218,6 +229,7 @@ for (const themeId of THEMES) {
       await page.goto(`/wallets?wallet=${richId}`);
       await expect(page.locator('html')).toHaveAttribute('data-theme-ready', themeId);
       await expect(row(page, richId)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const split = (await panel(page).count()) > 0;
       if (width === 1440) {
         expect(split, '1440: the list and the panel side by side').toBe(true);
@@ -234,7 +246,7 @@ for (const themeId of THEMES) {
       } else {
         await expect(panel(page).locator('.line', { hasText: 'Свободно' })).toBeVisible();
       }
-      await expectLayoutSound(page, width);
+      await expectLayoutSound(page, themeId, width, split);
       await shot(page, `${themeId}-${width}`);
       if (!split) {
         // A tap on a row opens the detail of that row; closing returns to the same row and scroll position.
@@ -265,36 +277,53 @@ test('уборка: закрыть фонд, архивировать кошел
 async function shot(page: Page, name: string): Promise<void> {
   if (SCREENSHOT_DIR) {
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: path.join(SCREENSHOT_DIR, `wallets-${name}.png`) });
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, `wallets-${name}.png`), animations: 'disabled' });
     if (!name.endsWith('-detail')) {
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `wallets-${name}-end.png`) });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, `wallets-${name}-end.png`), animations: 'disabled' });
       await page.evaluate(() => window.scrollTo(0, 0));
     }
   }
 }
 
-/** No page-level horizontal scroll, no clipped amount, nothing of the page content under the bottom navigation. */
-async function expectLayoutSound(page: Page, width: number): Promise<void> {
-  const problems = await page.evaluate(() => {
-    const found: string[] = [];
+interface LayoutMeasurements {
+  combination: string;
+  theme: string;
+  viewport: { width: number; height: number };
+  split: boolean;
+  page: { scrollWidth: number; innerWidth: number; horizontalScroll: boolean };
+  amounts: { checked: number; clipped: string[]; outsideViewport: string[] };
+  bottomNavigation: { present: boolean; top: number | null; contentBottom: number | null; overlap: boolean };
+  rows: { total: number; visibleOnFirstScreen: number };
+}
+
+/**
+ * No page-level horizontal scroll, no clipped amount, nothing of the page content under the bottom navigation; the
+ * measurements (and the rows fully visible on the first screen) are written next to the screenshots.
+ */
+async function expectLayoutSound(page: Page, themeId: string, width: number, split: boolean): Promise<void> {
+  const measured = await page.evaluate(() => {
     const doc = document.documentElement;
-    if (doc.scrollWidth > window.innerWidth + 1) {
-      found.push(`page scrolls horizontally: ${doc.scrollWidth} > ${window.innerWidth}`);
-    }
-    const amounts = document.querySelectorAll<HTMLElement>(
-      '.summary__value, [data-wallet-card] .wallet-card__balance, [data-wallet-card] [class*="amount"], [data-wallet-card] [class*="bal"], .metric__value, .line__value, .reserve__amounts dd',
-    );
-    for (const amount of Array.from(amounts)) {
+    window.scrollTo(0, 0);
+    const rowElements = Array.from(document.querySelectorAll<HTMLElement>('[data-wallet-card]'));
+    const visibleRows = rowElements.filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight;
+    }).length;
+    const clipped: string[] = [];
+    const outside: string[] = [];
+    const amounts = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.summary__value, [data-wallet-card] .wallet-card__balance, [data-wallet-card] [class*="amount"], [data-wallet-card] [class*="bal"], .metric__value, .line__value, .reserve-positions dd',
+      ),
+    ).filter((amount) => amount.getBoundingClientRect().width > 0);
+    for (const amount of amounts) {
       const rect = amount.getBoundingClientRect();
-      if (rect.width === 0) {
-        continue;
-      }
       if (amount.scrollWidth > amount.clientWidth + 1 && getComputedStyle(amount).overflow !== 'visible') {
-        found.push(`clipped: «${amount.textContent?.trim()}»`);
+        clipped.push(`«${amount.textContent?.trim()}»`);
       }
       if (rect.left < -1 || rect.right > window.innerWidth + 1) {
-        found.push(`outside the viewport: «${amount.textContent?.trim()}» ${Math.round(rect.left)}…${Math.round(rect.right)}`);
+        outside.push(`«${amount.textContent?.trim()}» ${Math.round(rect.left)}…${Math.round(rect.right)}`);
       }
     }
     // The bottom navigation: fixed elements pinned to the bottom of the viewport.
@@ -306,17 +335,49 @@ async function expectLayoutSound(page: Page, width: number): Promise<void> {
       const rect = element.getBoundingClientRect();
       return rect.height > 0 && rect.height < 160 && rect.bottom >= window.innerHeight - 2 && rect.width > window.innerWidth / 2;
     });
+    let navTop: number | null = null;
+    let contentBottom: number | null = null;
     if (bottomBars.length > 0) {
       window.scrollTo(0, doc.scrollHeight);
-      const navTop = Math.min(...bottomBars.map((bar) => bar.getBoundingClientRect().top));
-      const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-wallet-card], [data-wallet-panel]'));
-      const lastBottom = Math.max(...rows.map((element) => element.getBoundingClientRect().bottom));
-      if (lastBottom > navTop + 1) {
-        found.push(`under the bottom navigation: content ends at ${Math.round(lastBottom)}, the bar starts at ${Math.round(navTop)}`);
-      }
+      navTop = Math.round(Math.min(...bottomBars.map((bar) => bar.getBoundingClientRect().top)));
+      const blocks = Array.from(document.querySelectorAll<HTMLElement>('[data-wallet-card], [data-wallet-panel]'));
+      contentBottom = Math.round(Math.max(...blocks.map((element) => element.getBoundingClientRect().bottom)));
       window.scrollTo(0, 0);
     }
-    return found;
+    return {
+      page: { scrollWidth: doc.scrollWidth, innerWidth: window.innerWidth, horizontalScroll: doc.scrollWidth > window.innerWidth + 1 },
+      amounts: { checked: amounts.length, clipped, outsideViewport: outside },
+      bottomNavigation: {
+        present: bottomBars.length > 0,
+        top: navTop,
+        contentBottom,
+        overlap: navTop !== null && contentBottom !== null && contentBottom > navTop + 1,
+      },
+      rows: { total: rowElements.length, visibleOnFirstScreen: visibleRows },
+    };
   });
-  expect(problems, `layout at ${width}px`).toEqual([]);
+  const measurements: LayoutMeasurements = {
+    combination: `wallets/${themeId}/${width}x900`,
+    theme: themeId,
+    viewport: { width, height: 900 },
+    split,
+    ...measured,
+  };
+  if (SCREENSHOT_DIR) {
+    mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    writeFileSync(path.join(SCREENSHOT_DIR, `wallets-${themeId}-${width}.json`), JSON.stringify(measurements, null, 2));
+  }
+  const problems = [
+    ...(measurements.page.horizontalScroll ? [`page scrolls horizontally: ${measurements.page.scrollWidth} > ${measurements.page.innerWidth}`] : []),
+    ...measurements.amounts.clipped.map((text) => `clipped: ${text}`),
+    ...measurements.amounts.outsideViewport.map((text) => `outside the viewport: ${text}`),
+    ...(measurements.bottomNavigation.overlap
+      ? [`under the bottom navigation: content ends at ${measurements.bottomNavigation.contentBottom}, the bar starts at ${measurements.bottomNavigation.top}`]
+      : []),
+  ];
+  expect(problems, `layout of ${measurements.combination}`).toEqual([]);
+  expect(measurements.amounts.checked, `amounts found in ${measurements.combination}`).toBeGreaterThan(0);
+  if (width === 1440) {
+    expect(measurements.rows.visibleOnFirstScreen, `rows on the first screen of ${measurements.combination}`).toBeGreaterThan(0);
+  }
 }

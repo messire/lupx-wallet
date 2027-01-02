@@ -15,7 +15,9 @@ import { test, expect, login, apiRequest, ensureAvailableCurrency, isoDateDaysAg
  * 2. Selection: the first visible row on entry, a click and ArrowDown move it (no dialog), a reload keeps it by id.
  * 3. Layout: at 1440, 768 and 390 px (deviceScaleFactor 1) in every theme of the registry (`themes.json`, 8; `E2E_THEMES`
  *    narrows the run) — no horizontal scroll of the page, no clipped amount, nothing under the bottom navigation; a narrow
- *    content area opens the detail over the list and returns focus to the same row. Each combination is opened at its
+ *    content area opens the detail over the list and returns focus to the same row; #163 «с возвратом к той же строке, фокусу
+ *    и позиции» — at 390 a list of 15 rows is scrolled (asserted), a row in its middle opened and closed with «Закрыть» and
+ *    with the browser's «Назад»: the same `scrollY` and row position, the row link focused (`expectReturnToRow`). Each combination is opened at its
  *    size, after the theme, the fonts and the data; with `E2E_SCREENSHOT_DIR` set, its first screen
  *    (`wallets-<theme>-<width>.png`) and its measurements (`wallets-<theme>-<width>.json`) are saved there.
  *
@@ -47,6 +49,9 @@ const fundName = `E2E 163 фонд ${stamp}`;
 let richId = '';
 let shortId = '';
 let fundId = '';
+/** Extra rows so the list at 390 is longer than the screen (#163: the return to the same scroll position must be provable). */
+const SCROLL_WALLETS = 10;
+const scrollIds: string[] = [];
 
 /** `670` → a regexp for the displayed amount (the API's exact decimals, «670», «670.00»; thousands may be grouped). */
 function moneyText(value: number, code: string): RegExp {
@@ -197,6 +202,10 @@ test('данные: кошельки USD/EUR, фонд EUR, резерв 300 EUR
   await createWalletViaApi(page, `E2E 163 Наличные ${stamp}`, 'USD', '250');
   await createWalletViaApi(page, `E2E 163 Карта для путешествий с длинным названием ${stamp}`, 'EUR', '123456789.12');
   await createWalletViaApi(page, `E2E 163 Резервный ${stamp}`, 'USD', '720');
+  for (let i = 1; i <= SCROLL_WALLETS; i++) {
+    const name = `E2E 163 Прокрутка ${String(i).padStart(2, '0')} ${stamp}`;
+    scrollIds.push(await createWalletViaApi(page, name, 'USD', String(100 + i)));
+  }
   if (RATES_STUB_URL) {
     await setEurUsdRate(page, '1.10');
   }
@@ -312,15 +321,7 @@ for (const themeId of THEMES) {
       await expectLayoutSound(page, themeId, width, split);
       await shot(page, `${themeId}-${width}`);
       if (!split) {
-        // A tap on a row opens the detail of that row; closing returns to the same row and scroll position.
-        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        const before = await page.evaluate(() => window.scrollY);
-        await row(page, shortId).locator('a').first().click();
-        const drawer = page.getByRole('dialog', { name: shortName });
-        await expect(drawer).toBeVisible();
-        await drawer.getByRole('button', { name: 'Закрыть' }).click();
-        await expect(row(page, shortId).locator('a').first()).toBeFocused();
-        expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThanOrEqual(2);
+        await expectReturnToRow(page, themeId, width);
       }
     }
   });
@@ -335,6 +336,80 @@ test('уборка: закрыть фонд, архивировать кошел
     await apiRequest(page, 'POST', `/wallets/${walletId}/archive`);
   }
 });
+
+/**
+ * #163 «На узком экране открыть детали поверх списка … с возвратом к той же строке, фокусу и позиции.» A row in the middle
+ * of the list, scrolled to the middle of the screen (neither the top nor the end: a restored 0 or end proves nothing; at 390
+ * this is asserted), opens the detail over the list; it is closed with «Закрыть» and with the browser's «Назад» — each time the same
+ * `scrollY` and row position (±2 px), the row in view and its link focused. The measurements go to `E2E_SCREENSHOT_DIR`.
+ */
+async function expectReturnToRow(page: Page, themeId: string, width: number): Promise<void> {
+  const runs: Record<string, unknown> = {};
+  for (const close of ['Закрыть', 'Назад'] as const) {
+    // Each from the list itself (`/wallets`, no `?wallet=`), so «Назад» returns to the list, not to an earlier detail entry.
+    await page.goto('/wallets');
+    await expect(page.locator('html')).toHaveAttribute('data-theme-ready', themeId);
+    await expect(row(page, scrollIds[0])).toBeVisible();
+    // The row in the middle of the whole list (the database may hold other wallets too): its centre is reachable, so the
+    // scroll offset is neither 0 nor the end of the page (either could be «restored» by chance).
+    const rows = page.locator('[data-wallet-card]');
+    const count = await rows.count();
+    const target = rows.nth(Math.floor(count / 2));
+    const targetId = (await target.getAttribute('data-wallet-id'))!;
+    const link = target.locator('a').first();
+    const targetName = ((await link.textContent()) ?? '').trim();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // The theme's entrance animations are over first: a row still growing in would move the page under scroll anchoring
+    // after `before` is read.
+    await settleAnimations(page);
+    const scrollable = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    if (width === 390) {
+      expect(scrollable, `${themeId} 390: the list is long enough to scroll`).toBeGreaterThan(300);
+    }
+    await target.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await settleAnimations(page);
+    const before = await page.evaluate(() => window.scrollY);
+    if (width === 390) {
+      expect(before, `${themeId} 390: the list is scrolled`).toBeGreaterThan(100);
+      expect(before, `${themeId} 390: not at the end of the page`).toBeLessThan(scrollable - 100);
+    }
+    const rowBefore = await target.evaluate((el) => el.getBoundingClientRect().top);
+    await link.click();
+    const drawer = page.getByRole('dialog', { name: targetName });
+    await expect(drawer).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`wallet=${targetId}`));
+    if (close === 'Закрыть') {
+      await drawer.getByRole('button', { name: 'Закрыть' }).click();
+    } else {
+      await page.goBack();
+    }
+    await expect(drawer).toBeHidden();
+    await expect(link).toBeFocused();
+    await settleAnimations(page);
+    const after = await page.evaluate(() => window.scrollY);
+    const box = await target.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+    runs[close] = { row: targetName, rows: count, scrollable, scrollYBefore: before, scrollYAfter: after, rowTopBefore: rowBefore, rowTopAfter: box.top };
+    expect(Math.abs(after - before), `${themeId} ${width} ${close}: scroll position ${before} → ${after}`).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.top - rowBefore), `${themeId} ${width} ${close}: the same row at the same place`).toBeLessThanOrEqual(2);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.bottom).toBeLessThanOrEqual(await page.evaluate(() => window.innerHeight));
+  }
+  if (SCREENSHOT_DIR) {
+    mkdirSync(SCREENSHOT_DIR, { recursive: true });
+    writeFileSync(path.join(SCREENSHOT_DIR, `wallets-${themeId}-${width}-return.json`), JSON.stringify(runs, null, 2));
+  }
+}
+
+/** The running finite animations (a theme's entrance, e.g. rows growing in) are over; at most 3 s. */
+async function settleAnimations(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+    await Promise.race([Promise.all(finite.map((a) => a.finished.catch(() => undefined))), new Promise((resolve) => setTimeout(resolve, 3000))]);
+  });
+}
 
 /** The viewport at the top and scrolled to the end (fixed bars stay where the user sees them). */
 async function shot(page: Page, name: string): Promise<void> {

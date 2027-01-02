@@ -139,8 +139,14 @@ fake-provider-спека пропускаются.
   horizontal scroll, no clipped amounts, nothing under the bottom bar, at least one row on the first screen at 1440. With
   `E2E_SCREENSHOT_DIR` set: per combination the first screen `wallets-<theme>-<width>.png` (plus `-end`, and `-detail` of the
   narrow drawer) and the measurements `wallets-<theme>-<width>.json` (page scroll width, clipped/outside amounts, bottom bar
-  top and content bottom, rows total / fully visible on the first screen). Archives the wallets and closes the fund at the
-  end. One `login()`.
+  top and content bottom, rows total / fully visible on the first screen). #163 «с возвратом к той же строке, фокусу и позиции»
+  (`expectReturnToRow`, every width where the detail opens over the list — 768 and 390): ten more USD wallets make the 390
+  list 15 rows, longer than the screen; from `/wallets` the row in the middle of the list is scrolled to the centre of the
+  screen (at 390 asserted: scrollable height > 300, offset > 100 and at least 100 px before the end — neither 0 nor the end
+  can be «restored» by chance; the theme's entrance animations are awaited), opened with a click and closed once with
+  «Закрыть» and once with the browser's «Назад» — the same `scrollY` and row top (±2 px), the row in the viewport, its link
+  focused; measurements in `wallets-<theme>-<width>-return.json`. Archives the wallets and closes the fund at the end. One
+  `login()`.
 - `layout-matrix.spec.ts` — issue #165 (preparation; final acceptance on the integrated staging): the new composition of
   «Главная» (#162), «Кошельки» (#163) and «Финансовый план» (#164) in every released theme of `themes.json` at 1440×900,
   768×900 and 390×900 — 3 × 8 × 3 = 72 combinations, whose count and uniqueness are asserted before the run and over the
@@ -186,16 +192,17 @@ fake-provider-спека пропускаются.
     E2E_RATES_STUB_URL=http://127.0.0.1:5967 CI=true npx playwright test e2e/layout-matrix.spec.ts --retries=0
   ```
 - `layout-gaps.spec.ts` — issues #162–#164, what the closing evidence had only on screenshots, **in every CI run** (not opt-in),
-  real data through the API (a primary USD wallet, 15 wallets so the 390 list scrolls, planned income/expense of the month),
+  real data through the API (a primary USD wallet, planned income/expense of the month),
   every released theme of `themes.json`. Each test quotes its issue text. #162: at 1440×900 with the side menu expanded
   (`lw.sidebar.collapsed = false`) the quick entry in «Расход» and «Доход», filled and with validation errors (empty submit) —
   the kind switch, every field, every error text and the whole submit button inside the viewport at scroll 0, no two of them
-  overlap, no ancestor up to the grid cell clips/scrolls the form; the grid by rects — columns 59 : 41 of the two widths
-  (±1 CSS px of rounding; the theme's entrance animations are awaited first), the form from the top of the balance to the bottom
+  overlap, no ancestor up to the grid cell clips/scrolls the form; the grid by rects — «Ориентир ширины 59/41» is a guide, not a
+  threshold: the left share is measured and recorded (`leftShare` in `162-grid-<theme>.json`, a `ratio` annotation of the
+  test in the report), only the orientation is asserted (the left column wider than the right one; the theme's entrance
+  animations are awaited first); the form on the right from the top of the balance to the bottom
   of the daily block, the eight links under both columns; at 390 the DOM and top-to-bottom order balance → limit → quick entry →
-  links in one column. #163: at 390 (Chromium touch emulation) a row in the middle of the scrolled list (scrollable height > 300,
-  scroll > 100 asserted) is tapped, the detail closed with «Закрыть» and with the browser's «Назад» — the same `scrollY` and row
-  position (±1 px), the row link focused. #164: the four summary values by rects — one row at 1440, 2×2 or one column at 768 and
+  links in one column. #163 is not repeated here: the return to the same row, focus and scroll position is asserted by
+  `wallets-layout.spec.ts` (`expectReturnToRow`). #164: the four summary values by rects — one row at 1440, 2×2 or one column at 768 and
   390 (the issue allows either); the currency control of the overview switches USD → EUR (request, URL, the four values =
   `GET /reporting/financial-plan` in EUR); a planned expense of 999 999 999 999 USD at the end of the month gives «Кассовый
   разрыв» and «Свободные уходят в минус» with the details collapsed — each with its text label in the accessibility tree

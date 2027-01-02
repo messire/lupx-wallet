@@ -105,7 +105,7 @@ public sealed class LinkedReserveReviewFixesTests
         var factsLookup = Substitute.For<IOperationFactsLookup>();
         factsLookup.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(facts.ToList());
         var factsReader = new PaymentFactsReader(factsLookup, TestBusinessDate.Utc);
-        var viewBuilder = new FundViewBuilder(funds, FundsTestDoubles.Wallets(Usd), factsReader, FundsTestDoubles.NoRates(), TestBusinessDate.Utc);
+        var viewBuilder = new FundViewBuilder(FundsTestDoubles.Coverage(funds, FundsTestDoubles.Wallets(Usd), FundsTestDoubles.NoRates()), FundsTestDoubles.Wallets(Usd), factsReader, FundsTestDoubles.NoRates(), TestBusinessDate.Utc);
         return (new FundsOperationRestoredHandler(sender, funds, factsReader, lookup, viewBuilder), sender);
     }
 
@@ -238,7 +238,7 @@ public sealed class LinkedReserveReviewFixesTests
         var factsLookup = Substitute.For<IOperationFactsLookup>();
         factsLookup.GetByIdsAsync(Arg.Any<IReadOnlyCollection<OperationId>>(), Arg.Any<CancellationToken>()).Returns(facts.ToList());
         var factsReader = new PaymentFactsReader(factsLookup, TestBusinessDate.Utc);
-        var viewBuilder = new FundViewBuilder(funds, FundsTestDoubles.Wallets(Usd), factsReader, FundsTestDoubles.NoRates(), TestBusinessDate.Utc);
+        var viewBuilder = new FundViewBuilder(FundsTestDoubles.Coverage(funds, FundsTestDoubles.Wallets(Usd), FundsTestDoubles.NoRates()), FundsTestDoubles.Wallets(Usd), factsReader, FundsTestDoubles.NoRates(), TestBusinessDate.Utc);
         return (new FundsOperationUpdatedHandler(sender, funds, factsReader, lookup, viewBuilder), sender);
     }
 

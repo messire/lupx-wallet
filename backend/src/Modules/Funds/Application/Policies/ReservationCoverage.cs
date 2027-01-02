@@ -9,7 +9,7 @@ namespace LupexWallet.Funds.Application;
 /// reserve coverage read port IFundReservationsLookup extends it, implemented once by FundReserveCoverageSource in
 /// Funds.Infrastructure), because Funds.Application already references Operations.Application.
 /// </summary>
-public static class ReservationCoverage
+public static partial class ReservationCoverage
 {
     /// <summary>Free funds = balance − reserved; negative when the balance is below the reserves.</summary>
     public static decimal Free(decimal balance, decimal reserved) => balance - reserved;

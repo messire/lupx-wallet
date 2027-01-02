@@ -47,7 +47,7 @@ public sealed class PlanningReportsTests
         _planned.ListExpectedAsync(Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([]);
         _debts.ListUnpaidScheduleItemsAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([]);
         _debts.ListOpenObligationsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns([]);
     }
 
     private void SetupWallets(params WalletAccountsTotalInfo[] wallets) =>
@@ -166,7 +166,7 @@ public sealed class PlanningReportsTests
     [Fact]
     public async Task FreeFunds_PerWalletAndSummary_WithDeficit()
     {
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns(
         [
             new AccountReservation(Main, AccountId.OfMigratedWallet(Main), Eur, 1200m),
             new AccountReservation(UsdWallet, AccountId.OfMigratedWallet(UsdWallet), Usd, 40m),
@@ -207,7 +207,7 @@ public sealed class PlanningReportsTests
         var eurAccount = Account(Eur, 100m);
         var usdAccount = Account(Usd, 1000m, archived: true);
         SetupWallets(Wallet(Main, Eur, includeInTotal: true, isPrimary: true, eurAccount, usdAccount));
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns(
         [
             new AccountReservation(Main, eurAccount.AccountId, Eur, 300m),
             new AccountReservation(Main, usdAccount.AccountId, Usd, 100m),

@@ -39,7 +39,7 @@ public sealed class FundMultiCurrencyViewTests
 
     private static FundViewBuilder Builder(
         IFundRepository repository, IWalletTotalsSource wallets, IOperationFactsLookup? facts = null) =>
-        new(repository,
+        new(FundsTestDoubles.Coverage(repository, wallets, FundsTestDoubles.Rates((Eur, Usd, 1.1m))),
             wallets,
             new PaymentFactsReader(facts ?? Substitute.For<IOperationFactsLookup>(), TestBusinessDate.Utc),
             FundsTestDoubles.Rates((Eur, Usd, 1.1m)), TestBusinessDate.Utc);
@@ -95,7 +95,8 @@ public sealed class FundMultiCurrencyViewTests
         var fund = UsdFund();
         fund.Reserve(Wallet, EurAccount, Eur, 80m);
         // The EUR account holds 50 now (an expense after the reserve): 30 EUR of the reserve is not covered.
-        var repository = Reserved(new AccountReservation(Wallet, EurAccount, Eur, 80m));
+        var repository = Substitute.For<IFundRepository>();
+        repository.ReturnsPositions([fund]);
 
         var dto = await Builder(repository, Accounts(eur: 50m)).BuildAsync(fund, CancellationToken.None);
 

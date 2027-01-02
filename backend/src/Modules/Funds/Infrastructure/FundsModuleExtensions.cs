@@ -32,6 +32,7 @@ public static class FundsModuleExtensions
         services.AddScoped<IFundRepository, FundRepository>();
         services.AddScoped<IFundsUnitOfWork, FundsUnitOfWork>();
         services.AddScoped<ReservationPolicy>();
+        services.AddScoped<ReserveCoverageReader>();
         services.AddScoped<FundAccountResolver>();
 
         // ADR-0012 М3, М8: reserves and spendings in other currencies are converted at the current rates (per request cache).

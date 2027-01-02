@@ -8,10 +8,21 @@ public sealed record MoneyResponse(string Amount, Guid CurrencyId);
 
 /// <summary>
 /// A reserve position (#157): Id — stable; AccountId null — the whole wallet. Amount and Deficit — in the position currency;
-/// ConvertedAmount — in the fund currency, null without a rate.
+/// ConvertedAmount — in the fund currency, null without a rate. Coverage and MissingRates — the current coverage of ADR-0032 §3 (#158).
 /// </summary>
 public sealed record FundAllocationResponse(
-    Guid Id, Guid WalletId, Guid? AccountId, MoneyResponse Amount, MoneyResponse? ConvertedAmount, MoneyResponse Deficit);
+    Guid Id, Guid WalletId, Guid? AccountId, MoneyResponse Amount, MoneyResponse? ConvertedAmount, MoneyResponse Deficit)
+{
+    public IReadOnlyList<FundAllocationCoverageResponse> Coverage { get; init; } = [];
+
+    public IReadOnlyList<MissingRateResponse> MissingRates { get; init; } = [];
+}
+
+/// <summary>A covered part: Amount in the account currency, PositionAmount in the position currency (#158).</summary>
+public sealed record FundAllocationCoverageResponse(Guid AccountId, MoneyResponse Amount, MoneyResponse PositionAmount);
+
+/// <summary>A pair without a current rate and the amount (in the "from" currency) it leaves unvalued (ADR-0032 §3, #158).</summary>
+public sealed record MissingRateResponse(Guid FromCurrencyId, Guid ToCurrencyId, MoneyResponse Amount);
 
 /// <summary>Amount — in the operation currency; ConvertedAmount — in the fund currency, null without a rate.</summary>
 public sealed record FundSpendingResponse(
@@ -136,4 +147,10 @@ public sealed record WalletReservationResponse(
     MoneyResponse Deficit,
     IReadOnlyList<AccountReservationResponse> Accounts,
     DateOnly? RatesAsOfDate,
-    IReadOnlyList<Guid> ExcludedAccountIds);
+    IReadOnlyList<Guid> ExcludedAccountIds)
+{
+    /// <summary>Uncovered rest of the general positions, in the wallet currency; included in Reserved and Deficit (#158).</summary>
+    public MoneyResponse? GeneralDeficit { get; init; }
+
+    public IReadOnlyList<MissingRateResponse> MissingRates { get; init; } = [];
+}

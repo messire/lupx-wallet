@@ -67,6 +67,18 @@ public sealed class FundInsufficientFreeFundsException(decimal free)
     public decimal Free { get; } = free;
 }
 
+/// <summary>
+/// ADR-0032 §3: a reserve increase needs a rate the coverage of the wallet cannot do without — the availability is not proven.
+/// </summary>
+public sealed class FundReserveRateMissingException(IReadOnlyList<(Guid FromCurrencyId, Guid ToCurrencyId, decimal Amount)> pairs)
+    : FundConflictException(
+        "Нет текущего курса для проверки покрытия резервов кошелька, увеличение резерва невозможно: "
+        + string.Join("; ", pairs.Select(p => $"{p.FromCurrencyId}→{p.ToCurrencyId} ({p.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)})"))
+        + ".")
+{
+    public IReadOnlyList<(Guid FromCurrencyId, Guid ToCurrencyId, decimal Amount)> Pairs { get; } = pairs;
+}
+
 public sealed class FundReleaseExceedsAllocationException(decimal allocated)
     : FundConflictException(
         $"Нельзя снять больше, чем зарезервировано в фонде по этому счёту: зарезервировано {allocated.ToString(System.Globalization.CultureInfo.InvariantCulture)}.")

@@ -154,10 +154,17 @@ public sealed class AllocationsPerAccountTransferTests(ApiTestFixture fixture) :
         (await probe.HasActiveReservationsAsync(new AccountId(closedFundAccount), CancellationToken.None)).Should().BeFalse();
 
         var source = scope.ServiceProvider.GetRequiredService<IAccountReservedAmountSource>();
-        var reserved = await source.GetReservedAsync(
-            [new AccountId(reservedAccount), new AccountId(releasedAccount), new AccountId(closedFundAccount)], CancellationToken.None);
-        reserved.GetValueOrDefault(new AccountId(reservedAccount)).Should().Be(70m);
-        reserved.GetValueOrDefault(new AccountId(releasedAccount)).Should().Be(0m);
-        reserved.GetValueOrDefault(new AccountId(closedFundAccount)).Should().Be(0m, "a closed fund holds no reserve");
+        var currency = new CurrencyId(currencyId);
+        var free = await source.GetFreeAsync(
+            new WalletId(walletId),
+            [
+                new ReserveCoverageAccount(new AccountId(reservedAccount), currency, 100m, true),
+                new ReserveCoverageAccount(new AccountId(releasedAccount), currency, 100m, true),
+                new ReserveCoverageAccount(new AccountId(closedFundAccount), currency, 100m, true),
+            ],
+            CancellationToken.None);
+        free.Free[new AccountId(reservedAccount)].Should().Be(30m);
+        free.Free[new AccountId(releasedAccount)].Should().Be(100m);
+        free.Free[new AccountId(closedFundAccount)].Should().Be(100m, "a closed fund holds no reserve");
     }
 }

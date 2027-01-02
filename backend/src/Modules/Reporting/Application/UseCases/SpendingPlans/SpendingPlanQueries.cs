@@ -212,7 +212,7 @@ public sealed class GetSpendingPlanAvailableAmountQueryHandler(
             ? wallets.Where(w => !w.IsArchived)
             : wallets.Where(w => chosen.Contains(w.WalletId.Value));
 
-        var reserved = (await fundReservationsLookup.GetReservedByAccountAsync(cancellationToken))
+        var reserved = (await fundReservationsLookup.GetReservedByAccountAsync(wallets, cancellationToken))
             .GroupBy(r => r.AccountId)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Reserved));
         var converter = new LatestRateConverter(exchangeRateLookup, currencyLookup, currencyId);

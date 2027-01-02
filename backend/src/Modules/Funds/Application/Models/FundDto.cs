@@ -62,7 +62,20 @@ public sealed record FundDto(
 /// the fund currency at the current rate, null without a rate.
 /// </summary>
 public sealed record FundAllocationDto(
-    Guid Id, Guid WalletId, Guid? AccountId, Guid CurrencyId, decimal Amount, decimal? ConvertedAmount, decimal DeficitAmount);
+    Guid Id, Guid WalletId, Guid? AccountId, Guid CurrencyId, decimal Amount, decimal? ConvertedAmount, decimal DeficitAmount)
+{
+    /// <summary>The parts of the current coverage (ADR-0032 §3, #158): per account, in its currency and in the position currency.</summary>
+    public IReadOnlyList<FundAllocationCoverageDto> Coverage { get; init; } = [];
+
+    /// <summary>Pairs without a rate that block the coverage of this position, with the affected amount (in FromCurrencyId).</summary>
+    public IReadOnlyList<MissingRateDto> MissingRates { get; init; } = [];
+}
+
+/// <summary>A covered part of a position: Amount in the account currency (CurrencyId), PositionAmount in the position currency.</summary>
+public sealed record FundAllocationCoverageDto(Guid AccountId, Guid CurrencyId, decimal Amount, decimal PositionAmount);
+
+/// <summary>A currency pair without a current rate and the amount (in FromCurrencyId) it leaves unvalued (ADR-0032 §3).</summary>
+public sealed record MissingRateDto(Guid FromCurrencyId, Guid ToCurrencyId, decimal Amount);
 
 /// <summary>
 /// A spending towards the target. Wallet, account (account C), amount, currency and date are taken from the transaction
@@ -98,7 +111,17 @@ public sealed record WalletReservationDto(
     decimal DeficitAmount,
     IReadOnlyList<AccountReservationDto> Accounts,
     DateOnly? RatesAsOfDate,
-    IReadOnlyList<Guid> ExcludedAccountIds);
+    IReadOnlyList<Guid> ExcludedAccountIds)
+{
+    /// <summary>
+    /// Uncovered rest of the general (whole-wallet) positions, in the wallet currency (ADR-0032 §3, #158); already included in
+    /// ReservedAmount and DeficitAmount through the primary account.
+    /// </summary>
+    public decimal GeneralDeficitAmount { get; init; }
+
+    /// <summary>Pairs without a rate that block the coverage in this wallet, with the affected amount (in FromCurrencyId).</summary>
+    public IReadOnlyList<MissingRateDto> MissingRates { get; init; } = [];
+}
 
 /// <summary>Reservation summary of one account, in the account currency (balance, reserved, free = balance − reserved, deficit).</summary>
 public sealed record AccountReservationDto(

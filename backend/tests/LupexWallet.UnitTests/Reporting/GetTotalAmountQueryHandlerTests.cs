@@ -40,7 +40,7 @@ public sealed class GetTotalAmountQueryHandlerTests
     {
         _currencyLookup.GetAsync(Secondary, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Secondary, "USD"));
         _currencyLookup.GetAsync(Third, Arg.Any<CancellationToken>()).Returns(new CurrencyLookupResult(Third, "GBP"));
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns([]);
     }
 
     private GetTotalAmountQueryHandler CreateHandler() =>
@@ -309,7 +309,7 @@ public sealed class GetTotalAmountQueryHandlerTests
         SetupWallets(Wallet(PrimaryWalletId, Primary, includeInTotal: true, isPrimary: true,
             Account(Primary, 100m, id: PrimaryAccount), usd));
         SetupLatestRate(Secondary, 0.5m);
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns(
         [
             new AccountReservation(PrimaryWalletId, PrimaryAccount, Primary, 40m),
             new AccountReservation(PrimaryWalletId, usd.AccountId, Secondary, 10m),
@@ -329,7 +329,7 @@ public sealed class GetTotalAmountQueryHandlerTests
         var gbp = Account(Third, 30m);
         SetupWallets(Wallet(PrimaryWalletId, Primary, includeInTotal: true, isPrimary: true, Account(Primary, 100m), gbp));
         SetupLatestRate(Third, null);
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns(
             [new AccountReservation(PrimaryWalletId, gbp.AccountId, Third, 10m)]);
 
         var result = await CreateHandler().Handle(new GetTotalAmountQuery(Date: null), CancellationToken.None);
@@ -342,7 +342,7 @@ public sealed class GetTotalAmountQueryHandlerTests
     public async Task Handle_Current_ReserveOnWalletOutsideTotal_DoesNotReduceTheTotal()
     {
         SetupWallets(primaryBalance: 100m, secondaryBalance: 30m, secondaryIncludedInTotal: false);
-        _reservations.GetReservedByAccountAsync(Arg.Any<CancellationToken>()).Returns(
+        _reservations.GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>()).Returns(
             [new AccountReservation(SecondaryWalletId, SecondaryAccount, Secondary, 10m)]);
 
         var result = await CreateHandler().Handle(new GetTotalAmountQuery(Date: null), CancellationToken.None);
@@ -364,6 +364,6 @@ public sealed class GetTotalAmountQueryHandlerTests
         result.ActualAmount.Should().Be(70m);
         result.ReservedAmount.Should().BeNull();
         result.FreeAmount.Should().BeNull();
-        await _reservations.DidNotReceive().GetReservedByAccountAsync(Arg.Any<CancellationToken>());
+        await _reservations.DidNotReceive().GetReservedByAccountAsync(Arg.Any<IReadOnlyList<WalletAccountsTotalInfo>>(), Arg.Any<CancellationToken>());
     }
 }

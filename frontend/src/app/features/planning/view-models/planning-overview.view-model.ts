@@ -66,6 +66,49 @@ export interface PlanningOverviewCard {
   readonly link: { readonly label: string; readonly target: PlanningOverviewLink } | null;
 }
 
+/** The four headline values of the summary (#164), in this order. */
+export type PlanningOverviewSummaryId = 'free-now' | 'net-flow' | 'free-end' | 'min-free';
+
+/**
+ * A headline value of the summary (#164): a server amount as it is (never derived from the other values — the end of
+ * the period is `balances.freeEnd`, not «free now + net flow»). `value` — an amount (zero included, shown «0 USD»);
+ * `unavailable` — no value («недоступно», never 0). An incomplete value keeps its amount and carries the named
+ * reason in `note` (#142: no «неполно» badge).
+ */
+export interface PlanningOverviewSummaryMetric {
+  readonly id: PlanningOverviewSummaryId;
+  readonly label: string;
+  /** The date or the period of the value, from the read model («06.12.2026», «01.12.2026 — 31.12.2026»); null — none. */
+  readonly dateText: string | null;
+  readonly text: string;
+  readonly state: 'value' | 'unavailable';
+  readonly negative: boolean;
+  /** What is known about the value: an amount left out with its reason, a limit of the model. */
+  readonly note: PlanningOverviewNote | null;
+}
+
+/**
+ * A risk of the period shown with the summary, also while «Расчёт и исполнение» is collapsed (#164): the cash gap with
+ * the first negative date and the minimum of cash, free funds going below zero, the shortfall of the fund top-ups.
+ * Always a label and a text: the tone only adds to them.
+ */
+export interface PlanningOverviewAlert {
+  readonly key: 'cash-gap' | 'free-negative' | 'reserve-shortfall';
+  readonly label: string;
+  readonly text: string;
+  readonly link: PlanningOverviewLink | null;
+}
+
+export interface PlanningOverviewSummary {
+  readonly metrics: readonly PlanningOverviewSummaryMetric[];
+  readonly alerts: readonly PlanningOverviewAlert[];
+  /** «Расчёт и исполнение». */
+  readonly detailsTitle: string;
+}
+
+/** Title of the disclosure row with the eight groups of the calculation (#164). */
+export const PLANNING_DETAILS_TITLE = 'Расчёт и исполнение';
+
 export interface PlanningOverviewOption<T> {
   readonly value: T;
   readonly label: string;
@@ -145,6 +188,13 @@ export interface PlanningOverviewViewModel {
   readonly stale: boolean;
   /** True when the period has no planned items, no facts and no forecast movements. */
   readonly empty: boolean;
+  /** Four headline values and the risks of the period (#164); null before the first answer. */
+  readonly summary: PlanningOverviewSummary | null;
+  /**
+   * «Расчёт и исполнение» is expanded (#164): the eight `cards` are shown. Collapsed by default; kept by the owner, so a
+   * theme change (another renderer) keeps it, and toggling never reloads the read model.
+   */
+  readonly detailsOpen: boolean;
   readonly cards: readonly PlanningOverviewCard[];
   readonly chart: PlanningOverviewChart | null;
   readonly days: readonly PlanningOverviewDayRow[];
@@ -168,6 +218,8 @@ export type PlanningOverviewIntent =
   | { readonly type: 'currency'; readonly currencyId: string | null }
   | { readonly type: 'scope'; readonly scope: FinancialPlanScopeKind; readonly walletIds: readonly string[] }
   | { readonly type: 'retry' }
+  /** «Расчёт и исполнение» expanded / collapsed (#164): local to the owner, no request. */
+  | { readonly type: 'details'; readonly open: boolean }
   /** A command of an issue (`PLAN_ISSUE_ACTIONS`): «Обновить курсы», «Указать вручную». */
   | { readonly type: 'issue'; readonly issueKey: string; readonly actionId: string };
 
@@ -336,6 +388,8 @@ export interface PlanningOverviewSource {
   readonly plannedTransactions?: readonly { id: string; name: string }[];
   /** State of the issue commands (running, the outcome of the last attempt). */
   readonly issueState?: PlanIssueState;
+  /** «Расчёт и исполнение» expanded (#164); absent — collapsed. */
+  readonly detailsOpen?: boolean;
 }
 
 /** Builds the view model of slot `planning.overview` from the read model; formatting only. */
@@ -364,6 +418,8 @@ export function buildPlanningOverviewViewModel(source: PlanningOverviewSource): 
     error: source.error,
     stale: ready && source.loading,
     empty: ready ? isEmptyPlan(plan) : false,
+    summary: ready ? buildSummary(plan, codeOf, links, issueNames(plan, source, codeOf)) : null,
+    detailsOpen: source.detailsOpen ?? false,
     cards: ready ? buildCards(plan, codeOf, links, issueNames(plan, source, codeOf)) : [],
     chart: ready ? buildChart(plan, codeOf) : null,
     days: ready ? buildDayRows(plan, codeOf) : [],
@@ -615,6 +671,94 @@ function buildCards(
     ),
   ];
   return cards;
+}
+
+/**
+ * The summary of #164: free funds on the calculation date (`position.free`), the net planned flow of the period
+ * (`schedule.netPlannedFlow`), free funds at the end of the period (`balances.freeEnd`) and the minimum of free funds
+ * with its date (`balances.minFree`) — each a server value with its own date; the client adds nothing up.
+ */
+export function buildSummary(
+  plan: FinancialPlan,
+  codeOf: CurrencyCodeOf,
+  links: { calendar: PlanningOverviewLink },
+  names: PlanIssueNames,
+): PlanningOverviewSummary {
+  const { schedule, forecast, balances } = plan.totals;
+  const money = (value: Money) => formatPlanMoney(value, codeOf);
+  const targets = planTargets(plan);
+  // The reasons of every metric behind the value, each once; a warning wins over an info note.
+  const noteOf = (metrics: FinancialPlanMetric[], key: string, extra: string | null = null): PlanningOverviewNote | null => {
+    const texts: string[] = [];
+    let tone: PlanningOverviewNote['tone'] = 'info';
+    for (const metric of metrics) {
+      const note = valueNote(targets.find((target) => target.metric === metric), plan.exclusions, names, plan.currencyId);
+      if (note && !texts.includes(note.text)) {
+        texts.push(note.text);
+        tone = note.tone === 'warning' ? 'warning' : tone;
+      }
+    }
+    if (extra) texts.push(extra);
+    return texts.length > 0 ? { key, text: texts.join('; '), tone } : null;
+  };
+  const metric = (
+    id: PlanningOverviewSummaryId,
+    label: string,
+    dateText: string | null,
+    value: Money | null,
+    note: PlanningOverviewNote | null,
+    text = value ? money(value) : UNAVAILABLE,
+  ): PlanningOverviewSummaryMetric => ({
+    id,
+    label,
+    dateText,
+    text: value ? text : UNAVAILABLE,
+    state: value ? 'value' : 'unavailable',
+    negative: value ? isNegativeText(value.amount) : false,
+    note,
+  });
+
+  const metrics: PlanningOverviewSummaryMetric[] = [
+    // The position on asOf: the period coverage does not describe it.
+    metric('free-now', 'Свободно на дату расчёта', formatDateText(plan.position.date || plan.asOf), plan.position.free, null),
+    metric(
+      'net-flow',
+      PLANNING_TERMS.netPlannedFlow,
+      `${formatDateText(plan.from)} — ${formatDateText(plan.to)}`,
+      schedule.netPlannedFlow,
+      noteOf(['Schedule'], 'net-flow-note'),
+      formatSignedMoney(schedule.netPlannedFlow, codeOf),
+    ),
+    metric(
+      'free-end',
+      'Свободно на конец периода',
+      formatDateText(plan.to),
+      balances.freeEnd,
+      noteOf(['FreeBalance'], 'free-end-note', plan.reserves.reserveNotReleasedAssumption ? 'без высвобождения резерва' : null),
+    ),
+    metric(
+      'min-free',
+      'Минимум свободных средств',
+      balances.minFree.date ? formatDateText(balances.minFree.date) : null,
+      balances.minFree.amount,
+      noteOf(['FreeBalance', 'Forecast'], 'min-free-note'),
+    ),
+  ];
+
+  const alerts: PlanningOverviewAlert[] = [];
+  if (balances.firstNegativeCashDate) {
+    const min = balances.minCash.amount
+      ? ` · ${PLANNING_TERMS.minCash.toLowerCase()} ${money(balances.minCash.amount)}${balances.minCash.date ? ` на ${formatDateText(balances.minCash.date)}` : ''}`
+      : '';
+    alerts.push({ key: 'cash-gap', label: 'Кассовый разрыв', text: `с ${formatDateText(balances.firstNegativeCashDate)}${min}`, link: links.calendar });
+  }
+  if (balances.firstNegativeFreeDate) {
+    alerts.push({ key: 'free-negative', label: 'Свободные уходят в минус', text: `с ${formatDateText(balances.firstNegativeFreeDate)}`, link: null });
+  }
+  if (!isZeroAmount(forecast.plannedReserveShortfall.amount)) {
+    alerts.push({ key: 'reserve-shortfall', label: `${PLANNING_TERMS.shortfall} · ${PLANNING_TERMS.fundTopUps.toLowerCase()}`, text: money(forecast.plannedReserveShortfall), link: null });
+  }
+  return { metrics, alerts, detailsTitle: PLANNING_DETAILS_TITLE };
 }
 
 function buildChart(plan: FinancialPlan, codeOf: CurrencyCodeOf): PlanningOverviewChart | null {

@@ -764,16 +764,7 @@ $root: ":root[data-theme='rpg']";
    quest board + mini inventory, oracle + chronicle) */
 
 @container dashboard (min-width: 1040px) {
-  #{$root} .dash-grid {
-    grid-template-areas:
-      'hero hero hero hero hero daily daily daily daily daily daily daily'
-      'quick quick quick quick quick links links links links links links links';
-  }
-
-  #{$root} .dash-grid--no-primary {
-    grid-template-areas: none;
-  }
-
+  // Grid areas: shared by all themes (issue #162) — dashboard-page.component.scss.
   #{$root} .dash-cell--risk {
     align-self: start;
   }

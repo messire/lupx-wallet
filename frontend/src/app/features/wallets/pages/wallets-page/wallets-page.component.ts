@@ -1874,7 +1874,7 @@ export class WalletsComponent implements OnInit {
       positions: state.funds.flatMap((fund) =>
         fund.allocations
           .filter((allocation) => allocation.walletId === walletId)
-          .map((allocation) => ({ fundId: fund.id, fundName: fund.name, allocation })),
+          .map((allocation) => ({ fundId: fund.id, fundName: fund.name, fundCurrencyId: fund.currencyId, allocation })),
       ),
     };
   });

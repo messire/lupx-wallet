@@ -67,6 +67,7 @@ async function createApiWallet(
   name: string,
   currencyCode: string,
   balance: string,
+  displayOrder = SEED_DISPLAY_ORDER,
 ): Promise<SeedWallet> {
   const result = await apiRequest<{ id: string; accounts: { id: string }[] }>(
     page,
@@ -79,7 +80,7 @@ async function createApiWallet(
       initialBalanceAmount: balance,
       accountingStartDate: '2026-01-01',
       // Before the wallets of other scenarios and earlier runs in the same database: the seeded cards come first.
-      displayOrder: SEED_DISPLAY_ORDER,
+      displayOrder,
     },
   );
   expect(result.status, `POST /wallets ${name}`).toBe(201);
@@ -106,6 +107,31 @@ async function seed(page: Page): Promise<Seed> {
   const archived = await createApiWallet(page, typeId, names.archived, 'EUR', '0');
   expect((await apiRequest(page, 'POST', `/wallets/${archived.id}/archive`)).status).toBe(200);
   return { eur, usd, rub, archived };
+}
+
+/**
+ * Rows after the seeded ones until the page scrolls by at least `minScroll` px below them. A fresh CI database (one shard,
+ * its own backend) holds only a few wallets: the compact rows of #163 then fit the 390 × 844 viewport and a swipe has
+ * nothing to scroll. The rows are removed by {@link cleanup}.
+ */
+async function ensurePageScrollsBelowSeed(page: Page, seedTopId: string, minScroll = 400): Promise<void> {
+  const typeId = await walletTypeId(page);
+  const stamp = Date.now().toString(36);
+  for (let batch = 0; ; batch++) {
+    await expect(card(page, seedTopId)).toBeVisible();
+    const room = await card(page, seedTopId).evaluate(
+      (element) => document.documentElement.scrollHeight - (element.getBoundingClientRect().top + window.scrollY - 70) - window.innerHeight,
+    );
+    if (room >= minScroll) {
+      return;
+    }
+    expect(batch, 'filler rows make the wallets page scroll').toBeLessThan(6);
+    for (let index = 0; index < 4; index++) {
+      // After the seeded cards (their displayOrder is negative): the seed stays first, the fillers below it.
+      await createApiWallet(page, typeId, `DnD ряд ${stamp} ${batch * 4 + index + 1}`, 'EUR', '0', 1_000_000);
+    }
+    await page.reload();
+  }
 }
 
 async function cleanup(page: Page): Promise<void> {
@@ -493,6 +519,7 @@ test.describe('touch, every theme (390 px)', () => {
     const data = await seed(page);
     try {
       await useTheme(page, 'corsair');
+      await ensurePageScrollsBelowSeed(page, data.usd.id);
       await showCardsFrom(page, data.usd.id);
       const finger = await Finger.on(page);
 

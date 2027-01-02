@@ -141,77 +141,7 @@
 }
 
 .reserve-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.reserve {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--lw-space-2) var(--lw-space-3);
-  padding: var(--lw-space-3) 0;
-  border-top: 1px solid var(--lw-divider, var(--lw-surface-border));
-}
-
-.reserve__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.reserve__fund {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.reserve__meta {
-  color: var(--lw-text-secondary);
-  font-size: var(--lw-type-small);
-}
-
-.reserve__amounts {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 0 0 auto;
-  text-align: right;
-
-  > div {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0 var(--lw-space-2);
-  }
-
-  dt {
-    color: var(--lw-text-secondary);
-    font-size: var(--lw-type-small);
-  }
-
-  dd {
-    margin: 0;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-}
-
-.reserve__nominal {
-  font-weight: 600;
-}
-
-.reserve__deficit,
-.reserve__deficit dt {
-  color: var(--lw-negative) !important;
-}
-
-.reserve__missing,
-.reserve__missing dt {
-  color: var(--lw-warning) !important;
+  display: block;
 }
 
 .metric__label {

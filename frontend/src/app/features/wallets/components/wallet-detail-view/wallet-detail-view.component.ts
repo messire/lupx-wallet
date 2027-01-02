@@ -5,6 +5,7 @@ import { ButtonComponent } from '@shared/ui/button/button.component';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
 import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.component';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { WalletDetailCommand, WalletDetailIntent, WalletDetailViewModel } from '../../view-models/wallets-detail.view-model';
@@ -17,7 +18,7 @@ import { WalletDetailCommand, WalletDetailIntent, WalletDetailViewModel } from '
 @Component({
   selector: 'app-wallet-detail-view',
   standalone: true,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, SkeletonComponent, ToastComponent],
+  imports: [RouterLink, BadgeComponent, ButtonComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, ReservePositionsComponent, SkeletonComponent, ToastComponent],
   templateUrl: './wallet-detail-view.component.html',
   styleUrl: './wallet-detail-view.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

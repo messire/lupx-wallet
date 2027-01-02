@@ -117,11 +117,16 @@ fake-provider-спека пропускаются.
 - `wallets-layout.spec.ts` — issue #163, the list + detail panel of «Кошельки». Serial; seeds wallets through the API (1000 USD,
   340 USD, a long name with a large EUR amount, …) and a Goal fund in EUR with a whole-wallet reserve of 300 EUR on two of them,
   sets EUR → USD by hand (`PUT /exchange-rates/manual`). Panel numbers: «Свободно» 670 → 655 USD at 1.10 → 1.15 and a deficit of
-  5 USD at 340 USD, the position's nominal/equivalent/uncovered part, reconciled with `GET /reporting/free-funds`. Selection:
-  the first row on entry, click and ArrowDown without a dialog, reload and a theme switch keep it. Layout per theme of
-  `E2E_THEMES` (comma-separated, default `indigo-glass,cyberpunk,ronin`) at 1440/768/390 × 900: split at 1440, the narrow
-  drawer returns focus to its row, no horizontal scroll, no clipped amounts, nothing under the bottom bar; screenshots to
-  `E2E_SCREENSHOT_DIR` when set. Archives the wallets and closes the fund at the end. One `login()`.
+  5 USD at 340 USD, the position (the shared `app-reserve-positions` of the fund card: «Фонд · весь кошелёк», «Номинал»,
+  «Покрыто», «Не хватает»), reconciled with `GET /reporting/free-funds`. Selection: the first row on entry, click and ArrowDown
+  without a dialog, reload and a theme switch keep it. Layout in every theme of the registry (`src/app/themes/themes.json`, 8;
+  `E2E_THEMES`, comma-separated, only narrows the run) at 1440/768/390 × 900 — 24 combinations in a plain CI run, each opened
+  at its size after the theme, the fonts and the data: split at 1440, the narrow drawer returns focus to its row, no
+  horizontal scroll, no clipped amounts, nothing under the bottom bar, at least one row on the first screen at 1440. With
+  `E2E_SCREENSHOT_DIR` set: per combination the first screen `wallets-<theme>-<width>.png` (plus `-end`, and `-detail` of the
+  narrow drawer) and the measurements `wallets-<theme>-<width>.json` (page scroll width, clipped/outside amounts, bottom bar
+  top and content bottom, rows total / fully visible on the first screen). Archives the wallets and closes the fund at the
+  end. One `login()`.
 - `wallet-reserves.spec.ts` — issue #161, the control examples of ADR-0032 §5 through the UI, rates entered by hand
   (`PUT /exchange-rates/manual`, EUR → USD, latest and of today; the file runs serially, each scenario sets its rate; works with
   either EUR or USD as the primary currency). (1) USD 1000, a reserve of 300 EUR with «Счёт» left at «Весь кошелёк» (the
@@ -132,7 +137,7 @@ fake-provider-спека пропускаются.
   (`allocationId`), back to 500 EUR + 220 USD, free 780. (3) USD 340, 300 EUR: a fund expense of 110 USD releases 100 EUR;
   after 1.10 → 1.15 the deletion of the expense restores exactly 100 EUR (nominal 300), «Свободно» −5 USD and «Дефицит
   обеспечения» 5 USD (`generalDeficit` 5); a second deletion changes nothing. Every wallet figure is reconciled with
-  `GET /reporting/free-funds`. The fund card's reserve position (`app-reserve-positions`, the same in every theme) is checked too: nominal 300 EUR, «Покрыто» 330 USD at 1.10 and 345 USD at 1.15, the fund detail, «Не хватает» in (3). (4) A fund in JPY (no JPY rate at all): «Нет курса EUR → JPY 300 EUR» and no equivalent instead of a zero, the coverage in USD follows the rate. USD and EUR are activated by the spec (`ensureCurrency`); JPY must be offered by the rates source (the Frankfurter stub lists it without rates). Closes its funds at the end. One `login()` per scenario.
+  `GET /reporting/free-funds`. The fund card's reserve position (`app-reserve-positions`, the same in every theme) is checked too: nominal 300 EUR, «Покрыто» 330 USD at 1.10 and 345 USD at 1.15, the fund detail, «Не хватает» in (3). (4) A fund in JPY (no JPY rate at all): «Нет курса EUR → JPY 300 EUR» and no equivalent instead of a zero, the coverage in USD follows the rate; the wallet panel of «Кошельки» (#163) shows this position, and one of a second fund in USD (with «Эквивалент» 345 USD), with exactly the fund card's «term amount» pairs — nominal, equivalent, coverage, missing pair (one source: the same allocation through `reservePositionView` and `app-reserve-positions`). The real Frankfurter has JPY rates, so (4) needs a rates source without JPY rates. USD and EUR are activated by the spec (`ensureCurrency`); JPY must be offered by the rates source (the Frankfurter stub lists it without rates). Closes its funds at the end. One `login()` per scenario.
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over
@@ -219,7 +224,11 @@ fake-provider-спека пропускаются.
   a category «Обязательная категория» (badge in the list); at 390 px «Бюджеты в прогнозе» of the current month shows the
   overlap of the EUR and USD budgets, an explicit choice is saved and reset back to all budgets (limits removed at the end).
   One `login()` per test.
-- `wallet-drag-transfer.spec.ts` — issue #128 / UC-16: a wallet card dragged onto another opens the shared «Новый перевод» form with both wallets, with real input in every theme of the registry — mouse (`page.mouse` down → steps → up) at 1440 px and touch (CDP `Input.dispatchTouchEvent`, `hasTouch`, 390 px: long press + move); cancel sends no `POST /transfers`, saving USD → RUB sends exactly one; drop on itself / outside the cards / Escape open nothing, click opens the wallet, right click and a long press without a move open the menu, a swipe scrolls, an archived card does not drag, a theme switch during a drag leaves no ghost (the switch goes through the dev-server `ng` debug API, so the spec needs `ng serve`). Seeds three active wallets (EUR, USD, RUB, `displayOrder` below every earlier run) and an archived one through the API and removes (or, with history, archives) them afterwards. One form login per worker (20 scenarios).
+- `wallet-card-menu.spec.ts` — the «···» menu of a wallet row: mouse and keyboard open it, Escape and an outside click close it,
+  focus returns to the trigger, «Изменить»/«Удалить» hand over to the form/dialog, only one menu at a time. The compact rows
+  of #163 stand one under another, so an open popover can cover the neighbouring trigger: the scenario opens first the menu
+  whose popover leaves the other trigger free and, if both cover (a short viewport), opens the second from the keyboard.
+- `wallet-drag-transfer.spec.ts` — issue #128 / UC-16: a wallet card dragged onto another opens the shared «Новый перевод» form with both wallets, with real input in every theme of the registry — mouse (`page.mouse` down → steps → up) at 1440 px and touch (CDP `Input.dispatchTouchEvent`, `hasTouch`, 390 px: long press + move); cancel sends no `POST /transfers`, saving USD → RUB sends exactly one; drop on itself / outside the cards / Escape open nothing, click opens the wallet, right click and a long press without a move open the menu, a swipe scrolls (on a fresh database the compact rows of #163 fit 390 × 844, so that scenario adds rows after the seed until the page scrolls ≥ 400 px below it), an archived card does not drag, a theme switch during a drag leaves no ghost (the switch goes through the dev-server `ng` debug API, so the spec needs `ng serve`). Seeds three active wallets (EUR, USD, RUB, `displayOrder` below every earlier run) and an archived one through the API and removes (or, with history, archives) them afterwards. One form login per worker (20 scenarios).
 - `context-menus.spec.ts` — issue #65: the wallet context menu (right click → the six actions in order with a separator,
   Escape, «Добавить доход» opens the form with the wallet, «История» opens `/operations?walletId=`, the menu stays inside a
   390 px screen without page overflow; the same menu on the wallet detail header and on a row of the Dashboard block «Кошельки»); the calendar day menu (a past day → «Добавить трату» opens the form on that date,

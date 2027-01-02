@@ -14,6 +14,8 @@ import { WalletFreeFunds } from '../../../../data-access/reporting/reporting-api
 import { Account, Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { WalletsApiService } from '../../../../data-access/wallets/wallets-api.service';
 import { Money, compareAmounts, formatMoney, isPositiveAmount, trimFractionZeros } from '@shared/money/money';
+import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
+import { reservePositionView } from '@shared/ui/reserve-positions/reserve-position-view';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import {
   OperationRow,
@@ -42,7 +44,6 @@ import {
   WalletDetailIntent,
   WalletDetailLink,
   WalletDetailOperationViewModel,
-  WalletDetailReservePositionViewModel,
   WalletDetailViewModel,
   WalletDetailWalletViewModel,
 } from '../../view-models/wallets-detail.view-model';
@@ -441,24 +442,16 @@ export class WalletDetailComponent {
   }
 
   /**
-   * A reserve position as the server gives it (ADR-0032 §2–§3): nominal in its currency, the coverage by account in the
-   * account currencies (listed, not added), the uncovered part, the pairs without a rate. «Весь кошелёк» stays so even
-   * when one account covers it.
+   * A reserve position through the mapping of the fund card (`reservePositionView`, #161): the same nominal, equivalent,
+   * coverage, shortfall and missing pairs in both places. The label names the fund and the target: «Отпуск · весь
+   * кошелёк» (ADR-0032 §2: a whole-wallet position stays so even when one account covers it) or «Отпуск · USD».
    */
-  private positionView(wallet: Wallet, position: WalletReservePosition): WalletDetailReservePositionViewModel {
+  private positionView(wallet: Wallet, position: WalletReservePosition): ReservePositionViewModel {
     const allocation = position.allocation;
     const account = allocation.accountId ? wallet.accounts.find((candidate) => candidate.id === allocation.accountId) : undefined;
-    const coverage = allocation.coverage ?? [];
-    const otherCurrency = coverage.some((part) => part.amount.currencyId !== allocation.amount.currencyId);
-    return {
-      id: allocation.id,
-      fundName: position.fundName,
-      targetText: allocation.accountId === null ? 'Весь кошелёк' : `Счёт ${account ? this.accountCode(account) : ''}`.trim(),
-      nominalText: this.money(allocation.amount),
-      equivalentText: otherCurrency ? coverage.map((part) => this.money(part.amount)).join(' + ') : null,
-      deficitText: isPositiveAmount(allocation.deficit.amount) ? this.money(allocation.deficit) : null,
-      missingRates: (allocation.missingRates ?? []).map((pair) => this.missingRateText(pair)),
-    };
+    const target = allocation.accountId === null ? 'весь кошелёк' : this.codeOf(account?.currencyId ?? allocation.amount.currencyId) ?? '';
+    const label = target ? `${position.fundName} · ${target}` : position.fundName;
+    return reservePositionView(allocation, position.fundCurrencyId, label, (id) => this.codeOf(id) ?? '');
   }
 
   /** «EUR → USD: 300.00 EUR» — the pair without a current rate and the affected amount (in the «from» currency). */

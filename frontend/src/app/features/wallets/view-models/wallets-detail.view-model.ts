@@ -1,3 +1,4 @@
+import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { IconName } from '@shared/ui/icon/icon.component';
 import { ContextMenuPointerPhase } from '@shared/ui/context-menu/context-menu-gestures';
 
@@ -82,34 +83,14 @@ export interface WalletDetailFundsViewModel {
   readonly missingRates: readonly string[];
 }
 
-/**
- * One reserve position of a fund in this wallet (ADR-0032 §2, #161, #163). A whole-wallet position stays «Весь кошелёк»
- * whatever accounts cover it now (the coverage never makes it addressed). Amounts are the server's, each in its own
- * currency; parts in different currencies are listed, never added.
- */
-export interface WalletDetailReservePositionViewModel {
-  /** The allocation id (stable, #157). */
-  readonly id: string;
-  readonly fundName: string;
-  /** «Весь кошелёк» or the code of the addressed account. */
-  readonly targetText: string;
-  /** The nominal in the position currency («300.00 EUR»). */
-  readonly nominalText: string;
-  /**
-   * The current coverage in the account currencies («330.00 USD», «500.00 EUR + 220.00 USD»), shown when a part is in
-   * another currency than the nominal; null otherwise. Without a deficit it is the equivalent of the nominal
-   * («Эквивалент»), with one — the covered part («Покрыто»).
-   */
-  readonly equivalentText: string | null;
-  /** The uncovered part in the position currency, or null when there is none. */
-  readonly deficitText: string | null;
-  /** Pairs without a current rate with the affected amount («EUR → USD: 300.00 EUR»). */
-  readonly missingRates: readonly string[];
-}
-
 export interface WalletDetailReservesViewModel {
   readonly status: 'loading' | 'success' | 'error';
-  readonly positions: readonly WalletDetailReservePositionViewModel[];
+  /**
+   * The reserve positions of funds in this wallet (ADR-0032 §2, #161, #163), built by the same mapping as the fund card
+   * (`reservePositionView`) and shown by the same `app-reserve-positions`: the label is «Фонд · весь кошелёк» or
+   * «Фонд · USD» (a whole-wallet position stays so whatever accounts cover it now).
+   */
+  readonly positions: readonly ReservePositionViewModel[];
   /** More funds than one page were found: the list may be incomplete. */
   readonly partial: boolean;
 }

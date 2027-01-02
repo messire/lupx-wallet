@@ -63,6 +63,11 @@
 
 - У старого фонда со стратегией `Deadline` (колонка-история после #139) очистка срока падала на проверке БД `ck_funds_deadline_target_date`. Миграция `DropFundDeadlineTargetDateCheck` (Funds) снимает проверку; откат возвращает её как `NOT VALID`. Тест `The_target_date_of_a_fund_with_the_legacy_Deadline_strategy_can_be_cleared`; integration Funds 81/81.
 
+## R3: один порт чтения резервов (#174, 2027-01-02)
+
+- **Что сделано (без изменения поведения).** Два пересылающих адаптера Funds.Infrastructure (`FundsAccountReservedAmountSource` для Operations и `FundReservationsLookup` для Reporting) заменены одной реализацией `FundReserveCoverageSource`. Порт чтения резервов один — `Funds.Application.IFundReservationsLookup`; он расширяет `Operations.Application.IAccountReservedAmountSource`, потому что Operations не может ссылаться на Funds.Application. Оба интерфейса в DI разрешаются в один scoped-экземпляр. Запросы к БД и агрегация прежние: те же методы `IFundRepository`, свободный остаток по-прежнему считает `ReservationCoverage`. `FundsWalletReservationProbe` и `FundsAccountReservationProbe` оставлены: это собственные запросы существования для удаления и архивирования, а не пересылка.
+- **Проверка.** SQL S1–S4b без изменений (56/71/57/59/62). `check-architecture` без нарушений, OpenAPI без изменений. Тесты: U `FundReserveCoverageSourceTests`, I `CrossModuleContractsRegistrationTests.ReserveCoverageSource_IsOneImplementationBehindBothPorts`. Таблица до/после — описание PR R3 и `/mnt/project-files/issue174/r3-result.md` (вне репозитория).
+
 ## Issue #142 — финансовый план: реальные причины вместо «Неполно», ручной ввод курса (2026-12-20)
 
 Ветка `i142` поверх `integ` (staging + #135–#141, #143).

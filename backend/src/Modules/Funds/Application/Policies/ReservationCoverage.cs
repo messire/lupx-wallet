@@ -5,7 +5,8 @@ namespace LupexWallet.Funds.Application;
 /// <summary>
 /// The single pure calculator of free funds and the reserve coverage deficit (ADR-0010 §4, B7; §7; #174 R2).
 /// Expenses are never blocked, so the balance may drop below the reserves; the deficit is the uncovered part of the reserves.
-/// Used by Funds and Reporting directly; Operations gets its results through IAccountReservedAmountSource (implemented in
+/// Used by Funds and Reporting directly; Operations gets its results through IAccountReservedAmountSource (#174 R3: the single
+/// reserve coverage read port IFundReservationsLookup extends it, implemented once by FundReserveCoverageSource in
 /// Funds.Infrastructure), because Funds.Application already references Operations.Application.
 /// </summary>
 public static class ReservationCoverage

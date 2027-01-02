@@ -43,7 +43,11 @@ public static class FundsModuleExtensions
 
         // Operation facts behind spendings (a deleted operation stops counting); the same reader Debts uses for loans.
         services.TryAddScoped<PaymentFactsReader>();
-        services.AddScoped<IFundReservationsLookup, FundReservationsLookup>();
+        // #174 R3: one reserve coverage read port — Reporting (IFundReservationsLookup) and Operations
+        // (IAccountReservedAmountSource, К2 = Б: the expense spill takes only free funds) share one scoped implementation.
+        services.AddScoped<IFundReservationsLookup, FundReserveCoverageSource>();
+        services.AddScoped<LupexWallet.Operations.Application.IAccountReservedAmountSource>(
+            provider => provider.GetRequiredService<IFundReservationsLookup>());
 
         // ADR-0017 §8: active funds with targets, remaining amounts and allocations for the financial plan (Reporting).
         services.AddScoped<FundReserveViewBuilder>();
@@ -66,11 +70,9 @@ public static class FundsModuleExtensions
         // ADR-0010 §4: the only implementation of Wallets.Application.IWalletReservationProbe.
         services.AddScoped<IWalletReservationProbe, FundsWalletReservationProbe>();
 
-        // ADR-0013 §3: the only implementations of Wallets.Application.IAccountReservationProbe (К8: an account with a
-        // reserve is neither deleted nor archived) and Operations.Application.IAccountReservedAmountSource (К2 = Б: the
-        // expense spill takes only free funds).
+        // ADR-0013 §3: the only implementation of Wallets.Application.IAccountReservationProbe (К8: an account with a
+        // reserve is neither deleted nor archived).
         services.AddScoped<IAccountReservationProbe, FundsAccountReservationProbe>();
-        services.AddScoped<LupexWallet.Operations.Application.IAccountReservedAmountSource, FundsAccountReservedAmountSource>();
 
         // ADR-0002 §4: one of the implementations of ReferenceData.Application.IReferenceItemUsageProbe.
         services.AddScoped<IReferenceItemUsageProbe, FundsReferenceItemUsageProbe>();

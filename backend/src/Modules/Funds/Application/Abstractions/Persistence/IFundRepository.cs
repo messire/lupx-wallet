@@ -24,6 +24,12 @@ public interface IFundRepository
     /// </summary>
     Task<IReadOnlyList<Fund>> GetActiveWithLinkedReleaseAsync(OperationId operationId, CancellationToken cancellationToken);
 
+    /// <summary>The processed facts of the linked payment (#159), tracked, or null — never processed (or processed before #159).</summary>
+    Task<PaymentReleaseFact?> FindPaymentReleaseFactAsync(OperationId operationId, CancellationToken cancellationToken);
+
+    /// <summary>Adds the processed facts of a linked payment processed for the first time (saved by the unit of work).</summary>
+    void AddPaymentReleaseFact(PaymentReleaseFact fact);
+
     /// <summary>All active funds with their children, oldest first, read-only (ADR-0017 §8, IFundReservesSource).</summary>
     Task<IReadOnlyList<Fund>> ListActiveAsync(CancellationToken cancellationToken);
 

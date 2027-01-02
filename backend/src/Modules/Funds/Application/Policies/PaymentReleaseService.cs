@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using LupexWallet.ExchangeRates.Application;
 using LupexWallet.Funds.Domain;
 using LupexWallet.Operations.Application;
@@ -12,19 +15,19 @@ namespace LupexWallet.Funds.Application;
 /// </summary>
 public enum PaymentReleaseIntent
 {
-    /// <summary>A new spending or loan payment. A fund that already has lines of the operation is a repeat — no-op.</summary>
+    /// <summary>A new spending or loan payment. A payment already processed (<see cref="PaymentReleaseFact"/>) is a repeat — no-op.</summary>
     Payment,
 
     /// <summary>
-    /// The operation counts again (restored, or an expense again after a type change): a fund whose lines are cancelled releases
-    /// again from its current positions; a fund that still keeps an active release of the operation is a repeat — no-op.
+    /// The operation counts again (restored, or an expense again after a type change): a cancelled distribution is planned again
+    /// from the current positions of all the funds; a distribution that still counts is a repeat — no-op.
     /// </summary>
     Restore,
 
     /// <summary>
     /// The operation was edited (Expense → Expense): the distribution is planned again from the positions after a virtual
-    /// cancellation of the previous lines and replaces them atomically. Unchanged facts (same date, every paying part fully
-    /// explained by the stored lines) are a repeat — no-op, whatever the rates or positions now.
+    /// cancellation of the previous lines of every fund and replaces them atomically. Unchanged payment facts (the fingerprint of
+    /// <see cref="PaymentReleaseFact"/>) are a repeat — no-op, whatever the rates or positions now and however much was released.
     /// </summary>
     Edit,
 }
@@ -58,6 +61,9 @@ public sealed record PaymentReleaseContext(
     /// <summary>The wallets whose locks the release takes, in ascending order (contract #159 §1.3).</summary>
     public IEnumerable<WalletId> LockedWallets => PreviousWalletIds.Append(WalletId);
 }
+
+/// <summary>What a release or a restore did: <see cref="Amount"/> — the total (a sum over currencies); <see cref="Changed"/> — anything to save.</summary>
+public sealed record PaymentReleaseOutcome(decimal Amount, bool Changed);
 
 /// <summary>
 /// The single application point of a linked payment release (ADR-0032 §4; contract #159 §1.3) for every path: a fund spending
@@ -93,7 +99,15 @@ public sealed class PaymentReleaseService(
     /// the operation in each of them. Returns the released total (a sum over currencies — only "anything released" is meaningful).
     /// Does not save.
     /// </summary>
-    public async Task<decimal> ReleaseAsync(PaymentReleaseContext context, IReadOnlyList<Fund> funds, CancellationToken cancellationToken)
+    public async Task<decimal> ReleaseAsync(PaymentReleaseContext context, IReadOnlyList<Fund> funds, CancellationToken cancellationToken) =>
+        (await ReleaseWithOutcomeAsync(context, funds, cancellationToken)).Amount;
+
+    /// <summary>
+    /// <see cref="ReleaseAsync"/> that also says whether anything is to be saved (<see cref="PaymentReleaseOutcome.Changed"/>: a line,
+    /// a journal event or the processed payment facts changed; a repeat changes nothing).
+    /// </summary>
+    public async Task<PaymentReleaseOutcome> ReleaseWithOutcomeAsync(
+        PaymentReleaseContext context, IReadOnlyList<Fund> funds, CancellationToken cancellationToken)
     {
         var operationId = context.OperationId;
         IReadOnlyDictionary<CurrencyId, string>? codes = null;
@@ -109,26 +123,35 @@ public sealed class PaymentReleaseService(
                 .ToList();
         }
 
-        var targets = new List<Fund>();
-        foreach (var fund in funds.Where(f => f.IsActive).OrderBy(f => f.CreatedAt).ThenBy(f => f.Id.Value))
+        // The repeat is decided by the payment facts as a whole (critic GPT_FIX 0201 of #174), never per fund nor by how much of
+        // the payment a fund released: the uncovered rest of a processed payment is never taken on a repeat, a payment that
+        // released nothing stays processed, and a changed payment is planned again over every fund together.
+        var fingerprint = FingerprintOf(context);
+        var fact = await repository.FindPaymentReleaseFactAsync(operationId, cancellationToken);
+        var active = funds.Where(f => f.IsActive).OrderBy(f => f.CreatedAt).ThenBy(f => f.Id.Value).ToList();
+        if (IsRepeat(context, fact, fingerprint, active, shares, paid))
         {
-            var active = fund.ActivePaymentReleases(operationId);
-            var repeat = context.Intent switch
-            {
-                PaymentReleaseIntent.Payment => fund.LinkedReleases.Any(r => r.OperationId == operationId),
-                PaymentReleaseIntent.Restore => active.Count > 0,
-                _ => active.Count > 0 && !context.DateChanged && (Explains(active, shares) || Explains(active, paid)),
-            };
-            if (!repeat)
-            {
-                targets.Add(fund);
-            }
+            return new PaymentReleaseOutcome(0m, false);
         }
 
+        var now = DateTimeOffset.UtcNow;
+        var factChanged = true;
+        if (fact is null)
+        {
+            repository.AddPaymentReleaseFact(PaymentReleaseFact.Create(operationId, fingerprint, now));
+        }
+        else
+        {
+            factChanged = fact.Released(fingerprint, now);
+        }
+
+        var targets = active;
         if (targets.Count == 0)
         {
-            return 0m;
+            return new PaymentReleaseOutcome(0m, factChanged);
         }
+
+        var eventsBefore = targets.Sum(f => f.DomainEvents.Count);
 
         var request = new PaymentReleaseRequest(context.WalletId, shares);
         var releasable = targets.Select(f => new ReleasableFund(f.Id, f.CreatedAt, VirtualPositions(f, operationId))).ToList();
@@ -169,7 +192,7 @@ public sealed class PaymentReleaseService(
             released += lines.Sum(l => l.Amount);
         }
 
-        return released;
+        return new PaymentReleaseOutcome(released, factChanged || targets.Sum(f => f.DomainEvents.Count) != eventsBefore);
     }
 
     /// <summary>
@@ -180,20 +203,27 @@ public sealed class PaymentReleaseService(
     /// (<see cref="FundPaymentRestoreBlockedException"/>) instead of silently skipping part of the operation. Returns the restored
     /// total. Does not save.
     /// </summary>
-    public async Task<decimal> RestoreAsync(OperationId operationId, CancellationToken cancellationToken)
+    public async Task<decimal> RestoreAsync(OperationId operationId, CancellationToken cancellationToken) =>
+        (await RestoreWithOutcomeAsync(operationId, cancellationToken)).Amount;
+
+    /// <summary><see cref="RestoreAsync"/> that also says whether anything is to be saved (the lines or the payment facts changed).</summary>
+    public async Task<PaymentReleaseOutcome> RestoreWithOutcomeAsync(OperationId operationId, CancellationToken cancellationToken)
     {
+        var fact = await repository.FindPaymentReleaseFactAsync(operationId, cancellationToken);
         var funds = await repository.GetActiveWithLinkedReleaseAsync(operationId, cancellationToken);
         var lines = funds.SelectMany(f => f.ActivePaymentReleases(operationId)).ToList();
         if (lines.Count == 0)
         {
-            return 0m;
+            // A payment that released nothing is cancelled too: its restore distributes it again once.
+            return new PaymentReleaseOutcome(0m, fact?.Cancelled(DateTimeOffset.UtcNow) ?? false);
         }
 
         await LockAsync(lines.Select(r => r.WalletId), cancellationToken);
         var blocked = await BlockedAsync(lines, cancellationToken);
         if (blocked.Count == lines.Count)
         {
-            return 0m;
+            // Nothing can come back: the lines keep their amounts and the distribution still counts.
+            return new PaymentReleaseOutcome(0m, false);
         }
 
         if (blocked.Count > 0)
@@ -201,7 +231,67 @@ public sealed class PaymentReleaseService(
             throw new FundPaymentRestoreBlockedException(blocked.Select(r => r.AllocationId).Distinct().ToList());
         }
 
-        return funds.Sum(f => f.RestorePaymentRelease(operationId));
+        fact?.Cancelled(DateTimeOffset.UtcNow);
+        return new PaymentReleaseOutcome(funds.Sum(f => f.RestorePaymentRelease(operationId)), true);
+    }
+
+    /// <summary>
+    /// The fingerprint of the payment facts a distribution is planned from (SHA-256, hex): the wallet, the operation currency and
+    /// date, every posting in order (account, wallet, currency, amount, role, covered amount, rate, manual flag) and the manual rate
+    /// of the spending with its currency. Amounts are normalized (100 and 100.00 are one fact). Not included: the rates on the date,
+    /// the positions of the funds and the R3 factor — what the funds can take now, not what was paid.
+    /// </summary>
+    public static string FingerprintOf(PaymentReleaseContext context)
+    {
+        static string N(decimal? value) => value is { } v ? v.ToString("0.############################", CultureInfo.InvariantCulture) : "-";
+        var text = new StringBuilder("v1")
+            .Append('|').Append(context.WalletId.Value)
+            .Append('|').Append(context.OperationCurrencyId.Value)
+            .Append('|').Append(context.OperationDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+            .Append('|').Append(N(context.ManualRate))
+            .Append('|').Append(context.ManualRate is null ? "-" : context.ManualRateCurrencyId?.Value.ToString() ?? "-");
+        foreach (var p in context.Postings)
+        {
+            text.Append("|P:").Append(p.AccountId.Value).Append(':').Append(p.WalletId.Value).Append(':').Append(p.CurrencyId.Value)
+                .Append(':').Append(N(p.Amount)).Append(':').Append(p.Role).Append(':').Append(N(p.CoveredAmount))
+                .Append(':').Append(N(p.Rate)).Append(':').Append(p.IsManualRate ? 'M' : '-');
+        }
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// A repeated request (no-op) or a payment to distribute. With the processed facts (#159): a payment event is a repeat once the
+    /// payment was processed; a restore — while its distribution counts; an edit — while it counts and the facts are the same.
+    /// Without them (processed before the facts were kept): the former rule over the lines of all the funds together — any line
+    /// (a payment), an active line (a restore), active lines that fully explain the unchanged date and parts (an edit).
+    /// </summary>
+    private static bool IsRepeat(
+        PaymentReleaseContext context,
+        PaymentReleaseFact? fact,
+        string fingerprint,
+        IReadOnlyList<Fund> funds,
+        IReadOnlyList<PaymentShare> shares,
+        IReadOnlyList<PaymentShare> paid)
+    {
+        if (fact is not null)
+        {
+            return context.Intent switch
+            {
+                PaymentReleaseIntent.Payment => true,
+                PaymentReleaseIntent.Restore => fact.IsReleased,
+                _ => fact.IsReleased && !context.DateChanged && fact.Fingerprint == fingerprint,
+            };
+        }
+
+        var operationId = context.OperationId;
+        var active = funds.SelectMany(f => f.ActivePaymentReleases(operationId)).ToList();
+        return context.Intent switch
+        {
+            PaymentReleaseIntent.Payment => funds.Any(f => f.LinkedReleases.Any(r => r.OperationId == operationId)),
+            PaymentReleaseIntent.Restore => active.Count > 0,
+            _ => active.Count > 0 && !context.DateChanged && (Explains(active, shares) || Explains(active, paid)),
+        };
     }
 
     /// <summary>The paying parts: the postings with a negative amount, per account in the order of the postings, positive.</summary>

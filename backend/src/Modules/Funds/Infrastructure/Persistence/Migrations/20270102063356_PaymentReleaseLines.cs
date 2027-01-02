@@ -28,6 +28,11 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
     /// currency — a line paid by another account or through a rate would be silently reinterpreted. The old schema is then
     /// restored only from an agreed copy (ADR-0032 §5). Merged on staging only under the migration HOLD of #174.
     /// </para>
+    /// <para>
+    /// funds.payment_release_facts (critic GPT_FIX 0201 of #174): one row per processed linked payment — the fingerprint of its
+    /// facts and whether its distribution counts now; the repeat of a payment is decided by it, not by the lines. Created empty (the
+    /// existing lines keep the former rule until the payment is processed again); Down drops it after the checks above.
+    /// </para>
     /// </summary>
     public partial class PaymentReleaseLines : Migration
     {
@@ -149,6 +154,24 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
                 table: "fund_linked_releases",
                 sql: "source_amount >= 0");
 
+            // The processed facts of a linked payment (critic GPT_FIX 0201 of #174): created empty — a payment processed before
+            // keeps the former repeat rule until its next processing (PaymentReleaseService.IsRepeat).
+            migrationBuilder.CreateTable(
+                name: "payment_release_facts",
+                schema: "funds",
+                columns: table => new
+                {
+                    operation_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    fingerprint = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    is_released = table.Column<bool>(type: "boolean", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_payment_release_facts", x => x.operation_id);
+                });
+
             migrationBuilder.Sql($"""
                 DO $$
                 DECLARE
@@ -177,6 +200,11 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
                     END IF;
                 END $$;
                 """);
+
+            // The old model keeps no processed facts (its repeat rule reads the lines only): nothing it needs is lost.
+            migrationBuilder.DropTable(
+                name: "payment_release_facts",
+                schema: "funds");
 
             migrationBuilder.DropPrimaryKey(
                 name: "pk_fund_linked_releases",

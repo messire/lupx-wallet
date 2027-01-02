@@ -451,6 +451,119 @@ public sealed class PaymentReleaseApiTests(ApiTestFixture fixture) : Integration
         explicitParts.Parts.Single().Amount.Value.Should().Be(-10m);
     }
 
+    // ---- Repeat by the payment facts as a whole (critic GPT_FIX 0201 of #174) ----
+
+    private async Task<HttpResponseMessage> EditDescriptionAsync(Guid operationId, Guid walletId, Guid typeId, Guid currencyId, decimal amount, string description) =>
+        await Client.PatchAsJsonAsync($"/api/v1/operations/{operationId}", new
+        {
+            WalletId = walletId,
+            OperationTypeId = typeId,
+            CurrencyId = currencyId,
+            Amount = amount,
+            OperationDate = Today,
+            AdjustmentMode = (string?)null,
+            Description = description,
+        });
+
+    /// <summary>The repeat of the payment event through the real ReleaseLinkedReserveCommand handler (its own scope and transaction).</summary>
+    private async Task<decimal> RepeatPaymentAsync(Guid? fundId, Guid? loanId, Guid operationId, Guid walletId)
+    {
+        using var scope = Fixture.Factory.Services.CreateScope();
+        var id = new LupexWallet.SharedKernel.OperationId(operationId);
+        var fact = (await scope.ServiceProvider.GetRequiredService<LupexWallet.Debts.Application.PaymentFactsReader>().ReadAsync([id], default)).Find(id)!;
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(new ReleaseLinkedReserveCommand(
+            fundId, loanId, new PaymentReleaseContext(id, new LupexWallet.SharedKernel.WalletId(walletId), fact.CurrencyId, fact.OperationDate, fact.Postings)));
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(0)]
+    public async Task PartlyOrNotReleasedPayment_TopUpAndRateChange_ThenRepeatOrDescriptionEdit_NominalsAndJournalUnchanged(int reserved)
+    {
+        // 110 USD = 100 EUR paid; the fund holds 30 EUR (or nothing): 30 (or 0) released, the rest of the payment uncovered.
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var fund = await NewFundAsync(world.Eur, "Отпуск");
+        if (reserved > 0)
+        {
+            await ReserveAsync(fund, wallet.Id, null, world.Eur, reserved);
+        }
+
+        var operation = await SpendOkAsync(fund, wallet.Id, world.ExpenseTypeId, 110m, world.Usd);
+        (await RowsAsync("SELECT is_released FROM funds.payment_release_facts WHERE operation_id = @o", ("o", operation)))
+            .Should().Equal(["True"], "the payment is processed even when it released nothing");
+        var lines = await LinesAsync(fund);
+        lines.Should().HaveCount(reserved > 0 ? 1 : 0);
+
+        // A top-up of the reserve and another rate (on the date and now).
+        await ReserveAsync(fund, wallet.Id, null, world.Eur, 100m);
+        await world.SetHistoricalRateAsync(world.Eur, world.Usd, Today, 1.25m);
+        await world.SetLatestRateAsync(world.Eur, world.Usd, 1.25m);
+        var positions = await PositionsAsync(fund);
+        positions.Should().Equal($"{wallet.Id}|general|{world.Eur}|100.0000");
+        var journal = await JournalAsync(fund);
+
+        (await RepeatPaymentAsync(fund, null, operation, wallet.Id)).Should().Be(0m, "a repeated payment event");
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 110m, "Отель")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Client.PostAsync($"/api/v1/operations/{operation}/restore", null)).IsSuccessStatusCode
+            .Should().BeFalse("a restore of a live operation is refused at the input");
+
+        (await PositionsAsync(fund)).Should().Equal(positions);
+        (await JournalAsync(fund)).Should().Equal(journal);
+        (await LinesAsync(fund)).Should().Equal(lines);
+    }
+
+    [Fact]
+    public async Task LoanPaymentOverTwoFunds30And70_DescriptionEditIsANoOp_DecreaseTo30ReleasesAtMost30()
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var loan = await Client.CreateLoanAsync("Банк", world.Usd, 500m);
+        var older = (await Fixture.CreateLegacyLoanFundAsync(Client, world.Usd, 1000m, loan.Id, name: "Первый")).Id;
+        var newer = (await Fixture.CreateLegacyLoanFundAsync(Client, world.Usd, 1000m, loan.Id, name: "Второй")).Id;
+        await ReserveAsync(older, wallet.Id, null, world.Usd, 30m);
+        await ReserveAsync(newer, wallet.Id, null, world.Usd, 70m);
+        (await Client.PayAsync($"/api/v1/loans/{loan.Id}/payments", wallet.Id, world.ExpenseTypeId, 100m)).IsSuccessStatusCode.Should().BeTrue();
+        var operation = Guid.Parse((await RowsAsync("SELECT DISTINCT operation_id FROM funds.fund_linked_releases WHERE fund_id = @f", ("f", older))).Single());
+        await ReserveAsync(older, wallet.Id, null, world.Usd, 50m);
+        await ReserveAsync(newer, wallet.Id, null, world.Usd, 50m);
+        var journals = (await JournalAsync(older)).Concat(await JournalAsync(newer)).ToList();
+
+        (await RepeatPaymentAsync(null, loan.Id, operation, wallet.Id)).Should().Be(0m);
+        (await EditDescriptionAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 100m, "Платёж")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await JournalAsync(older)).Concat(await JournalAsync(newer)).Should().Equal(journals, "the repeat touches neither fund");
+        (await PositionsAsync(older)).Should().Equal($"{wallet.Id}|general|{world.Usd}|50.0000");
+        (await PositionsAsync(newer)).Should().Equal($"{wallet.Id}|general|{world.Usd}|50.0000");
+
+        (await EditAsync(operation, wallet.Id, world.ExpenseTypeId, world.Usd, 30m)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await RowsAsync("SELECT sum(source_amount)::numeric(20,4) FROM funds.fund_linked_releases WHERE operation_id = @o AND amount <> 0", ("o", operation)))
+            .Should().Equal(["30.0000"], "the whole payment is planned once over both funds");
+        (await PositionsAsync(older)).Should().ContainSingle().Which.Should().Be($"{wallet.Id}|general|{world.Usd}|50.0000", "80 − 30");
+        (await PositionsAsync(newer)).Should().ContainSingle().Which.Should().Be($"{wallet.Id}|general|{world.Usd}|120.0000", "its 70 came back");
+    }
+
+    [Fact]
+    public async Task PaymentThatReleasedNothing_DeleteThenRestore_DistributesOnce_ARepeatedRestoreIsRefused()
+    {
+        var world = await WorldAsync();
+        var wallet = await world.CreateWalletAsync("Кошелёк", (world.Usd, 1000m));
+        var fund = await NewFundAsync(world.Usd, "Отпуск");
+        var operation = await SpendOkAsync(fund, wallet.Id, world.ExpenseTypeId, 100m, world.Usd);
+        (await Client.DeleteAsync($"/api/v1/operations/{operation}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await RowsAsync("SELECT is_released FROM funds.payment_release_facts WHERE operation_id = @o", ("o", operation))).Should().Equal(["False"]);
+        await ReserveAsync(fund, wallet.Id, null, world.Usd, 40m);
+
+        (await Client.PostAsync($"/api/v1/operations/{operation}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PositionsAsync(fund)).Should().Equal($"{wallet.Id}|general|{world.Usd}|0.0000");
+        var journal = await JournalAsync(fund);
+
+        (await Client.PostAsync($"/api/v1/operations/{operation}/restore", null)).IsSuccessStatusCode.Should().BeFalse("not deleted");
+        (await RepeatPaymentAsync(fund, null, operation, wallet.Id)).Should().Be(0m);
+        (await JournalAsync(fund)).Should().Equal(journal);
+    }
+
     // ---- R8 at the API level ----
 
     [Fact]

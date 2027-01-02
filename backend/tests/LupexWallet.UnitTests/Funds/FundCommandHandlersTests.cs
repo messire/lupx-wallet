@@ -239,8 +239,10 @@ public sealed class FundCommandHandlersTests
     }
 
     [Fact]
-    public async Task ReleaseLinked_NoReserveOnTheWallet_ReleasesNothingAndDoesNotSave()
+    public async Task ReleaseLinked_NoReserveOnTheWallet_ReleasesNothingButKeepsTheProcessedPayment()
     {
+        // Critic GPT_FIX 0201 of #174: a payment that released nothing is still processed — its facts are saved (no journal line),
+        // so a later repeat does not distribute it.
         var fund = CreateFund();
         fund.Reserve(WalletB, Usd, 10m);
         var (handler, unitOfWork) = LinkedHandler(fund);
@@ -248,7 +250,8 @@ public sealed class FundCommandHandlersTests
         var released = await handler.Handle(Linked(fund.Id.Value, null, WalletA, 15m), CancellationToken.None);
 
         released.Should().Be(0m);
-        await unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        fund.DomainEvents.OfType<FundReleased>().Should().BeEmpty();
+        await unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Theory]

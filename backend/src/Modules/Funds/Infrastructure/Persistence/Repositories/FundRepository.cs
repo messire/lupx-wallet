@@ -40,6 +40,11 @@ public sealed class FundRepository(FundsDbContext dbContext) : IFundRepository
             .OrderBy(f => f.CreatedAt)
             .ToListAsync(cancellationToken);
 
+    public Task<PaymentReleaseFact?> FindPaymentReleaseFactAsync(OperationId operationId, CancellationToken cancellationToken) =>
+        dbContext.PaymentReleaseFacts.FirstOrDefaultAsync(f => f.OperationId == operationId, cancellationToken);
+
+    public void AddPaymentReleaseFact(PaymentReleaseFact fact) => dbContext.PaymentReleaseFacts.Add(fact);
+
     public async Task<IReadOnlyList<Fund>> ListActiveAsync(CancellationToken cancellationToken) =>
         await WithChildren()
             .AsNoTracking()

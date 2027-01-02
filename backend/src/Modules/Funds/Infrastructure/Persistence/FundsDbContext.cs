@@ -9,6 +9,7 @@ public sealed class FundsDbContext(DbContextOptions<FundsDbContext> options) : D
     public DbSet<Fund> Funds => Set<Fund>();
     public DbSet<FundAllocation> FundAllocations => Set<FundAllocation>();
     public DbSet<FundLinkedRelease> FundLinkedReleases => Set<FundLinkedRelease>();
+    public DbSet<PaymentReleaseFact> PaymentReleaseFacts => Set<PaymentReleaseFact>();
     public DbSet<FundSpending> FundSpendings => Set<FundSpending>();
     public DbSet<FundReservePlan> FundReservePlans => Set<FundReservePlan>();
     public DbSet<FundContributionExecution> FundContributionExecutions => Set<FundContributionExecution>();
@@ -20,6 +21,7 @@ public sealed class FundsDbContext(DbContextOptions<FundsDbContext> options) : D
         modelBuilder.ApplyConfiguration(new FundConfiguration());
         modelBuilder.ApplyConfiguration(new FundAllocationConfiguration());
         modelBuilder.ApplyConfiguration(new FundLinkedReleaseConfiguration());
+        modelBuilder.ApplyConfiguration(new PaymentReleaseFactConfiguration());
         modelBuilder.ApplyConfiguration(new FundSpendingConfiguration());
         modelBuilder.ApplyConfiguration(new FundReservePlanConfiguration());
         modelBuilder.ApplyConfiguration(new FundContributionExecutionConfiguration());

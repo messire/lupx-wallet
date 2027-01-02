@@ -21,9 +21,13 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
     /// and after; <see cref="PositionTotalsReportSql"/> gives the same numbers for a reconciliation of a copy.
     /// </para>
     /// <para>
-    /// Down restores the old keys; it refuses (RAISE EXCEPTION) once a general position or a second position of a fund on one
-    /// account exists — after that the old schema is restored only from an agreed copy (ADR-0032 §5). The column id of
-    /// fund_allocations is kept (nullable and unmapped again, as before).
+    /// Down restores the old keys; it refuses (RAISE EXCEPTION, before any write, listing the position ids —
+    /// <see cref="DownProblemsReportSql"/>) once a general position, a second position of a fund on one account, or an addressed
+    /// position in another currency than its account exists — the old model reads an addressed position in the account currency,
+    /// so such a position (with its journal lines and linked releases) would be silently revalued; after that the old schema is
+    /// restored only from an agreed copy (ADR-0032 §5). Otherwise Down is lossless: positions (zero ones included), journal lines
+    /// and linked releases keep their rows, amounts, currencies and accounts. The column id of fund_allocations is kept (nullable
+    /// and unmapped again, as before).
     /// </para>
     /// </summary>
     public partial class ReservePositions : Migration
@@ -62,6 +66,28 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
             LEFT JOIN (SELECT currency_id, sum(amount) AS journal_amount FROM funds.fund_reserve_entries GROUP BY currency_id) j
               ON j.currency_id = p.currency_id
             ORDER BY p.currency_id
+            """;
+
+        /// <summary>
+        /// Positions that the old schema cannot hold (ADR-0032 §5): a general position, several positions of a fund on one
+        /// account, an addressed position in another currency than its account (wallets.accounts). Empty — Down is lossless.
+        /// </summary>
+        public const string DownProblemsReportSql = """
+            SELECT 'general position' AS problem, a.id::text AS position_id, a.fund_id, a.account_id
+            FROM funds.fund_allocations a
+            WHERE a.account_id IS NULL
+            UNION ALL
+            SELECT 'several positions of a fund on one account', a.id::text, a.fund_id, a.account_id
+            FROM funds.fund_allocations a
+            WHERE a.account_id IS NOT NULL
+              AND (a.fund_id, a.account_id) IN (SELECT fund_id, account_id FROM funds.fund_allocations
+                                                WHERE account_id IS NOT NULL GROUP BY fund_id, account_id HAVING count(*) > 1)
+            UNION ALL
+            SELECT 'position in another currency than its account', a.id::text, a.fund_id, a.account_id
+            FROM funds.fund_allocations a
+            JOIN wallets.accounts acc ON acc.id = a.account_id
+            WHERE a.currency_id <> acc.currency_id
+            ORDER BY 1, 2
             """;
 
         private const string ReportTotals = $"""
@@ -213,18 +239,17 @@ namespace LupexWallet.Funds.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // The old schema has one position per fund and account in the account currency (ADR-0032 §5).
-            migrationBuilder.Sql("""
+            // The old schema has one position per fund and account in the account currency (ADR-0032 §5). Checked first, before
+            // any write.
+            migrationBuilder.Sql($"""
                 DO $$
                 DECLARE
                     problems text;
                 BEGIN
-                    SELECT string_agg(id::text, ', ') INTO problems FROM funds.fund_allocations
-                    WHERE account_id IS NULL
-                       OR (fund_id, account_id) IN (SELECT fund_id, account_id FROM funds.fund_allocations
-                                                    WHERE account_id IS NOT NULL GROUP BY fund_id, account_id HAVING count(*) > 1);
+                    SELECT string_agg(p.problem || ' ' || p.position_id, '; ') INTO problems FROM ({DownProblemsReportSql}) p;
                     IF problems IS NOT NULL THEN
-                        RAISE EXCEPTION 'ReservePositions cannot be reverted: general or multi-currency positions exist (%); restore the old schema only from an agreed copy (ADR-0032 §5)', problems;
+                        RAISE EXCEPTION 'ReservePositions cannot be reverted: positions the old schema cannot hold exist (%); restore the old schema only from an agreed copy (ADR-0032 §5)', problems
+                            USING HINT = 'Run ReservePositions.DownProblemsReportSql for the list.';
                     END IF;
                 END $$;
                 """);

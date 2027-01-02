@@ -326,13 +326,16 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Wallets]
-      summary: Изменить атрибуты кошелька и валюту отображения (UC-02)
+      summary: Изменить атрибуты кошелька и основной счёт (UC-02)
       operationId: updateWallet
       description: >
-        Необязательный displayCurrencyId меняет валюту отображения кошелька — любую активную
-        валюту (ADR-0012 М4, М14); балансы счетов и операции не меняются. Пропущенный
-        displayCurrencyId оставляет валюту отображения прежней (совместимость со старым клиентом).
-        Неактивная валюта — 400.
+        Необязательный primaryAccountId делает основным другой активный счёт этого кошелька
+        (ADR-0032 §1); валюта кошелька (displayCurrencyId) становится валютой этого счёта.
+        Смена атомарна (под блокировкой кошелька), балансы счетов и история не меняются.
+        Пропущенный primaryAccountId оставляет основной счёт прежним. Чужой, несуществующий или
+        архивный счёт — 400. Устаревший displayCurrencyId (независимого выбора валюты больше
+        нет) означает «сделать основным активный счёт этой валюты»; нет такого счёта или он не
+        совпадает с primaryAccountId — 400.
       requestBody:
         required: true
         content:
@@ -460,6 +463,14 @@ paths:
       tags: [Wallets]
       summary: Удалить счёт без операций (ADR-0012 М16)
       operationId: deleteAccount
+      parameters:
+        - name: newPrimaryAccountId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: >
+            Обязателен для основного счёта (ADR-0032 §1): другой активный счёт этого кошелька,
+            который станет основным в той же транзакции. Для неосновного счёта игнорируется.
       description: >
         Как у кошелька (ADR-0002 §2): история счёта — транзакции с проводкой на нём (доходы,
         расходы и списания с него, переводы, корректировки дельтой; включая мягко удалённые);
@@ -474,7 +485,16 @@ paths:
             У счёта есть операции — используйте /archive (type
             https://lupexwallet/errors/account-has-history); это единственный или последний
             неархивный счёт кошелька (type https://lupexwallet/errors/account-is-last); деньги
-            счёта зарезервированы в активном фонде (type https://lupexwallet/errors/account-has-reservations).
+            счёта зарезервированы в активном фонде (type https://lupexwallet/errors/account-has-reservations);
+            это основной счёт, а замена не указана (type
+            https://lupexwallet/errors/primary-account-replacement-required, ADR-0032 §1).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "400":
+          description: >
+            newPrimaryAccountId — чужой, несуществующий или архивный счёт (type
+            https://lupexwallet/errors/wallet-validation-error).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -487,6 +507,14 @@ paths:
       tags: [Wallets]
       summary: Архивировать счёт с операциями (ADR-0012 М16, К8)
       operationId: archiveAccount
+      parameters:
+        - name: newPrimaryAccountId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: >
+            Обязателен для основного счёта (ADR-0032 §1): другой активный счёт этого кошелька,
+            который станет основным в той же транзакции. Для неосновного счёта игнорируется.
       description: >
         Архивный счёт скрыт из выбора для новых операций, переводов и резервов в клиенте, но
         его баланс входит в баланс кошелька, общую сумму и историю (К8). Счёт без операций
@@ -502,7 +530,16 @@ paths:
           description: >
             Деньги счёта зарезервированы в активном фонде — сначала снимите резерв (type
             https://lupexwallet/errors/account-has-reservations, как у кошелька, ADR-0010 §4);
-            это последний неархивный счёт кошелька (type https://lupexwallet/errors/account-is-last).
+            это последний неархивный счёт кошелька (type https://lupexwallet/errors/account-is-last);
+            это основной счёт, а замена не указана (type
+            https://lupexwallet/errors/primary-account-replacement-required, ADR-0032 §1).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "400":
+          description: >
+            newPrimaryAccountId — чужой, несуществующий или архивный счёт (type
+            https://lupexwallet/errors/wallet-validation-error).
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -4454,7 +4491,7 @@ components:
         счетов (включая архивные, К8) в валюте отображения по последним известным курсам
         (кросс-курс, §5); счёт без курса в сумму не входит и указан в excludedAccountIds.
       required:
-        [id, name, walletTypeId, displayCurrencyId, accountingStartDate,
+        [id, name, walletTypeId, displayCurrencyId, primaryAccountId, accountingStartDate,
          currentBalance, balanceRatesAsOfDate, excludedAccountIds, accounts, includeInTotal,
          isPrimary, isArchived, displayOrder, createdAt, updatedAt]
       properties:
@@ -4466,8 +4503,16 @@ components:
           type: string
           format: uuid
           description: >
-            Валюта отображения — любая активная валюта (ADR-0012 М4, М14); меняется через
-            PATCH /wallets/{walletId}. У перенесённого кошелька — его прежняя валюта.
+            Валюта кошелька — валюта основного счёта (ADR-0032 §1); в ней показываются баланс и
+            история кошелька и она предлагается по умолчанию для новой операции (явный выбор
+            валюты операции приоритетнее). Меняется только сменой основного счёта.
+        primaryAccountId:
+          type: string
+          format: uuid
+          description: >
+            Основной счёт (ADR-0032 §1) — ровно один, активный, этого кошелька; при создании
+            кошелька — первый счёт. Меняется PATCH /wallets/{walletId} (primaryAccountId);
+            архивировать или удалить его можно только с заменой (newPrimaryAccountId).
         accountingStartDate:
           type: string
           format: date
@@ -4581,12 +4626,19 @@ components:
         displayOrder: { type: integer }
         color: { type: [string, "null"] }
         icon: { type: [string, "null"] }
-        displayCurrencyId:
+        primaryAccountId:
           type: [string, "null"]
           format: uuid
           description: >
-            Новая валюта отображения — любая активная валюта (ADR-0012 М14, К6); пропущено или
+            Новый основной счёт — активный счёт этого кошелька (ADR-0032 §1); пропущено или
             null — без изменений.
+        displayCurrencyId:
+          type: [string, "null"]
+          format: uuid
+          deprecated: true
+          description: >
+            Устарело (ADR-0032 §1): сделать основным активный счёт этой валюты; нет такого
+            счёта — 400. Пропущено или null — без изменений.
     WalletPage:
       type: object
       required: [data, pagination]

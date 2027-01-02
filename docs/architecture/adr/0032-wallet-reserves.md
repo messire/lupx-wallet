@@ -1,6 +1,6 @@
 # ADR-0032. Основной счёт и мультивалютные резервы кошелька
 
-Принято 27.12.2026. Реализация ожидается. Решение заменяет противоречащие ему правила ADR-0010, 0012–0014, 0017, 0020–0022, 0025, 0027–0028 только в описанных ниже пределах.
+Принято 27.12.2026. Реализация: §1 и переход §5 для основного счёта — #156 (см. «Реализация»); резервы §2–§4 ожидаются. Решение заменяет противоречащие ему правила ADR-0010, 0012–0014, 0017, 0020–0022, 0025, 0027–0028 только в описанных ниже пределах.
 
 ## 1. Кошелёк
 
@@ -43,3 +43,28 @@
 - 1000 USD и резерв 300 EUR. При 1,10 доступно 670 USD, при 1,15 — 655 USD. Номинал и история неизменны.
 - 1000 USD и 500 EUR, общий резерв 700 EUR при 1,10. Покрытие 500 EUR и 220 USD. При дополнительном адресном резерве 100 EUR на EUR-счёте общее покрытие общего резерва составит 400 EUR и 330 USD. Доступно 670 USD.
 - 340 USD и резерв 300 EUR при росте с 1,10 до 1,15 дают дефицит 5 USD. Отмена платежа после смены курса восстанавливает исходный номинал.
+
+## Реализация
+
+### #156 — основной счёт (§1, переход §5)
+
+- Домен: `Wallet.PrimaryAccountId`; `ChangePrimaryAccount` (только активный счёт этого кошелька; валюта кошелька `DisplayCurrencyId` следует за счётом; события `WalletPrimaryAccountChanged` и, при смене валюты, прежнее `WalletDisplayCurrencyChanged` — его слушают курсы и аудит). Архивирование и удаление основного счёта — только с заменой (`newPrimaryAccountId`), иначе `409 primary-account-replacement-required`. `Wallet.IsPrimary` по-прежнему означает основной кошелёк.
+- БД (миграция Wallets `PrimaryAccount`, только добавление): `wallets.primary_account_id NOT NULL`; `display_currency_id` остаётся денормализованной копией валюты основного счёта; согласованность держит отложенный FK `fk_wallets_primary_account (id, primary_account_id, display_currency_id) → accounts (wallet_id, id, currency_id)` (`DEFERRABLE INITIALLY DEFERRED`, уникальный индекс `ux_accounts_wallet_id_currency`). «Не архивный» — правило агрегата. Смена основного счёта идёт под блокировкой кошелька (`pg_advisory_xact_lock`), как архивирование и удаление счёта.
+- Выбор при миграции: активный счёт прежней валюты отображения; иначе исходный счёт с ID кошелька, затем по `created_at`, затем по ID. Кошелёк без активного счёта останавливает миграцию первой командой, до любой записи: `RAISE EXCEPTION` со списком ID кошельков; фиктивные счета не создаются. Смены валюты выводятся `RAISE NOTICE` по каждому кошельку; тот же список до миграции даёт запрос `PrimaryAccount.CurrencyChangeReportSql`:
+
+  ```sql
+  SELECT w.id AS wallet_id, w.name AS wallet_name, w.display_currency_id AS old_currency_id,
+         c.currency_id AS new_currency_id, c.account_id AS primary_account_id
+  FROM wallets.wallets w
+  JOIN (SELECT DISTINCT ON (w.id) w.id AS wallet_id, a.id AS account_id, a.currency_id
+        FROM wallets.wallets w
+        JOIN wallets.accounts a ON a.wallet_id = w.id AND NOT a.is_archived
+        ORDER BY w.id, (a.currency_id = w.display_currency_id) DESC, (a.id = w.id) DESC, a.created_at, a.id) c
+    ON c.wallet_id = w.id
+  WHERE c.currency_id <> w.display_currency_id
+  ORDER BY w.id;
+  ```
+
+- Откат (`Down`): удаляет FK, индекс и колонку; `display_currency_id` сохраняет валюту основного счёта — допустимое значение старой схемы, данные счетов не меняются. Теряется только сам выбор основного счёта; повторный `Up` выводит его заново из валюты (один счёт на валюту). Граница обратимости миграции #156 — без ограничений; граница §5 «только из согласованной копии» относится к появлению общих резервов (§2).
+- API: `Wallet.primaryAccountId`; `PATCH /wallets/{id}` + `primaryAccountId`; устаревший `displayCurrencyId` в `PATCH` — «сделать основным активный счёт этой валюты»; `?newPrimaryAccountId=` у архивирования и удаления счёта. UI: в форме «Изменить» поле «Валюта отображения» заменено на «Основной счёт» (активные счета кошелька); полный UI — #161.
+- Тесты: домен (`WalletAccountsTests`), обработчики (`AccountCommandHandlersTests`), API и конкурентная смена (`WalletAccountsApiTests`), миграция на PostgreSQL (`PrimaryAccountMigrationTests`: совпадение валюты, нет совпадения, архивный исходный счёт, нет активных счетов, отчёт, откат).

@@ -2,7 +2,8 @@ import { IconName } from '@shared/ui/icon/icon.component';
 import { ContextMenuPointerPhase } from '@shared/ui/context-menu/context-menu-gestures';
 
 /**
- * Slot `wallets.detail` — the content of the wallet detail drawer (`/wallets?wallet=<id>`, docs/design/v2/03 §3.1
+ * Slot `wallets.detail` — the content of the wallet detail panel (#163; the drawer over the list on a narrow screen;
+ * `/wallets?wallet=<id>`, docs/design/v2/03 §3.1
  * «Деталь», ADR-0012, ADR-0015 §4). Owner: components/wallet-detail/WalletDetailComponent (reads the wallet, its
  * display-balance history and the last operations, keeps the request state, emits lifecycle commands to the page,
  * which owns the dialogs). Default renderer: components/wallet-detail-view/WalletDetailViewComponent.
@@ -77,6 +78,48 @@ export interface WalletDetailFundsViewModel {
   readonly values: { readonly reservedText: string; readonly freeText: string; readonly freeNegative: boolean } | null;
   /** Reserve coverage deficit of this wallet, or null when there is none. */
   readonly deficitText: string | null;
+  /** #160: reserve pairs without a rate of this wallet («EUR → USD: 300.00 EUR»): the reserve is a lower bound. */
+  readonly missingRates: readonly string[];
+}
+
+/**
+ * One reserve position of a fund in this wallet (ADR-0032 §2, #161, #163). A whole-wallet position stays «Весь кошелёк»
+ * whatever accounts cover it now (the coverage never makes it addressed). Amounts are the server's, each in its own
+ * currency; parts in different currencies are listed, never added.
+ */
+export interface WalletDetailReservePositionViewModel {
+  /** The allocation id (stable, #157). */
+  readonly id: string;
+  readonly fundName: string;
+  /** «Весь кошелёк» or the code of the addressed account. */
+  readonly targetText: string;
+  /** The nominal in the position currency («300.00 EUR»). */
+  readonly nominalText: string;
+  /**
+   * The current coverage in the account currencies («330.00 USD», «500.00 EUR + 220.00 USD»), shown when a part is in
+   * another currency than the nominal; null otherwise. Without a deficit it is the equivalent of the nominal
+   * («Эквивалент»), with one — the covered part («Покрыто»).
+   */
+  readonly equivalentText: string | null;
+  /** The uncovered part in the position currency, or null when there is none. */
+  readonly deficitText: string | null;
+  /** Pairs without a current rate with the affected amount («EUR → USD: 300.00 EUR»). */
+  readonly missingRates: readonly string[];
+}
+
+export interface WalletDetailReservesViewModel {
+  readonly status: 'loading' | 'success' | 'error';
+  readonly positions: readonly WalletDetailReservePositionViewModel[];
+  /** More funds than one page were found: the list may be incomplete. */
+  readonly partial: boolean;
+}
+
+/** #163: «Доля общего баланса» + «Остальные кошельки», only when the figure is correct (walletShare). */
+export interface WalletDetailShareViewModel {
+  readonly percentText: string;
+  /** 0…100, the width of the bar. */
+  readonly percent: number;
+  readonly restText: string;
 }
 
 export interface WalletDetailWalletViewModel {
@@ -100,6 +143,10 @@ export interface WalletDetailWalletViewModel {
   /** Currency codes of accounts left out of the balance for a missing rate. */
   readonly excludedAccountCodes: readonly string[];
   readonly funds: WalletDetailFundsViewModel;
+  /** #163: the share in the summary, or null (hidden) when there is no correct figure. */
+  readonly share: WalletDetailShareViewModel | null;
+  /** #163: the reserve positions of the wallet. */
+  readonly reserves: WalletDetailReservesViewModel;
   /** All accounts, archived ones last. */
   readonly accounts: readonly WalletDetailAccountViewModel[];
   readonly links: {
@@ -115,6 +162,11 @@ export interface WalletDetailWalletViewModel {
 }
 
 export interface WalletDetailViewModel {
+  /**
+   * #163: `panel` — the detail beside the wallet rows (it names the wallet itself); `drawer` — inside the drawer over the
+   * list on a narrow screen (the drawer title names it).
+   */
+  readonly layout: 'panel' | 'drawer';
   /**
    * `loading` — no wallet data yet; `error` — the wallet could not be read (retry); `success` — `wallet` is set.
    * A reload of the same wallet keeps `success` with `refreshing = true` (the previous data stays on screen).

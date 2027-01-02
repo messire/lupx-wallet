@@ -1,6 +1,7 @@
 import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { todayIsoDate } from '@shared/ui/date-input/calendar-date';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { finalize, Observable, Subscription } from 'rxjs';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -64,6 +65,9 @@ import { WalletsListComponent } from '../../components/wallets-list/wallets-list
 import { WalletCardViewModel, WalletsListIntent, WalletsListViewModel } from '../../view-models/wallets-list.view-model';
 import { WALLET_CARD_ATTRIBUTE } from '../../view-models/wallet-card-gesture.directive';
 import { ThemeService } from '../../../../core/theme/theme.service';
+import { FundsApiService } from '../../../../data-access/funds/funds-api.service';
+import { Fund } from '../../../../data-access/funds/funds-api.models';
+import { WalletReservePositions, WalletShare, walletShare } from '../../wallets.models';
 
 /** An action awaiting user confirmation before an irreversible API call. */
 interface PendingWalletAction {
@@ -96,9 +100,10 @@ interface FreeFundsState {
  * UI v2 (docs/design/v2/03 §3.1): a summary of actual/reserved/free funds in the primary currency
  * from `GET /reporting/free-funds` (its own loading/error state, incompleteness when wallets are
  * excluded for a missing rate), tabs «Активные»/«Архивные», cards with the wallet's free funds and
- * reserve in its own currency. A card opens the wallet detail as an in-page drawer
- * (`?wallet=<id>`, WalletDetailComponent) — app.routes.ts is outside this feature. The create/edit
- * forms open in a drawer and ask before discarding unsaved input.
+ * reserve in its own currency. Issue #163: the wallets are compact rows (slot `wallets.list`) and the selected one is
+ * shown in one detail panel beside them (WalletDetailComponent, `?wallet=<id>`; without the parameter — the first
+ * visible wallet); a narrow content area shows the list alone and opens the detail over it (the drawer) on a tap.
+ * app.routes.ts is outside this feature. The create/edit forms open in a drawer and ask before discarding unsaved input.
  */
 @Component({
   selector: 'app-wallets',
@@ -128,6 +133,7 @@ interface FreeFundsState {
     TransferFormComponent,
     ThemeSlotComponent,
     ContextMenuComponent,
+    NgTemplateOutlet,
   ],
   templateUrl: './wallets-page.component.html',
   styleUrl: './wallets-page.component.scss',
@@ -141,6 +147,7 @@ export class WalletsComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly transfersService = inject(TransfersApiService);
+  private readonly fundsService = inject(FundsApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly motionEvents = inject(MotionEventsService);
@@ -186,8 +193,44 @@ export class WalletsComponent implements OnInit {
     () => new Map((this.freeFunds().data?.wallets ?? []).map((entry) => [entry.walletId, entry])),
   );
 
-  /** Wallet detail drawer: the `?wallet=` query parameter (back/forward and reload keep it). */
+  /** The wallet asked by the `?wallet=` query parameter (a row link, back/forward and reload keep it). */
   readonly detailWalletId = signal<string | null>(null);
+
+  /**
+   * Width of the page content (ResizeObserver of the host — the content area next to the theme's menu, not the
+   * viewport); null until measured, then the window width stands in.
+   */
+  readonly contentWidth = signal<number | null>(null);
+  /** #163: the list and the detail panel side by side from this content width; narrower — the list, the detail over it. */
+  static readonly SPLIT_MIN_WIDTH = 880;
+  readonly splitLayout = computed(
+    () => (this.contentWidth() ?? (typeof window === 'undefined' ? 1440 : window.innerWidth)) >= WalletsComponent.SPLIT_MIN_WIDTH,
+  );
+  /**
+   * The selected wallet (#163): the one of `?wallet=` while it is in the visible list, otherwise the first visible one
+   * (on entry, after it was archived/deleted or moved to the other tab); null for an empty list.
+   */
+  readonly selectedWalletId = computed<string | null>(() => {
+    const visible = this.visibleWallets();
+    if (visible.length === 0) {
+      return null;
+    }
+    const asked = this.detailWalletId();
+    return asked && visible.some((wallet) => wallet.id === asked) ? asked : visible[0].id;
+  });
+  /** Narrow layout: the detail of the selected wallet is open over the list (a tap on a row, or `?wallet=` on entry). */
+  readonly narrowDetailOpen = signal(false);
+  /** The wallet whose detail is on screen: the panel (wide) or the open overlay (narrow); null — none. */
+  readonly shownDetailWalletId = computed<string | null>(() =>
+    this.splitLayout() || this.narrowDetailOpen() ? this.selectedWalletId() : null,
+  );
+  /** Reserve positions of the active funds (GET /funds), grouped by wallet for the detail (#163, ADR-0032 §2). */
+  readonly reservePositions = signal<{ status: 'loading' | 'success' | 'error'; funds: readonly Fund[]; partial: boolean }>({
+    status: 'loading',
+    funds: [],
+    partial: false,
+  });
+  private fundsRequest?: Subscription;
   /** Re-reads the open detail after a mutation of its wallet. */
   readonly detailReloadKey = signal(0);
   /** Unsaved create/edit input: Escape/«Отмена» first asks (05 «Правила overlays» p.4). */
@@ -353,6 +396,28 @@ export class WalletsComponent implements OnInit {
         this.editNameInput()?.nativeElement.focus();
       }
     });
+    // A wide content area has no overlay: the panel shows the selection (a later narrow one starts with the list).
+    effect(() => {
+      if (this.splitLayout()) {
+        untracked(() => this.narrowDetailOpen.set(false));
+      }
+    });
+    // Notices of the detail belong to the wallet they were said for: another selection drops them.
+    let noticeWalletId: string | null = null;
+    effect(() => {
+      const shown = this.selectedWalletId();
+      if (shown !== noticeWalletId) {
+        const hadWallet = noticeWalletId !== null;
+        noticeWalletId = shown;
+        if (hadWallet) {
+          untracked(() => {
+            this.accountActionNotice.set(null);
+            this.walletDetailNotice.set(null);
+            this.walletDetailError.set(null);
+          });
+        }
+      }
+    });
     // A theme switch replaces the card renderer (ADR-0015 §4): the captured card is gone, its pointerup never comes.
     effect(() => {
       this.themeService.theme();
@@ -394,18 +459,38 @@ export class WalletsComponent implements OnInit {
         });
       }
       const walletId = params.get('wallet');
-      if (walletId !== this.detailWalletId()) {
-        this.accountActionNotice.set(null);
-        this.walletDetailNotice.set(null);
-        this.walletDetailError.set(null);
+      // A link to another wallet (`?wallet=` on entry, a row link, back/forward) opens its detail on a narrow screen
+      // too; ArrowUp/ArrowDown only move the selection.
+      if (walletId && walletId !== this.detailWalletId() && !this.keyboardSelection) {
+        this.narrowDetailOpen.set(true);
+      } else if (!walletId) {
+        // Back to the list without `?wallet=` (the browser's back): the narrow overlay closes.
+        this.narrowDetailOpen.set(false);
       }
+      this.keyboardSelection = false;
       this.detailWalletId.set(walletId);
     });
+    this.observeContentWidth();
     this.loadFreeFunds();
     this.loadWallets();
     this.loadWalletTypes();
     this.loadCurrencies();
     this.loadAvailableCurrencies();
+  }
+
+  /** The layout follows the width of the content area (the theme's menu takes its share), not the viewport. */
+  private observeContentWidth(): void {
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[entries.length - 1]?.contentRect.width;
+      if (width) {
+        this.contentWidth.set(width);
+      }
+    });
+    observer.observe(this.host.nativeElement);
+    this.destroyRef.onDestroy(() => observer.disconnect());
   }
 
   loadWallets(): void {
@@ -443,7 +528,19 @@ export class WalletsComponent implements OnInit {
     this.loadWallets();
   }
 
+  /** Reserve positions of the wallets: the allocations of the active funds (one request for every wallet). */
+  loadReservePositions(): void {
+    this.reservePositions.update((state) => ({ ...state, status: state.status === 'success' ? 'success' : 'loading' }));
+    this.fundsRequest?.unsubscribe();
+    this.fundsRequest = this.fundsService.list({ limit: 100 }).subscribe({
+      next: (page) => this.reservePositions.set({ status: 'success', funds: page.data, partial: page.pagination.hasMore }),
+      error: () => this.reservePositions.set({ status: 'error', funds: [], partial: false }),
+    });
+  }
+
   loadFreeFunds(): void {
+    // The reserve positions of the detail change with the same mutations as the report.
+    this.loadReservePositions();
     this.freeFunds.update((state) => ({ ...state, status: state.data ? state.status : 'loading', error: null }));
     // Only the latest request counts: a late response of an earlier mutation would show stale reserves.
     this.freeFundsRequest?.unsubscribe();
@@ -463,10 +560,9 @@ export class WalletsComponent implements OnInit {
     });
   }
 
-  /** After a mutation: the list, the summary (balances, reserves, primary currency) and an open detail. */
-  /** The action is on the wallet of the open drawer: its outcome is shown there, not on the page under it. */
+  /** The action is on the wallet of the shown detail (panel or overlay): its outcome is shown there, not on the page. */
   private isInDetail(walletId: string): boolean {
-    return this.detailWalletId() === walletId;
+    return this.shownDetailWalletId() === walletId;
   }
 
   /** Success of a wallet action: inside the open drawer of that wallet, else the page toast. */
@@ -490,19 +586,97 @@ export class WalletsComponent implements OnInit {
     this.detailReloadKey.update((key) => key + 1);
   }
 
-  // ---- Wallet detail drawer (?wallet=<id>) ----
+  // ---- Selection and the wallet detail (?wallet=<id>, #163) ----
 
+  /**
+   * Narrow layout: closes the detail over the list. The selection stays (`?wallet=` is kept), focus returns to the row
+   * it was opened from; the list was never left, so its scroll position is the same.
+   */
   closeDetail(): void {
-    // The drawer's `closed` can fire while the page is being left (a quick action link): never navigate back then.
-    if (this.isDestroyed) {
+    // The drawer's `closed` can fire while the page is being left (a quick action link): nothing to return to then.
+    if (this.isDestroyed || !this.narrowDetailOpen()) {
       return;
     }
-    this.router.navigate([], { relativeTo: this.route, queryParams: { wallet: null }, queryParamsHandling: 'merge' });
+    const walletId = this.selectedWalletId();
+    this.narrowDetailOpen.set(false);
+    if (walletId) {
+      queueMicrotask(() => this.focusRow(walletId));
+    }
+  }
+
+  /** The selected wallet is gone (deleted): forget `?wallet=`, the first visible wallet is selected. */
+  private forgetSelection(): void {
+    this.narrowDetailOpen.set(false);
+    if (this.isDestroyed || this.detailWalletId() === null) {
+      return;
+    }
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { wallet: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  /** The next `?wallet=` change comes from ArrowUp/ArrowDown: it selects, it does not open the narrow overlay. */
+  private keyboardSelection = false;
+
+  /** Selects a wallet of the list (keyboard): `?wallet=<id>` without a new history entry. */
+  selectWallet(walletId: string): void {
+    if (this.detailWalletId() === walletId) {
+      return;
+    }
+    this.keyboardSelection = true;
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { wallet: walletId }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  /** The link of a wallet row (the renderer's own link, found through the shared card marker). */
+  private rowLink(walletId: string): HTMLElement | null {
+    const card = this.host.nativeElement.querySelector<HTMLElement>(`[${WALLET_CARD_ATTRIBUTE}][data-wallet-id="${walletId}"]`);
+    return card?.querySelector<HTMLElement>('a[href]') ?? card;
+  }
+
+  private focusRow(walletId: string): void {
+    this.rowLink(walletId)?.focus({ preventScroll: true });
+  }
+
+  /**
+   * A click (or Enter) on a wallet row: the row link selects it through `?wallet=`; a narrow layout opens the detail
+   * over the list as well. The «···» trigger and the click that ends a drag (stopped in the capture phase) are not
+   * a selection.
+   */
+  @HostListener('click', ['$event'])
+  onHostClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    const card = target?.closest?.<HTMLElement>(`[${WALLET_CARD_ATTRIBUTE}]`);
+    if (!card || target?.closest('.wallet-card__menu, [data-wallet-menu-trigger]') || this.splitLayout()) {
+      return;
+    }
+    const walletId = card.dataset['walletId'];
+    if (walletId && this.walletById(walletId)) {
+      this.narrowDetailOpen.set(true);
+    }
+  }
+
+  /** ArrowUp/ArrowDown on a focused row: the previous/next wallet is focused and selected (no overlay). */
+  private moveSelection(event: KeyboardEvent): boolean {
+    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return false;
+    }
+    const card = (event.target as HTMLElement | null)?.closest?.<HTMLElement>(`[${WALLET_CARD_ATTRIBUTE}]`);
+    if (!card || card.closest('dialog, .app-context-menu') || (event.target as HTMLElement).closest('.wallet-card__menu')) {
+      return false;
+    }
+    const cards = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>(`[${WALLET_CARD_ATTRIBUTE}]`));
+    const next = cards[cards.indexOf(card) + (event.key === 'ArrowDown' ? 1 : -1)];
+    const walletId = next?.dataset['walletId'];
+    if (!walletId) {
+      return false;
+    }
+    event.preventDefault();
+    this.selectWallet(walletId);
+    (next.querySelector<HTMLElement>('a[href]') ?? next).focus();
+    return true;
   }
 
   /** The wallet of the open detail was deleted elsewhere (404): close the panel and refresh. */
   onDetailMissing(): void {
-    this.closeDetail();
+    this.forgetSelection();
     this.actionError.set('Кошелек не найден — возможно, он удалён.');
     this.loadWallets();
   }
@@ -963,11 +1137,19 @@ export class WalletsComponent implements OnInit {
         this.pendingConfirm.set(null);
         if (archive) {
           this.refreshAfterMutation();
-          this.showWalletSuccess(pending.walletId, 'Кошелек архивирован');
+          // On «Активные» the archived wallet leaves the list (and its detail): the page says it.
+          if (this.tab() === 'active') {
+            if (this.isInDetail(pending.walletId)) {
+              this.narrowDetailOpen.set(false);
+            }
+            this.successMessage.set('Кошелек архивирован');
+          } else {
+            this.showWalletSuccess(pending.walletId, 'Кошелек архивирован');
+          }
           return;
         }
-        if (this.isInDetail(pending.walletId)) {
-          this.closeDetail();
+        if (this.selectedWalletId() === pending.walletId) {
+          this.forgetSelection();
         }
         this.loadWallets();
         this.loadFreeFunds();
@@ -1011,9 +1193,12 @@ export class WalletsComponent implements OnInit {
     this.walletContextMenu.set({ walletId: wallet.id, name: wallet.name, entries: walletContextMenuEntries(wallet), request, wallet, inDetail });
   }
 
-  /** The wallet detail header asked for the menu (right click, long press, keyboard): the same menu, in the drawer. */
+  /**
+   * The wallet detail header asked for the menu (right click, long press, keyboard): the same menu — inside the
+   * drawer on a narrow screen (outside a modal dialog it is inert), on the page beside the panel.
+   */
   onDetailContextMenu(event: { wallet: Wallet; request: ContextMenuRequest }): void {
-    this.openWalletContextMenu(event.wallet, event.request, true);
+    this.openWalletContextMenu(event.wallet, event.request, !this.splitLayout());
   }
 
   /**
@@ -1048,6 +1233,9 @@ export class WalletsComponent implements OnInit {
   /** ContextMenu key / Shift+F10 on a focused card (where the browser does not turn it into a `contextmenu` event). */
   @HostListener('keydown', ['$event'])
   onHostKeydownForContextMenu(event: KeyboardEvent): void {
+    if (this.moveSelection(event)) {
+      return;
+    }
     if (!isContextMenuKey(event)) {
       return;
     }
@@ -1585,7 +1773,7 @@ export class WalletsComponent implements OnInit {
       isArchived: wallet.isArchived,
       includeInTotal: wallet.includeInTotal,
       editing: this.isWalletSelected(wallet.id),
-      selected: this.isWalletSelected(wallet.id) || this.detailWalletId() === wallet.id,
+      selected: this.isWalletSelected(wallet.id) || this.selectedWalletId() === wallet.id,
       detailQueryParams: { wallet: wallet.id },
       balanceText: this.money(wallet.currentBalance),
       balanceNegative: this.isNegative(wallet.currentBalance),
@@ -1662,8 +1850,37 @@ export class WalletsComponent implements OnInit {
     return this.freeFundsByWallet().get(walletId) ?? null;
   }
 
+  /**
+   * #163: the share of the selected wallet in the summary — only when it is comparable (walletShare, wallets.models).
+   * A computed, so the detail gets the same object until the data changes (no change detection loop).
+   */
+  protected readonly selectedShare = computed<WalletShare | null>(() => {
+    const walletId = this.selectedWalletId();
+    const data = this.freeFunds().data;
+    const entry = walletId ? this.walletFunds(walletId) : null;
+    if (this.freeFunds().status !== 'success' || !data || !entry) {
+      return null;
+    }
+    return walletShare(data, entry, (value) => this.summaryMoney(value));
+  });
+
+  /** #163: the reserve positions of the selected wallet (fund name + allocation), in the order of the funds. */
+  protected readonly selectedPositions = computed<WalletReservePositions>(() => {
+    const walletId = this.selectedWalletId();
+    const state = this.reservePositions();
+    return {
+      status: state.status,
+      partial: state.partial,
+      positions: state.funds.flatMap((fund) =>
+        fund.allocations
+          .filter((allocation) => allocation.walletId === walletId)
+          .map((allocation) => ({ fundId: fund.id, fundName: fund.name, allocation })),
+      ),
+    };
+  });
+
   protected readonly detailTitle = computed(() => {
-    const id = this.detailWalletId();
+    const id = this.shownDetailWalletId();
     return (id && this.wallets().find((wallet) => wallet.id === id)?.name) || 'Кошелёк';
   });
 

@@ -8,6 +8,7 @@ import { FreeFunds } from '../../../../data-access/reporting/reporting-api.model
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { TransferFormComponent } from '@shared/transfers/transfer-form/transfer-form.component';
+import { drainReservePositions } from './wallets-page.testing';
 import { WalletsComponent } from './wallets-page.component';
 import { ThemeService } from '../../../../core/theme/theme.service';
 import { TEST_DUSK, TEST_DUSK_ID, provideTestThemes } from '../../../../core/theme/theme.testing';
@@ -136,11 +137,14 @@ describe('WalletsComponent — transfer by drag-and-drop', () => {
 
   afterEach(() => {
     document.elementFromPoint = originalElementFromPoint;
+    drainReservePositions(httpMock);
     httpMock.verify();
   });
 
   function create(wallets: Wallet[] = [card, cash, euro]): ComponentFixture<WalletsComponent> {
     const fixture = TestBed.createComponent(WalletsComponent);
+    // A narrow content area: the list and the detail drawer (the split layout of #163 is covered by wallets-page.layout.spec.ts).
+    fixture.componentInstance.contentWidth.set(600);
     fixture.detectChanges();
     httpMock.expectOne(`${api}/reporting/free-funds`).flush(funds);
     httpMock.expectOne((r) => r.url === `${api}/wallets`).flush(page(wallets));

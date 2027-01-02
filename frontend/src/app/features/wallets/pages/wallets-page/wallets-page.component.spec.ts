@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
+import { drainReservePositions } from './wallets-page.testing';
 import { WalletsComponent } from './wallets-page.component';
 
 const primaryWallet: Wallet = {
@@ -105,6 +106,7 @@ describe('WalletsComponent', () => {
       .match((req) => req.url === `${environment.apiBaseUrl}/reporting/free-funds`)
       .filter((req) => !req.cancelled)
       .forEach((req) => req.flush(freeFunds));
+    drainReservePositions(httpMock);
     httpMock.verify();
   });
 
@@ -115,6 +117,8 @@ describe('WalletsComponent', () => {
 
   function createComponent(wallets: Wallet[] = [primaryWallet, secondaryWallet]) {
     const fixture = TestBed.createComponent(WalletsComponent);
+    // A narrow content area: the list and the detail drawer (the split layout of #163 is covered by wallets-page.layout.spec.ts).
+    fixture.componentInstance.contentWidth.set(600);
     fixture.detectChanges();
 
     httpMock.expectOne(`${environment.apiBaseUrl}/reporting/free-funds`).flush(freeFunds);
@@ -699,6 +703,8 @@ describe('WalletsComponent', () => {
 
     function createOpenForm(available: unknown[] = availableCurrencies) {
       const fixture = TestBed.createComponent(WalletsComponent);
+      // A narrow content area: the list and the detail drawer (the split layout of #163 is covered by wallets-page.layout.spec.ts).
+      fixture.componentInstance.contentWidth.set(600);
       fixture.detectChanges();
       httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallets`).flush({ data: [primaryWallet], pagination: emptyPage.pagination });
       httpMock.expectOne((req) => req.url === `${environment.apiBaseUrl}/wallet-types`).flush({ data: [{ id: 'wt-1', name: 'Наличные', isActive: true }], pagination: emptyPage.pagination });

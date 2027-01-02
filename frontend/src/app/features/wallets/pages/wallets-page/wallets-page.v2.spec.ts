@@ -8,6 +8,7 @@ import { FreeFunds } from '../../../../data-access/reporting/reporting-api.model
 import { Wallet } from '../../../../data-access/wallets/wallets-api.models';
 import { stubNativeDialog } from '@shared/testing/dialog.testing';
 import { isLegacyIcon, orderWallets, walletAccentColor, walletIcon } from '../../wallets.models';
+import { drainReservePositions } from './wallets-page.testing';
 import { WalletsComponent } from './wallets-page.component';
 
 const api = environment.apiBaseUrl;
@@ -107,10 +108,15 @@ describe('WalletsComponent — UI v2', () => {
     httpMock = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => httpMock.verify());
+  afterEach(() => {
+    drainReservePositions(httpMock);
+    httpMock.verify();
+  });
 
   function create(options: { wallets?: Wallet[]; funds?: FreeFunds | 404 } = {}): ComponentFixture<WalletsComponent> {
     const fixture = TestBed.createComponent(WalletsComponent);
+    // A narrow content area: the list and the detail drawer (the split layout of #163 is covered by wallets-page.layout.spec.ts).
+    fixture.componentInstance.contentWidth.set(600);
     fixture.detectChanges();
     const fundsReq = httpMock.expectOne(`${api}/reporting/free-funds`);
     if (options.funds === 404) {
@@ -160,18 +166,7 @@ describe('WalletsComponent — UI v2', () => {
     expect(orderWallets([second, base, archived]).map((wallet) => wallet.id)).toEqual(['w-1', 'w-2', 'w-3']);
   });
 
-  it('shows free funds, reserve, the deficit and «Не входит в итог» on a card, in the wallet currency', () => {
-    const fixture = create();
-    const cash = words(cards(fixture)[1]);
-    expect(cash).toContain('Свободно -20.00 USD');
-    expect(cash).toContain('Резерв 70.00 USD');
-    expect(cards(fixture)[1].querySelector('.wallet-card__warning')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Дефицит обеспечения: 20.00 USD',
-    );
-    expect(cash).toContain('Не входит в итог');
-  });
-
-  it('a card lists archived accounts too, marked, as their balance is part of the card sum (UC-31, UC-33, R3)', () => {
+  it('#163: a row is compact — name, marks and the balance in its currency; free/reserve and accounts are in the detail', () => {
     const account = (id: string, isArchived: boolean, amount: string) => ({
       id,
       walletId: 'w-2',
@@ -184,8 +179,13 @@ describe('WalletsComponent — UI v2', () => {
       createdAt: '',
     });
     const fixture = create({ wallets: [{ ...second, accounts: [account('acc-old', true, '7.00'), account('acc-1', false, '43.00')] }, base] });
-    const items = Array.from(cards(fixture)[1].querySelectorAll('.wallet-card__account')).map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
-    expect(items).toEqual(['USD43.00 USD', 'USD · в архиве7.00 USD']);
+    const cash = text({ nativeElement: cards(fixture)[1] } as ComponentFixture<unknown>);
+    expect(cash).toContain('Наличные');
+    expect(cash).toContain('Не входит в итог');
+    expect(cash).toContain('100.00 USD');
+    expect(cash).not.toContain('Свободно');
+    expect(cash).not.toContain('Резерв');
+    expect(cards(fixture)[1].querySelector('.wallet-card__account')).toBeNull();
   });
 
   it('warns that the display currency of the primary wallet recalculates the totals (UC-32, R5)', () => {
@@ -300,7 +300,7 @@ describe('WalletsComponent — UI v2', () => {
       expect(content).toContain('Фактический баланс 100.00 USD');
       expect(content).toContain('Резерв 70.00 USD');
       expect(content).toContain('Свободно -20.00 USD');
-      expect(content).toContain('Дефицит обеспечения резервов: 20.00 USD');
+      expect(content).toContain('Дефицит обеспечения 20.00 USD');
       expect(content).toContain('Продукты');
       expect(content).toContain('−10.00 USD');
       // A complete window is shown newest first.
@@ -408,11 +408,13 @@ describe('WalletsComponent — UI v2', () => {
       expect(words(detail).match(/Перевод: Старый/g)?.length).toBe(1);
     });
 
-    it('an archived wallet gets no quick operation actions', () => {
+    it('an archived wallet gets no quick operation actions (selected on «Архивные»)', () => {
       const fixture = create();
+      fixture.componentInstance.selectTab('archived');
+      httpMock.expectOne((r) => r.url === `${api}/wallets`).flush(page([base, second, archived]));
       const detail = openDetail(fixture, archived);
       expect(detail.querySelector('.detail__cta')).toBeNull();
-      expect(detail.textContent).toContain('Кошелёк в архиве');
+      expect(detail.textContent).toContain('Архивный');
     });
 
     it('lists the accounts with their balances, a stated-balance link per account and archive/delete by history (К8)', () => {
@@ -478,7 +480,7 @@ describe('WalletsComponent — UI v2', () => {
       expect(shownToasts()).toContain('Счёт USD архивирован');
     });
 
-    it('archiving the wallet from its drawer: the confirmation waits for the server, the outcome is shown in the drawer (C1)', () => {
+    it('archiving the wallet from its drawer: the confirmation waits for the server; on «Активные» the wallet leaves the list, the page says it (C1, #163)', () => {
       const fixture = create();
       const component = fixture.componentInstance;
       const detail = openDetail(fixture);
@@ -493,11 +495,9 @@ describe('WalletsComponent — UI v2', () => {
       fixture.detectChanges();
 
       expect(component.pendingConfirm()).toBeNull();
-      expect(component.successMessage()).toBeNull();
-      expect(component.walletDetailNotice()).toBe('Кошелек архивирован');
-      const settings = (fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail .detail__section--settings');
-      expect(settings?.querySelector('app-toast')).not.toBeNull();
-      expect(shownToasts()).toContain('Кошелек архивирован');
+      expect(component.successMessage()).toBe('Кошелек архивирован');
+      expect(component.walletDetailNotice()).toBeNull();
+      expect(component.narrowDetailOpen()).toBe(false);
       // The list, the free funds and the drawer itself are re-read.
       httpMock.match(() => true);
     });
@@ -571,12 +571,16 @@ describe('WalletsComponent — UI v2', () => {
       httpMock.match(() => true);
     });
 
-        it('closing the drawer removes ?wallet= from the URL', () => {
+    it('#163: closing the drawer keeps the selection (?wallet= stays) and the list under it', () => {
       const fixture = create();
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       openDetail(fixture);
       fixture.componentInstance.closeDetail();
-      expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { wallet: null } }));
+      fixture.detectChanges();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.narrowDetailOpen()).toBe(false);
+      expect(fixture.componentInstance.selectedWalletId()).toBe('w-2');
+      expect((fixture.nativeElement as HTMLElement).querySelector('app-wallet-detail')).toBeNull();
     });
   });
 

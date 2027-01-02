@@ -1,0 +1,246 @@
+{
+  "Expense-filled": {
+    "problems": [],
+    "boxes": {
+      "kinds": {
+        "left": 974.15625,
+        "top": 139,
+        "right": 1396.984375,
+        "bottom": 179,
+        "width": 422.828125,
+        "height": 40
+      },
+      "field1 Сумма": {
+        "left": 974.15625,
+        "top": 191,
+        "right": 1396.984375,
+        "bottom": 268,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field2 Тип": {
+        "left": 974.15625,
+        "top": 280,
+        "right": 1396.984375,
+        "bottom": 357,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field3 Описание": {
+        "left": 974.15625,
+        "top": 369,
+        "right": 1396.984375,
+        "bottom": 446,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field4 Кошелёк": {
+        "left": 974.15625,
+        "top": 458,
+        "right": 1396.984375,
+        "bottom": 535,
+        "width": 422.828125,
+        "height": 77
+      },
+      "submit": {
+        "left": 974.15625,
+        "top": 547,
+        "right": 1396.984375,
+        "bottom": 587,
+        "width": 422.828125,
+        "height": 40
+      }
+    }
+  },
+  "Expense-errors": {
+    "problems": [],
+    "boxes": {
+      "kinds": {
+        "left": 974.15625,
+        "top": 139,
+        "right": 1396.984375,
+        "bottom": 179,
+        "width": 422.828125,
+        "height": 40
+      },
+      "field1 Сумма": {
+        "left": 974.15625,
+        "top": 191,
+        "right": 1396.984375,
+        "bottom": 289,
+        "width": 422.828125,
+        "height": 98
+      },
+      "field2 Тип": {
+        "left": 974.15625,
+        "top": 301,
+        "right": 1396.984375,
+        "bottom": 399,
+        "width": 422.828125,
+        "height": 98
+      },
+      "field3 Описание": {
+        "left": 974.15625,
+        "top": 411,
+        "right": 1396.984375,
+        "bottom": 488,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field4 Кошелёк": {
+        "left": 974.15625,
+        "top": 500,
+        "right": 1396.984375,
+        "bottom": 577,
+        "width": 422.828125,
+        "height": 77
+      },
+      "error1 «Введите сумму»": {
+        "left": 974.15625,
+        "top": 260,
+        "right": 1396.984375,
+        "bottom": 277,
+        "width": 422.828125,
+        "height": 17
+      },
+      "error2 «Выберите тип»": {
+        "left": 974.15625,
+        "top": 370,
+        "right": 1396.984375,
+        "bottom": 387,
+        "width": 422.828125,
+        "height": 17
+      },
+      "submit": {
+        "left": 974.15625,
+        "top": 589,
+        "right": 1396.984375,
+        "bottom": 629,
+        "width": 422.828125,
+        "height": 40
+      }
+    }
+  },
+  "Income-filled": {
+    "problems": [],
+    "boxes": {
+      "kinds": {
+        "left": 974.15625,
+        "top": 139,
+        "right": 1396.984375,
+        "bottom": 179,
+        "width": 422.828125,
+        "height": 40
+      },
+      "field1 Сумма": {
+        "left": 974.15625,
+        "top": 191,
+        "right": 1396.984375,
+        "bottom": 268,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field2 Тип": {
+        "left": 974.15625,
+        "top": 280,
+        "right": 1396.984375,
+        "bottom": 357,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field3 Описание": {
+        "left": 974.15625,
+        "top": 369,
+        "right": 1396.984375,
+        "bottom": 446,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field4 Кошелёк": {
+        "left": 974.15625,
+        "top": 458,
+        "right": 1396.984375,
+        "bottom": 535,
+        "width": 422.828125,
+        "height": 77
+      },
+      "submit": {
+        "left": 974.15625,
+        "top": 547,
+        "right": 1396.984375,
+        "bottom": 587,
+        "width": 422.828125,
+        "height": 40
+      }
+    }
+  },
+  "Income-errors": {
+    "problems": [],
+    "boxes": {
+      "kinds": {
+        "left": 974.15625,
+        "top": 139,
+        "right": 1396.984375,
+        "bottom": 179,
+        "width": 422.828125,
+        "height": 40
+      },
+      "field1 Сумма": {
+        "left": 974.15625,
+        "top": 191,
+        "right": 1396.984375,
+        "bottom": 289,
+        "width": 422.828125,
+        "height": 98
+      },
+      "field2 Тип": {
+        "left": 974.15625,
+        "top": 301,
+        "right": 1396.984375,
+        "bottom": 399,
+        "width": 422.828125,
+        "height": 98
+      },
+      "field3 Описание": {
+        "left": 974.15625,
+        "top": 411,
+        "right": 1396.984375,
+        "bottom": 488,
+        "width": 422.828125,
+        "height": 77
+      },
+      "field4 Кошелёк": {
+        "left": 974.15625,
+        "top": 500,
+        "right": 1396.984375,
+        "bottom": 577,
+        "width": 422.828125,
+        "height": 77
+      },
+      "error1 «Введите сумму»": {
+        "left": 974.15625,
+        "top": 260,
+        "right": 1396.984375,
+        "bottom": 277,
+        "width": 422.828125,
+        "height": 17
+      },
+      "error2 «Выберите тип»": {
+        "left": 974.15625,
+        "top": 370,
+        "right": 1396.984375,
+        "bottom": 387,
+        "width": 422.828125,
+        "height": 17
+      },
+      "submit": {
+        "left": 974.15625,
+        "top": 589,
+        "right": 1396.984375,
+        "bottom": 629,
+        "width": 422.828125,
+        "height": 40
+      }
+    }
+  }
+}

@@ -18,3 +18,10 @@ CI=true E2E_LAYOUT_MATRIX=1 E2E_LAYOUT_BASELINE=1 E2E_FRONTEND_COMMIT=60651ee E2
 for n in 1 2; do CI=true E2E_LAYOUT_MATRIX=1 E2E_BASE_URL=http://localhost:4200 E2E_RATES_STUB_URL=http://127.0.0.1:5967 \
   E2E_LAYOUT_DIR=/tmp/lg-ev/matrix-strict-run$n npx playwright test e2e/layout-matrix.spec.ts --retries=0; done
 python3 -I logs/compare.py before/manifest.json after/manifest.json comparison.json comparison-table.md
+# 5) review follow-up 5de18b6 (layout-gaps + wallets-layout), a fresh DB e2e_lg_review3, twice in order wallets → gaps:
+for n in 1 2; do
+  CI=true E2E_BASE_URL=http://localhost:4200 E2E_RATES_STUB_URL=http://127.0.0.1:5967 E2E_SCREENSHOT_DIR=/tmp/lgr/wallets-run$n \
+    PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/lgr/wallets-layout.run$n.results.json npx playwright test e2e/wallets-layout.spec.ts --retries=0 --reporter=list,json
+  CI=true E2E_BASE_URL=http://localhost:4200 E2E_RATES_STUB_URL=http://127.0.0.1:5967 E2E_LAYOUT_DIR=/tmp/lgr/gaps-run$n \
+    PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/lgr/layout-gaps.run$n.results.json npx playwright test e2e/layout-gaps.spec.ts --retries=0 --reporter=list,json
+done

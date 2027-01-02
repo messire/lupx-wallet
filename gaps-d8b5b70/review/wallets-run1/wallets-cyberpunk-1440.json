@@ -1,0 +1,29 @@
+{
+  "combination": "wallets/cyberpunk/1440x900",
+  "theme": "cyberpunk",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "split": true,
+  "page": {
+    "scrollWidth": 1440,
+    "innerWidth": 1440,
+    "horizontalScroll": false
+  },
+  "amounts": {
+    "checked": 25,
+    "clipped": [],
+    "outsideViewport": []
+  },
+  "bottomNavigation": {
+    "present": false,
+    "top": null,
+    "contentBottom": null,
+    "overlap": false
+  },
+  "rows": {
+    "total": 15,
+    "visibleOnFirstScreen": 10
+  }
+}

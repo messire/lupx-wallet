@@ -1,0 +1,2384 @@
+{
+  "config": {
+    "argv": [
+      "/opt/node22/bin/node",
+      "/home/user/wt-layoutgaps/frontend/node_modules/.bin/playwright",
+      "test",
+      "e2e/layout-gaps.spec.ts",
+      "--retries=0",
+      "--reporter=list,json"
+    ],
+    "configFile": "/home/user/wt-layoutgaps/frontend/playwright.config.ts",
+    "rootDir": "/home/user/wt-layoutgaps/frontend/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/user/wt-layoutgaps/frontend/e2e/screenshots",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/home/user/wt-layoutgaps/frontend/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "layout-gaps.spec.ts",
+      "file": "layout-gaps.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "данные: основной USD-кошелёк, плановые операции месяца",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2604,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:10:33.372Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-b34666e3375271bff719",
+          "file": "layout-gaps.spec.ts",
+          "line": 134,
+          "column": 5
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, indigo-glass: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5537,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:10:36.117Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-c52e24dec75f831db25f",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, cyberpunk: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5167,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:10:41.675Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-2388646a37c8f4ab17b4",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, rpg: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6000,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:10:46.859Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-2b6177b14b59e85690f3",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, cyber-strategy: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6839,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:10:52.874Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-7f1a2e30caae18e897bf",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, ronin: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5269,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:10:59.725Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-b59572d02864aab68ed8",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, corsair: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7524,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:05.008Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-2fb9794d23473a8c8ab3",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, solarpunk: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 29415,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:12.550Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-31648b1b4b95f2954c7d",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 быстрая запись 1440×900, noir: расход и доход, обычное состояние и ошибки — всё видно, без наложений",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6814,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:41.984Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-663ecacc94b2665da5e0",
+          "file": "layout-gaps.spec.ts",
+          "line": 232,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка indigo-glass: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "indigo-glass: left 691.5 / right 480.5 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2877,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:48.816Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "indigo-glass: left 691.5 / right 480.5 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-1e7652e6e0b6dd464f5d",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка cyberpunk: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "cyberpunk: left 680.9 / right 473.1 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2699,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:51.717Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "cyberpunk: left 680.9 / right 473.1 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-95a9e83f19e8389de7fb",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка rpg: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "rpg: left 679.7 / right 472.3 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3129,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:54.431Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "rpg: left 679.7 / right 472.3 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-9ee42684a1e396a7712e",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка cyber-strategy: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "cyber-strategy: left 817.7 / right 568.3 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3156,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:11:57.576Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "cyber-strategy: left 817.7 / right 568.3 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-e3bcab24adb537563f49",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка ronin: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "ronin: left 800.0 / right 556.0 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2471,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:00.746Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "ronin: left 800.0 / right 556.0 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-8009adab16719e3a0ca3",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка corsair: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "corsair: left 667.9 / right 464.1 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3687,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:03.231Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "corsair: left 667.9 / right 464.1 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-cebd7945e8b18989a363",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка solarpunk: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "solarpunk: left 663.2 / right 460.8 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8603,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:06.931Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "solarpunk: left 663.2 / right 460.8 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-0eac07b1276aae5b155e",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#162 компоновка noir: 1440 — левая колонка шире правой (ориентир 59/41 записан), форма на высоту обоих блоков, ссылки под ними; 390 — баланс, лимит, ввод, ссылки",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "ratio",
+                  "description": "noir: left 669.0 / right 465.0 = 59.0 : 41.0 (guide 59 : 41)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3268,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:15.546Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "ratio",
+                      "description": "noir: left 669.0 / right 465.0 = 59.0 : 41.0 (guide 59 : 41)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-e1aa3b03e69b18fb6c5f",
+          "file": "layout-gaps.spec.ts",
+          "line": 269,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя indigo-glass: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2800,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:18.827Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-58367fc93b325dba6d74",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя cyberpunk: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3552,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:21.641Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-456b2d7daf6a6fafdf79",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя rpg: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4234,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:25.209Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-6fa1662ce92aa99d97d0",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя cyber-strategy: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4157,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:29.460Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-a08ec8b5f2d2383923bf",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя ronin: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3197,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:33.630Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-f5058ecbd6ec37c8762e",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя corsair: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 14105,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:36.848Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-b6b529d2c732145ff01d",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя solarpunk: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4379,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:50.968Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-911573ab62f2e85f86a1",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 четыре показателя noir: одна строка на 1440, 2×2 или одна колонка на 768 и 390",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4822,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:12:55.360Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-e5e1a243dc1d9ff4c97f",
+          "file": "layout-gaps.spec.ts",
+          "line": 326,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана indigo-glass: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3352,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:00.205Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-ff2ab49a2942749bb267",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана cyberpunk: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3459,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:03.582Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-5971ca3c1ac088ea7eb3",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана rpg: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3347,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:07.068Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-fad3da0ba5de9fc8350d",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана cyber-strategy: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3603,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:10.429Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-5edb015a1e1ce904dbcd",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана ronin: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3151,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:14.045Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-3301147879174b6953d7",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана corsair: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6212,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:17.210Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-f6494138342ffb68a30e",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана solarpunk: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3235,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:23.439Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-fa6578a7603659f59c8d",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 смена валюты на обзоре плана noir: USD → EUR меняет запрос, URL и четыре значения (= /reporting/financial-plan)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3655,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:26.688Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-cfde84d10c79497aec76",
+          "file": "layout-gaps.spec.ts",
+          "line": 388,
+          "column": 7
+        },
+        {
+          "title": "#164 риски: плановый расход сверх всех средств в конце месяца (кассовый разрыв и минус свободных)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1661,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:30.363Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-dd958bac5c1a3f2ffaac",
+          "file": "layout-gaps.spec.ts",
+          "line": 410,
+          "column": 5
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях indigo-glass: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2712,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:32.051Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-b5a50eb075067e896f00",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях cyberpunk: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2901,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:34.782Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-31e2bb8cb4a72ddf3605",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях rpg: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3148,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:37.705Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-d30e8d052636d44e6ddd",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях cyber-strategy: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2985,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:40.869Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-48bfcb9febe4946cf626",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях ronin: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3001,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:43.868Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-8e7756767173c87b7b36",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях corsair: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5910,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:46.882Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-0229710aeb5503e30e79",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях solarpunk: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2594,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:52.807Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-78b889aebdd5f1df550b",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 риски при свёрнутых деталях noir: текстовые метки, знак и причина — не только цвет",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2912,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:55.416Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-65f7ba08aaab9f38cb68",
+          "file": "layout-gaps.spec.ts",
+          "line": 426,
+          "column": 7
+        },
+        {
+          "title": "#164 пропущенный курс: причина и пара текстом в сводке при свёрнутых деталях (все темы)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13311,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T16:13:58.341Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-gaps.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "60bd6d5b4a3500350895-48ea71f200722037bb8a",
+          "file": "layout-gaps.spec.ts",
+          "line": 458,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2027-01-02T16:10:32.757Z",
+    "duration": 221930.712,
+    "expected": 43,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

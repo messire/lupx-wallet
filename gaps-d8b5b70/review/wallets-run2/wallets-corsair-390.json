@@ -1,0 +1,29 @@
+{
+  "combination": "wallets/corsair/390x900",
+  "theme": "corsair",
+  "viewport": {
+    "width": 390,
+    "height": 900
+  },
+  "split": false,
+  "page": {
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "horizontalScroll": false
+  },
+  "amounts": {
+    "checked": 19,
+    "clipped": [],
+    "outsideViewport": []
+  },
+  "bottomNavigation": {
+    "present": true,
+    "top": 832,
+    "contentBottom": 793,
+    "overlap": false
+  },
+  "rows": {
+    "total": 16,
+    "visibleOnFirstScreen": 5
+  }
+}

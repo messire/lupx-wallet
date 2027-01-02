@@ -1,0 +1,29 @@
+{
+  "combination": "wallets/rpg/768x900",
+  "theme": "rpg",
+  "viewport": {
+    "width": 768,
+    "height": 900
+  },
+  "split": false,
+  "page": {
+    "scrollWidth": 768,
+    "innerWidth": 768,
+    "horizontalScroll": false
+  },
+  "amounts": {
+    "checked": 19,
+    "clipped": [],
+    "outsideViewport": []
+  },
+  "bottomNavigation": {
+    "present": false,
+    "top": null,
+    "contentBottom": null,
+    "overlap": false
+  },
+  "rows": {
+    "total": 16,
+    "visibleOnFirstScreen": 10
+  }
+}

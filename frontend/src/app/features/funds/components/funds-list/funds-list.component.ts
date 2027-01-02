@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { BadgeComponent } from '@shared/ui/badge/badge.component';
 import { ButtonComponent } from '@shared/ui/button/button.component';
 import { FundsListIntent, FundsListViewModel } from '../../view-models/funds-list.view-model';
@@ -13,7 +14,7 @@ import { DataChangeKind } from '../../../../core/motion/motion-events.service';
 @Component({
   selector: 'app-funds-list',
   standalone: true,
-  imports: [MotionChangeDirective, MotionGoalDirective, RouterLink, BadgeComponent, ButtonComponent],
+  imports: [MotionChangeDirective, MotionGoalDirective, RouterLink, BadgeComponent, ButtonComponent, ReservePositionsComponent],
   templateUrl: './funds-list.component.html',
   styleUrl: './funds-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

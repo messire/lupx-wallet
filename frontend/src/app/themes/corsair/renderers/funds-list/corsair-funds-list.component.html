@@ -49,6 +49,7 @@
         </div>
       </dl>
 
+      <app-reserve-positions class="fund-positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
       @if (fund.creditorName) {
         <p class="fund-meta"><crs-icon name="scroll" [size]="15" />Кредитор: {{ fund.creditorName }}</p>
       }

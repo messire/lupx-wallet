@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundsListIntent, FundsListViewModel } from '../../../features/funds/view-models/funds-list.view-model';
 import { CsBuildComponent } from '../ui/cs-build.component';
 import { CsEmblemComponent } from '../ui/cs-emblem.component';
@@ -16,7 +17,7 @@ import { pulseOnMotionEvents } from '../ui/cs-pulse';
 @Component({
   selector: 'cs-funds-list',
   standalone: true,
-  imports: [RouterLink, CsBuildComponent, CsEmblemComponent, CsIconComponent],
+  imports: [ReservePositionsComponent, RouterLink, CsBuildComponent, CsEmblemComponent, CsIconComponent],
   templateUrl: './cs-funds-list.component.html',
   styleUrl: './cs-funds-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

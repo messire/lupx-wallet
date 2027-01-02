@@ -325,6 +325,116 @@ describe('FundsComponent', () => {
     expect(component.missingRatesNote(fund({ missingRateCurrencyIds: ['c-gbp'] }))).toBe('Нет курса к RUB: GBP — эти суммы не вошли в итоги фонда');
   });
 
+  it('shows every reserve position on the card and in the detail: nominal, equivalent, covered, shortfall and the missing pair instead of a zero (#161)', () => {
+    const fixture = setup({ fundId: 'f-3' });
+    const component = fixture.componentInstance;
+    component.currencies.set([
+      { id: 'c-rub', code: 'RUB', name: 'Рубль' },
+      { id: 'c-usd', code: 'USD', name: 'Доллар' },
+      { id: 'c-eur', code: 'EUR', name: 'Евро' },
+      { id: 'c-gbp', code: 'GBP', name: 'Фунт' },
+    ]);
+    component.wallets.set([
+      {
+        id: 'w-1',
+        name: 'Карта',
+        displayCurrencyId: 'c-usd',
+        primaryAccountId: 'acc-usd',
+        isArchived: false,
+        accounts: [
+          { ...walletAccount('w-1', 'c-usd'), id: 'acc-usd' },
+          { ...walletAccount('w-1', 'c-gbp'), id: 'acc-gbp' },
+        ],
+      },
+    ] as never);
+    const eur = (amount: string) => ({ amount, currencyId: 'c-eur' });
+    const usd = (amount: string) => ({ amount, currencyId: 'c-usd' });
+    const gbp = (amount: string) => ({ amount, currencyId: 'c-gbp' });
+    const positions = fund({
+      id: 'f-3',
+      name: 'Позиции',
+      allocations: [
+        {
+          id: 'pos-eur',
+          walletId: 'w-1',
+          accountId: null,
+          amount: eur('300.00'),
+          convertedAmount: money('30000.00'),
+          deficit: eur('4.35'),
+          coverage: [{ accountId: 'acc-usd', amount: usd('340.00'), positionAmount: eur('295.65') }],
+          missingRates: [],
+        },
+        {
+          id: 'pos-gbp',
+          walletId: 'w-1',
+          accountId: 'acc-gbp',
+          amount: gbp('50.00'),
+          convertedAmount: null,
+          deficit: gbp('0'),
+          coverage: [{ accountId: 'acc-gbp', amount: gbp('50.00'), positionAmount: gbp('50.00') }],
+          missingRates: [],
+        },
+        {
+          id: 'pos-rub',
+          walletId: 'w-1',
+          accountId: null,
+          amount: money('100.00'),
+          convertedAmount: money('100.00'),
+          deficit: money('0'),
+          coverage: [],
+          missingRates: [{ fromCurrencyId: 'c-rub', toCurrencyId: 'c-usd', amount: money('100.00'), walletId: null }],
+        },
+      ],
+    });
+    httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([positions]));
+    httpMock.expectOne(`${api}/funds/f-3`).flush(positions);
+    fixture.detectChanges();
+
+    const expected = [
+      {
+        id: 'pos-eur',
+        label: 'Карта · весь кошелёк',
+        nominalText: component.money(eur('300.00')),
+        equivalentText: component.money(money('30000.00')),
+        coveredText: `${component.money(usd('340.00'))} (${component.money(eur('295.65'))})`,
+        deficitText: component.money(eur('4.35')),
+        missingRates: [],
+      },
+      {
+        id: 'pos-gbp',
+        label: 'Карта · GBP',
+        nominalText: component.money(gbp('50.00')),
+        equivalentText: null,
+        coveredText: component.money(gbp('50.00')),
+        deficitText: null,
+        missingRates: [{ pairText: 'GBP → RUB', amountText: component.money(gbp('50.00')) }],
+      },
+      {
+        id: 'pos-rub',
+        label: 'Карта · весь кошелёк',
+        nominalText: component.money(money('100.00')),
+        equivalentText: null,
+        coveredText: null,
+        deficitText: null,
+        missingRates: [{ pairText: 'RUB → USD', amountText: component.money(money('100.00')) }],
+      },
+    ];
+    expect(component.positionView(positions, positions.allocations[0])).toEqual(expected[0]);
+    expect(positions.allocations.map((allocation) => component.positionView(positions, allocation))).toEqual(expected);
+
+    const card: HTMLElement = fixture.nativeElement.querySelector('.fund-card');
+    const cardPositions = card.querySelectorAll('ul[aria-label="Позиции резерва: Позиции"] li[data-allocation-id]');
+    expect(Array.from(cardPositions).map((item) => item.getAttribute('data-allocation-id'))).toEqual(['pos-eur', 'pos-gbp', 'pos-rub']);
+    const cells = (root: Element | null | undefined, label: string) =>
+      Array.from(root?.querySelectorAll(`[data-label="${label}"] :is(dt, dd)`) ?? []).map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim());
+    expect(cells(card, 'Нет курса')).toEqual(['Нет курса GBP → RUB', component.money(gbp('50.00')), 'Нет курса RUB → USD', component.money(money('100.00'))]);
+    expect(cells(card, 'Не хватает')).toEqual(['Не хватает', component.money(eur('4.35'))]);
+
+    const region = document.body.querySelector('[role="region"][aria-label="Резервы фонда по кошелькам"]');
+    expect(region?.querySelectorAll('li[data-allocation-id]').length).toBe(3);
+    expect(cells(region?.querySelector('li[data-allocation-id="pos-eur"]'), 'Покрыто')).toEqual(['Покрыто', `${component.money(usd('340.00'))} (${component.money(eur('295.65'))})`]);
+  });
+
   it('lists the accounts of a multi-currency wallet under it in the reservations overview', () => {
     const fixture = setup();
     httpMock.expectOne((req) => req.url === `${api}/funds`).flush(page([]));

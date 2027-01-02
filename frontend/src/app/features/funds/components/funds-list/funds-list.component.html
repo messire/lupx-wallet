@@ -51,6 +51,7 @@
           }
         </dd>
       </dl>
+      <app-reserve-positions class="fund-card__positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
       @if (fund.ratesNote; as note) {
         <p class="metadata fund-card__rates" [class.tone-negative]="note.missing">{{ note.text }}</p>
       }

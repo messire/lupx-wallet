@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundCardViewModel, FundsListIntent, FundsListViewModel } from '../../../features/funds/view-models/funds-list.view-model';
 import { RpgMotionFx } from '../motion/rpg-motion-fx';
 import { RpgIconComponent } from '../ui/rpg-icon.component';
@@ -13,7 +14,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
 @Component({
   selector: 'rpg-funds-list',
   standalone: true,
-  imports: [RouterLink, RpgIconComponent],
+  imports: [ReservePositionsComponent, RouterLink, RpgIconComponent],
   providers: [RpgMotionFx],
   template: `
     <ul class="quests" aria-label="Список фондов">
@@ -85,6 +86,7 @@ import { RpgIconComponent } from '../ui/rpg-icon.component';
             </div>
           </dl>
 
+          <app-reserve-positions class="quest__positions" [positions]="fund.positions" [label]="'Позиции резерва: ' + fund.name" />
           <div class="quest__prog">
             <p class="quest__cap">
               <span>{{ fund.kind === 'Debt' ? 'Путь обета' : 'Путь квеста' }} · покрытие цели расходами и резервом</span>

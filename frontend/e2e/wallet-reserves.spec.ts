@@ -1,5 +1,16 @@
 import { Locator, Page } from '@playwright/test';
-import { test, expect, login, createWallet, chooseOption, apiRequest, ensureOperationType, chooseOperationType, isoDateDaysAgo } from './fixtures';
+import {
+  test,
+  expect,
+  login,
+  createWallet,
+  chooseOption,
+  apiRequest,
+  ensureOperationType,
+  chooseOperationType,
+  isoDateDaysAgo,
+  ensureCurrency,
+} from './fixtures';
 
 /**
  * Issue #161 — the control examples of ADR-0032 §5 through the UI (rate in USD for 1 EUR):
@@ -11,7 +22,11 @@ import { test, expect, login, createWallet, chooseOption, apiRequest, ensureOper
  * 3. 340 USD and 300 EUR: a linked payment (a fund expense of 110 USD) releases 100 EUR; after the rate grows from 1.10 to 1.15
  *    the deletion of the payment restores exactly the released 100 EUR once — the nominal is 300 EUR again and the deficit
  *    is 5 USD.
- * The wallet figures of «Резервы по кошелькам и счетам» are reconciled with `GET /reporting/free-funds`.
+ * 4. A fund in a currency without any rate (JPY): the position shows the missing pair «Нет курса EUR → JPY» and no equivalent
+ *    — never a zero — while its coverage in USD is still shown.
+ * The wallet figures of «Резервы по кошелькам и счетам» are reconciled with `GET /reporting/free-funds`. Each reserve position
+ * of the fund card (every theme shows the same `app-reserve-positions` view) is checked against the server: nominal, covered
+ * part, shortfall, missing pair — after a rate change too (GPT_FIX 0201 of #161).
  *
  * Rates are entered by hand (`PUT /exchange-rates/manual`, ADR-0031): the latest EUR → USD rate and the rate of today (a
  * linked payment releases at the rate of its date, ADR-0032 §4). The rate is global: the file runs serially and each
@@ -106,14 +121,14 @@ async function setEurUsdRate(page: Page, rate: string): Promise<void> {
   }
 }
 
-async function createEurFund(page: Page, name: string): Promise<string> {
+async function createEurFund(page: Page, name: string, code = 'EUR'): Promise<string> {
   await page.goto('/funds');
   await page.getByRole('button', { name: 'Создать фонд' }).click();
   const form = page.getByRole('dialog', { name: 'Новый фонд' });
   await form.getByRole('radiogroup', { name: 'Тип фонда' }).getByRole('radio', { name: 'Накопление' }).check();
   await form.locator('input[formcontrolname="name"]').fill(name);
   await form.locator('app-select[formcontrolname="currencyId"]').getByRole('combobox').click();
-  await page.getByRole('option', { name: /^EUR — / }).click();
+  await page.getByRole('option', { name: new RegExp(`^${code} — `) }).click();
   await form.locator('input[formcontrolname="targetAmount"]').fill('2000');
   const [created] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/funds'),
@@ -126,6 +141,19 @@ async function createEurFund(page: Page, name: string): Promise<string> {
 
 function fundCard(page: Page, fundName: string): Locator {
   return page.locator('.fund-card', { hasText: fundName });
+}
+
+/** A reserve position of the fund card (`app-reserve-positions`), by its id; reloaded, so current rates are shown. */
+async function cardPosition(page: Page, fundName: string, allocationId: string): Promise<Locator> {
+  await page.goto('/funds');
+  const position = fundCard(page, fundName).locator(`li[data-allocation-id="${allocationId}"]`);
+  await expect(position).toHaveCount(1);
+  return position;
+}
+
+/** The amount of one figure of a position («Номинал», «Эквивалент», «Покрыто», «Не хватает», «Нет курса»). */
+function positionValue(position: Locator, label: string): Locator {
+  return position.locator(`[data-label="${label}"] dd`);
 }
 
 /**
@@ -233,6 +261,9 @@ async function auditCount(page: Page, fundId: string): Promise<number> {
 
 test.beforeEach(async ({ page }) => {
   await login(page);
+  // A fresh database has no active currency yet: the examples need USD and EUR (ADR-0004 §7).
+  await ensureCurrency(page, 'USD');
+  await ensureCurrency(page, 'EUR');
 });
 
 test('§5 пример 1: резерв 300 EUR на весь кошелёк 1000 USD — доступно 670 при 1,10 и 655 при 1,15, номинал не меняется', async ({ page }) => {
@@ -263,6 +294,15 @@ test('§5 пример 1: резерв 300 EUR на весь кошелёк 1000
     expect(amountOf(position.coverage[0].positionAmount)).toBe(300);
     expect(amountOf(position.deficit)).toBe(0);
 
+    // The fund card: nominal 300 EUR, covered by 330 USD (= 300 EUR), no shortfall, no equivalent (the fund is in EUR).
+    let card = await cardPosition(page, fundName, position.id);
+    await expect(card).toContainText(`${walletName} · весь кошелёк`);
+    await expect(positionValue(card, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+    await expect(positionValue(card, 'Покрыто')).toHaveText(new RegExp(`${moneyText(330, 'USD').source}\\s*\\(${moneyText(300, 'EUR').source}\\)`));
+    await expect(positionValue(card, 'Не хватает')).toHaveCount(0);
+    await expect(positionValue(card, 'Эквивалент')).toHaveCount(0);
+    await expect(positionValue(card, 'Нет курса')).toHaveCount(0);
+
     let row = await openWalletReservations(page, walletName);
     await expect(cell(row, 'Зарезервировано')).toHaveText(moneyText(330, 'USD'));
     await expect(cell(row, 'Свободно')).toHaveText(moneyText(670, 'USD'));
@@ -281,14 +321,22 @@ test('§5 пример 1: резерв 300 EUR на весь кошелёк 1000
     expect(fund.allocations.map((allocation) => [allocation.id, amountOf(allocation.amount)])).toEqual([[position.id, 300]]);
     expect(await auditCount(page, fundId), 'a rate change writes nothing to the fund history').toBe(auditBefore);
 
-    await page.getByRole('tab', { name: 'Фонды' }).click();
+    // The card after the rate change: the same nominal, the coverage follows the rate (345 USD), nothing recomputed on the client.
+    card = await cardPosition(page, fundName, position.id);
+    await expect(positionValue(card, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+    await expect(positionValue(card, 'Покрыто')).toHaveText(new RegExp(`${moneyText(345, 'USD').source}\\s*\\(${moneyText(300, 'EUR').source}\\)`));
+    await expect(positionValue(card, 'Не хватает')).toHaveCount(0);
+
+    // The fund detail shows the same position view.
     await fundCard(page, fundName).getByRole('button', { name: fundName, exact: true }).click();
     const detail = page.getByRole('dialog', { name: fundName });
-    const positionRow = detail.getByRole('region', { name: 'Резервы фонда по кошелькам' }).locator('tbody tr');
-    await expect(positionRow).toHaveCount(1);
-    await expect(positionRow).toContainText(`${walletName} · весь кошелёк`);
-    await expect(cell(positionRow, 'Резерв')).toHaveText(moneyText(300, 'EUR'));
-    await expect(cell(positionRow, 'Дефицит')).toHaveText('нет');
+    const detailPosition = detail.getByRole('region', { name: 'Резервы фонда по кошелькам' }).locator('li[data-allocation-id]');
+    await expect(detailPosition).toHaveCount(1);
+    await expect(detailPosition).toHaveAttribute('data-allocation-id', position.id);
+    await expect(detailPosition).toContainText(`${walletName} · весь кошелёк`);
+    await expect(positionValue(detailPosition, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+    await expect(positionValue(detailPosition, 'Покрыто')).toHaveText(new RegExp(moneyText(345, 'USD').source));
+    await expect(positionValue(detailPosition, 'Не хватает')).toHaveCount(0);
   } finally {
     await apiRequest(page, 'POST', `/funds/${fundId}/close`, {}).catch(() => undefined);
   }
@@ -424,6 +472,14 @@ test('§5 пример 3: платёж освобождает резерв, уд
     expect(amountOf(reservation.free)).toBe(-5);
     expect(amountOf(reservation.deficit)).toBe(5);
     expect(amountOf(reservation.generalDeficit)).toBe(5);
+    // The card: nominal 300 EUR, covered by all 340 USD, the shortfall in EUR as the server computed it.
+    const shortfall = fund.allocations[0];
+    expect(amountOf(shortfall.deficit)).toBeGreaterThan(0);
+    const shortfallCard = await cardPosition(page, fundName, shortfall.id);
+    await expect(positionValue(shortfallCard, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+    await expect(positionValue(shortfallCard, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(340, 'USD').source}`));
+    await expect(positionValue(shortfallCard, 'Не хватает')).toHaveText(moneyText(amountOf(shortfall.deficit), 'EUR'));
+
     row = await openWalletReservations(page, walletName);
     await expect(cell(row, 'Факт')).toHaveText(moneyText(340, 'USD'));
     await expect(cell(row, 'Свободно')).toHaveText(moneyText(-5, 'USD'));
@@ -435,6 +491,47 @@ test('§5 пример 3: платёж освобождает резерв, уд
     fund = await getFund(page, fundId);
     expect(amountOf(fund.allocations[0].amount)).toBe(300);
     expect(amountOf(fund.reserved)).toBe(300);
+  } finally {
+    await apiRequest(page, 'POST', `/funds/${fundId}/close`, {}).catch(() => undefined);
+  }
+});
+
+test('позиция фонда без курса к его валюте: конкретная пара вместо нулевого эквивалента, покрытие в USD показано', async ({ page }) => {
+  const stamp = Date.now();
+  const walletName = `E2E ADR32 без курса ${stamp}`;
+  const fundName = `E2E ADR32 фонд JPY ${stamp}`;
+
+  await ensureCurrency(page, 'JPY');
+  const walletId = await createWallet(page, { name: walletName, initialBalance: '1000', currencyCode: 'USD' });
+  await setEurUsdRate(page, '1.10');
+  const ids = await currencyIds(page);
+  const fundId = await createEurFund(page, fundName, 'JPY');
+
+  try {
+    // No JPY rate at all: the reserve in EUR is covered in USD (EUR → USD exists), its value in the fund currency is unknown.
+    await reserveViaUi(page, fundName, { walletName, currency: 'EUR', amount: '300' });
+    const fund = await getFund(page, fundId);
+    expect(fund.allocations).toHaveLength(1);
+    const [position] = fund.allocations as Array<AllocationDto & { convertedAmount: MoneyDto | null }>;
+    expect(position.convertedAmount).toBeNull();
+    expect(amountOf(fund.reserved), 'the position is left out of the fund total, not valued at zero').toBe(0);
+    expect((fund as FundDto & { missingRateCurrencyIds: string[] }).missingRateCurrencyIds).toEqual([ids['EUR']]);
+
+    const card = await cardPosition(page, fundName, position.id);
+    await expect(positionValue(card, 'Номинал')).toHaveText(moneyText(300, 'EUR'));
+    await expect(card.locator('[data-label="Нет курса"] dt')).toHaveText('Нет курса EUR → JPY');
+    await expect(positionValue(card, 'Нет курса')).toHaveText(moneyText(300, 'EUR'));
+    await expect(positionValue(card, 'Эквивалент')).toHaveCount(0);
+    await expect(positionValue(card, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(330, 'USD').source}`));
+    await expect(card).not.toContainText(/(?<![\d.,])0(?:[.,]0+)?\s*JPY/);
+
+    // The rate changes: the pair is still named, the coverage follows the rate.
+    await setEurUsdRate(page, '1.15');
+    const after = await cardPosition(page, fundName, position.id);
+    await expect(after.locator('[data-label="Нет курса"] dt')).toHaveText('Нет курса EUR → JPY');
+    await expect(positionValue(after, 'Покрыто')).toHaveText(new RegExp(`^${moneyText(345, 'USD').source}`));
+    const reservation = await walletReservation(page, walletId);
+    expect(amountOf(reservation.reserved)).toBeCloseTo(345, 2);
   } finally {
     await apiRequest(page, 'POST', `/funds/${fundId}/close`, {}).catch(() => undefined);
   }

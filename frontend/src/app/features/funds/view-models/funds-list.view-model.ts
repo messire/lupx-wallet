@@ -8,6 +8,8 @@
  * still to set aside; a closed fund offers no actions but «Действия».
  */
 
+import { ReservePositionViewModel } from '@shared/ui/reserve-positions/reserve-positions.component';
+
 /** A route with query parameters, for `[routerLink]` + `[queryParams]`. */
 export interface FundRouteLink {
   readonly path: string;
@@ -44,6 +46,11 @@ export interface FundCardViewModel {
   readonly deficitText: string | null;
   /** Exchange-rate note: `missing` — some amounts have no rate (warning tone). */
   readonly ratesNote: { readonly text: string; readonly missing: boolean } | null;
+  /**
+   * #161 (ADR-0032 §2–§3): the reserve positions — nominal, current equivalent, covered part, shortfall, missing rate pairs
+   * (server values; a theme shows them through `app-reserve-positions`, never recomputes them).
+   */
+  readonly positions: readonly ReservePositionViewModel[];
   readonly canSpend: boolean;
   readonly canReserve: boolean;
   /** «Внести платёж по кредиту» of a fund linked to a loan. */

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ReservePositionsComponent } from '@shared/ui/reserve-positions/reserve-positions.component';
 import { FundsListIntent, FundsListViewModel } from '../../../../features/funds/view-models/funds-list.view-model';
 import { CyberpunkPulse } from '../../motion/cyberpunk-pulse';
 
@@ -12,7 +13,7 @@ import { CyberpunkPulse } from '../../motion/cyberpunk-pulse';
 @Component({
   selector: 'lw-cp-funds-list',
   standalone: true,
-  imports: [RouterLink],
+  imports: [ReservePositionsComponent, RouterLink],
   providers: [CyberpunkPulse],
   templateUrl: './funds-list.component.html',
   styleUrl: './funds-list.component.scss',

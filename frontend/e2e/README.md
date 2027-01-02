@@ -132,7 +132,7 @@ fake-provider-спека пропускаются.
   (`allocationId`), back to 500 EUR + 220 USD, free 780. (3) USD 340, 300 EUR: a fund expense of 110 USD releases 100 EUR;
   after 1.10 → 1.15 the deletion of the expense restores exactly 100 EUR (nominal 300), «Свободно» −5 USD and «Дефицит
   обеспечения» 5 USD (`generalDeficit` 5); a second deletion changes nothing. Every wallet figure is reconciled with
-  `GET /reporting/free-funds`. Closes its funds at the end. One `login()`.
+  `GET /reporting/free-funds`. The fund card's reserve position (`app-reserve-positions`, the same in every theme) is checked too: nominal 300 EUR, «Покрыто» 330 USD at 1.10 and 345 USD at 1.15, the fund detail, «Не хватает» in (3). (4) A fund in JPY (no JPY rate at all): «Нет курса EUR → JPY 300 EUR» and no equivalent instead of a zero, the coverage in USD follows the rate. USD and EUR are activated by the spec (`ensureCurrency`); JPY must be offered by the rates source (the Frankfurter stub lists it without rates). Closes its funds at the end. One `login()` per scenario.
 - `financial-plan.spec.ts` — R4/#114 (issues #80/#114, ADR-0020 §5, ADR-0024): the saved financial plan on the real API.
   Frees the business date's month of other open plans (`archiveOpenPlansOverlapping`), creates a plan for it in the
   daily-limit currency through «Новый план» — it is «Открыт» at once, without «Активировать»/«Утвердить»; a second plan over

@@ -1,3 +1,4 @@
+using LupexWallet.Funds.Application;
 using LupexWallet.SharedKernel;
 
 namespace LupexWallet.Reporting.Application;
@@ -115,6 +116,9 @@ public static class FinancialPlanCalculator
         private decimal _deficitNow;
         private bool _positionPartial;
         private bool _reserveNotReleased;
+        // #160: the reserve pairs without a rate — of the coverage now (position) and of the forecast releases (pair and amount).
+        private readonly List<PlanCoverageReason> _reserveRateReasons = [];
+        private readonly List<(DateOnly Date, PlanCoverageReason Reason)> _releaseRateReasons = [];
 
         public FinancialPlanResult Execute()
         {
@@ -189,6 +193,7 @@ public static class FinancialPlanCalculator
                 FundBudgets = _fundBudgets.Concat(UndistributedBudgets()).OrderBy(b => b.Month).ThenBy(b => b.Kind).ToList(),
                 DebtQueue = DebtQueue(),
                 DebtReturnOperationIds = input.DebtReturnOperationIds,
+                ReserveRateReasons = _reserveRateReasons.ToList(),
                 LoanExpenseTypes = input.Loans
                     .Where(l => l.ExpenseOperationTypeId is not null)
                     .ToDictionary(l => l.LoanId, l => l.ExpenseOperationTypeId!.Value),
@@ -201,10 +206,16 @@ public static class FinancialPlanCalculator
 
         private void BuildPosition()
         {
+            // #160 (ADR-0032 §3): the reserved of an account after the coverage of its wallet (the same numbers as free-funds) —
+            // whole-wallet positions included; without a coverage (calculator tests) the addressed positions in the account currency.
             var position = PositionPolicy.Calculate(
                 _scopeAccounts.Select(a => new PositionAccount(
                     a.WalletId, a.AccountId, a.CurrencyId, a.CurrentBalance,
-                    input.FundAllocations.Where(f => f.AccountId == a.AccountId).Sum(f => f.Amount))),
+                    input.AccountReservations is { } reservations
+                        ? reservations.GetValueOrDefault(a.AccountId)
+                        : input.FundAllocations
+                            .Where(f => f.AccountId == a.AccountId && (f.CurrencyId is null || f.CurrencyId == a.CurrencyId))
+                            .Sum(f => f.Amount))),
                 currencyId => valuation.TryRate(currencyId, PlanRateBasis.Latest, null, out var rate, out _) ? rate : null);
             foreach (var account in position.Excluded)
             {
@@ -214,6 +225,24 @@ public static class FinancialPlanCalculator
             }
 
             _positionPartial = position.IsPartial;
+            // #160: a pair without a rate in the coverage of a scope wallet — the reserve is not zero, reserved/free are partial.
+            _reserveRateReasons.Clear();
+            foreach (var missing in input.ReserveMissingRates
+                         .Where(m => _scope.WalletIds.Contains(m.WalletId))
+                         .GroupBy(m => (m.FromCurrencyId, m.ToCurrencyId)))
+            {
+                var amount = missing.Sum(m => m.Amount);
+                _reserveRateReasons.Add(new PlanCoverageReason(
+                    PlanReasonCodes.ReserveRateMissing,
+                    $"Нет курса {valuation.Rates.CodeOf(missing.Key.FromCurrencyId)}→{valuation.Rates.CodeOf(missing.Key.ToCurrencyId)}: резерв {amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} {valuation.Rates.CodeOf(missing.Key.FromCurrencyId)} не оценён",
+                    PlanReasonKind.Problem)
+                {
+                    RateCurrencyId = missing.Key.FromCurrencyId,
+                    RateToCurrencyId = missing.Key.ToCurrencyId,
+                    Amount = amount,
+                });
+            }
+
             _cashNow = position.Cash;
             _reservedNow = position.Reserved;
             _deficitNow = position.Deficit;
@@ -530,9 +559,9 @@ public static class FinancialPlanCalculator
                     continue;
                 }
 
-                _releaseRequests.Add((MovementKey.Of(item), new ReserveReleaseRequest(
-                    _releaseRequests.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), date, account.Value,
-                    item.Remaining.Amount, funds)));
+                _releaseRequests.Add((MovementKey.Of(item), new ForecastReleasePayment(
+                    _releaseRequests.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), date, item.WalletId!.Value, account.Value,
+                    item.CurrencyId, item.Remaining.Amount, funds)));
                 _movements.Add(Movement(item, date, PlanScopeMembership.InScope, PlanReserveReleaseStatus.Released));
             }
 
@@ -585,7 +614,7 @@ public static class FinancialPlanCalculator
         }
 
         /// <summary>The fund-linked forecast payments with a known account (status Released), in schedule order.</summary>
-        private readonly List<(MovementKey Key, ReserveReleaseRequest Request)> _releaseRequests = [];
+        private readonly List<(MovementKey Key, ForecastReleasePayment Request)> _releaseRequests = [];
 
         /// <summary>
         /// #95 (replaces the «current allocations only» limit of ADR-0022 §3): releases of the fund-linked payments simulated
@@ -595,14 +624,11 @@ public static class FinancialPlanCalculator
         /// </summary>
         private void ApplyReleases()
         {
-            var createdAt = input.FundList.ToDictionary(f => f.FundId, f => f.CreatedAt.UtcDateTime);
-            var simulation = ReserveReleaseSimulator.Simulate(
-                input.FundAllocations
-                    .Where(a => a.Amount > 0m && createdAt.ContainsKey(a.FundId))
-                    .Select(a => new ReserveAllocationState(a.FundId, a.AccountId, createdAt[a.FundId], a.Amount))
-                    .ToList(),
-                [],
-                _releaseRequests.Select(r => r.Request).ToList());
+            // #160 (ADR-0032 §4; contract #159/#160): the single rule of a linked payment (PaymentReleasePlanner.Plan) over the
+            // virtual positions — addressed and whole-wallet, any currency — payment by payment; rates of kind Current from the one
+            // set of this plan (cross through the calculation currency; a future date has no rate, ADR-0004).
+            var simulation = ReserveReleaseSimulator.SimulatePayments(
+                ReleasableFunds(), _releaseRequests.Select(r => r.Request).ToList(), ReleaseRatesOf());
             var outcomes = simulation.Outcomes.ToDictionary(o => o.Key);
             var byKey = _releaseRequests.ToDictionary(r => r.Key, r => outcomes[r.Request.Key]);
 
@@ -614,13 +640,112 @@ public static class FinancialPlanCalculator
                     _movements[i] = movement with
                     {
                         Releases = outcome.Releases
-                            .Select(r => new PlanMovementRelease(r.FundId, r.AccountId, Latest(r.Amount, movement.CurrencyId)))
+                            .Select(r => new PlanMovementRelease(r.FundId, r.SourceAccountId, Latest(r.SourceAmount, movement.CurrencyId))
+                            {
+                                AllocationId = r.AllocationId,
+                                PositionCurrencyId = PositionCurrencyOf(r.AllocationId) ?? movement.CurrencyId,
+                                PositionAmount = r.Amount,
+                            })
                             .ToList(),
+                        ReleaseMissingRates = outcome.MissingRates,
                     };
+                    foreach (var missing in outcome.MissingRates)
+                    {
+                        // Contract acceptance (#174): an incomplete estimate with the reason and the amount, never a false zero —
+                        // the reserve stays in the trajectory (nothing released), reserved/free are partial from this date.
+                        var from = valuation.Rates.CodeOf(missing.FromCurrencyId);
+                        _releaseRateReasons.Add((movement.ProjectionDate, new PlanCoverageReason(
+                            PlanReasonCodes.ReserveReleaseRateMissing,
+                            $"Нет курса {from}→{valuation.Rates.CodeOf(missing.ToCurrencyId)}: освобождение резерва по платежу {missing.Amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} {from} не оценено",
+                            PlanReasonKind.Problem)
+                        {
+                            RateCurrencyId = missing.FromCurrencyId,
+                            RateToCurrencyId = missing.ToCurrencyId,
+                            Amount = missing.Amount,
+                        }));
+                    }
                 }
             }
 
             _attributedMovements = null;
+        }
+
+        /// <summary>#160: the reasons of the forecast releases without a rate up to <paramref name="to"/>, one per sentence.</summary>
+        private List<PlanCoverageReason> ReleaseRateReasons(DateOnly to) =>
+            Merge(_releaseRateReasons.Where(r => r.Date <= to).Select(r => r.Reason));
+
+        /// <summary>The currency of a position (its own, or the currency of its account for the legacy input shape).</summary>
+        private CurrencyId? PositionCurrency(PlanFundAllocationInput a) =>
+            a.CurrencyId ?? (a.AccountId is { } id && _accounts.TryGetValue(id, out var account) ? account.CurrencyId : null);
+
+        /// <summary>The wallet of a position (its own, or the wallet of its account).</summary>
+        private WalletId? PositionWallet(PlanFundAllocationInput a) =>
+            a.WalletId ?? (a.AccountId is { } id && _accounts.TryGetValue(id, out var account) ? account.WalletId : null);
+
+        private readonly Dictionary<Guid, CurrencyId> _positionCurrencies = [];
+
+        private CurrencyId? PositionCurrencyOf(Guid allocationId) =>
+            _positionCurrencies.TryGetValue(allocationId, out var currency) ? currency : null;
+
+        /// <summary>The positions of the active funds as the planner sees them (a missing id — a stable synthetic one).</summary>
+        private List<ReleasableFund> ReleasableFunds()
+        {
+            _positionCurrencies.Clear();
+            var funds = input.FundList.ToDictionary(f => f.FundId);
+            var positions = new List<ReservePosition>();
+            var index = 0;
+            foreach (var a in input.FundAllocations)
+            {
+                index++;
+                if (a.Amount <= 0m || !funds.ContainsKey(a.FundId) || PositionWallet(a) is not { } wallet || PositionCurrency(a) is not { } currency)
+                {
+                    continue;
+                }
+
+                var id = a.AllocationId != Guid.Empty ? a.AllocationId : new Guid(index, 0, 0, new byte[8]);
+                _positionCurrencies[id] = currency;
+                positions.Add(new ReservePosition(id, a.FundId, wallet, a.AccountId, currency, a.Amount));
+            }
+
+            return positions
+                .GroupBy(p => p.FundId)
+                .Select(g => new ReleasableFund(g.Key, funds[g.Key].CreatedAt, g.ToList()))
+                .ToList();
+        }
+
+        /// <summary>
+        /// #160: the rates of the forecast releases — every (payment currency, position currency) pair through the Latest rates of
+        /// this plan into the calculation currency (kind Current); a side without a rate — no rate (never 1:1).
+        /// </summary>
+        private ReleaseRates ReleaseRatesOf()
+        {
+            var rates = new Dictionary<(CurrencyId, CurrencyId), ReleaseRate>();
+            var codes = new Dictionary<CurrencyId, string>();
+            var paymentCurrencies = _releaseRequests.Select(r => r.Request.CurrencyId).Distinct().ToList();
+            var positionCurrencies = input.FundAllocations.Select(PositionCurrency).OfType<CurrencyId>().Distinct().ToList();
+            foreach (var currency in paymentCurrencies.Concat(positionCurrencies).Distinct())
+            {
+                var code = valuation.Rates.CodeOf(currency);
+                if (code != currency.Value.ToString())
+                {
+                    codes[currency] = code;
+                }
+            }
+
+            foreach (var from in paymentCurrencies)
+            {
+                foreach (var to in positionCurrencies.Where(c => c != from))
+                {
+                    if (valuation.TryRate(from, PlanRateBasis.Latest, null, out var fromRate, out var fromDate)
+                        && valuation.TryRate(to, PlanRateBasis.Latest, null, out var toRate, out var toDate)
+                        && toRate != 0m)
+                    {
+                        rates[(from, to)] = ForecastReleaseRate.Current(fromRate / toRate, fromDate < toDate ? fromDate : toDate);
+                    }
+                }
+            }
+
+            return new ReleaseRates(rates, codes);
         }
 
         private void CollectGlobalForecastReasons()
@@ -723,23 +848,28 @@ public static class FinancialPlanCalculator
                 var inScopeMissing = false;
                 foreach (var allocation in input.FundAllocations.Where(a => a.FundId == fund.FundId))
                 {
-                    if (!_accounts.TryGetValue(allocation.AccountId, out var account))
+                    // #160: every position — addressed (on an account of the scope) and whole-wallet (a wallet of the scope) — in its
+                    // own currency.
+                    if (PositionWallet(allocation) is not { } wallet || PositionCurrency(allocation) is not { } currency)
                     {
                         continue;
                     }
 
-                    if (ToBudgetCurrency(allocation.Amount, account.CurrencyId, fund.CurrencyId) is null)
+                    if (ToBudgetCurrency(allocation.Amount, currency, fund.CurrencyId) is null)
                     {
                         valuation.ExcludeConversion(
-                            PlanItemRef.FundAllocation(fund.FundId, account.WalletId, account.AccountId), allocation.Amount, account.CurrencyId,
+                            PlanItemRef.FundAllocation(fund.FundId, wallet, allocation.AccountId), allocation.Amount, currency,
                             fund.CurrencyId, PlanMetric.ReservedBalance);
                     }
 
-                    if (scopeAccounts.ContainsKey(account.AccountId))
+                    var inScopeReserve = allocation.AccountId is { } accountId
+                        ? scopeAccounts.ContainsKey(accountId)
+                        : _scope.WalletIds.Contains(wallet);
+                    if (inScopeReserve)
                     {
-                        // An account without a rate is excluded together with its reserve, as cash (BuildPosition):
-                        // the value of the fund in the scope is then unknown (null), its known part bounds a release.
-                        if (valuation.TryRate(account.CurrencyId, PlanRateBasis.Latest, null, out var rate, out _))
+                        // A position without a rate leaves the value of the fund in the scope unknown (null), never 0; its known
+                        // part bounds a release.
+                        if (valuation.TryRate(currency, PlanRateBasis.Latest, null, out var rate, out _))
                         {
                             inScope += allocation.Amount * rate;
                         }
@@ -800,9 +930,9 @@ public static class FinancialPlanCalculator
         private decimal? FundReservedInFundCurrency(PlanFundInput fund)
         {
             var total = 0m;
-            foreach (var a in input.FundAllocations.Where(a => a.FundId == fund.FundId && _accounts.ContainsKey(a.AccountId)))
+            foreach (var a in input.FundAllocations.Where(a => a.FundId == fund.FundId && PositionCurrency(a) is not null))
             {
-                if (ToBudgetCurrency(a.Amount, _accounts[a.AccountId].CurrencyId, fund.CurrencyId) is not { } converted)
+                if (ToBudgetCurrency(a.Amount, PositionCurrency(a)!.Value, fund.CurrencyId) is not { } converted)
                 {
                     return null;
                 }
@@ -816,8 +946,8 @@ public static class FinancialPlanCalculator
         /// <summary>The known part of the reserve (an allocation without a rate left out) — the reserves block only, never a capacity.</summary>
         private decimal KnownReservedInFundCurrency(PlanFundInput fund) =>
             input.FundAllocations
-                .Where(a => a.FundId == fund.FundId && _accounts.ContainsKey(a.AccountId))
-                .Sum(a => ToBudgetCurrency(a.Amount, _accounts[a.AccountId].CurrencyId, fund.CurrencyId) ?? 0m);
+                .Where(a => a.FundId == fund.FundId && PositionCurrency(a) is not null)
+                .Sum(a => ToBudgetCurrency(a.Amount, PositionCurrency(a)!.Value, fund.CurrencyId) ?? 0m);
 
         // ---- Reserve plans in the forecast (ADR-0017 §14) ----
 
@@ -2001,6 +2131,9 @@ public static class FinancialPlanCalculator
                     }
 
                     reservedReasons.AddRange(PlannedReserveReasons(to));
+                    // #160: reserve pairs without a rate (pair and amount) — of the coverage now and of the forecast releases.
+                    reservedReasons.AddRange(_reserveRateReasons);
+                    reservedReasons.AddRange(ReleaseRateReasons(to));
 
                     // R1b (ADR-0020 §2): a linked payment without a known account releases nothing — only the dependent
                     // metrics (reserved, free) are partial; cash is complete.
@@ -2117,6 +2250,8 @@ public static class FinancialPlanCalculator
             }
 
             free.AddRange(PlannedReserveReasons(to));
+            free.AddRange(_reserveRateReasons);
+            free.AddRange(ReleaseRateReasons(to));
 
             return [Coverage(PlanMetric.CashBalance, cash), Coverage(PlanMetric.FreeBalance, free)];
         }

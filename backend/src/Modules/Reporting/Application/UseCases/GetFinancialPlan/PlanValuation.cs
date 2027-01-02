@@ -99,7 +99,7 @@ public sealed record PlanItemRef(
         new(PlanExclusionSource.FundReservePlan, WalletId: walletId, AccountId: accountId, OccurrenceDate: date, FundId: fundId,
             ReservePlanId: reservePlanId);
 
-    public static PlanItemRef FundAllocation(FundId fundId, WalletId walletId, AccountId accountId) =>
+    public static PlanItemRef FundAllocation(FundId fundId, WalletId walletId, AccountId? accountId) =>
         new(PlanExclusionSource.FundAllocation, WalletId: walletId, AccountId: accountId, FundId: fundId);
 }
 

@@ -78,6 +78,12 @@ public sealed record PlanCoverageReason(string Code, string Text, PlanReasonKind
     /// <summary>The currency without a rate to the calculation currency when the reason is not an exclusion (an assignment, a debt budget).</summary>
     public CurrencyId? RateCurrencyId { get; init; }
 
+    /// <summary>#160: the other side of the pair without a rate (a reserve reason: From = RateCurrencyId, To = this).</summary>
+    public CurrencyId? RateToCurrencyId { get; init; }
+
+    /// <summary>#160: the amount (in RateCurrencyId) the missing rate leaves unvalued; null — not a reserve pair reason.</summary>
+    public decimal? Amount { get; init; }
+
     /// <summary>The saved plan and its entry the reason is about (an assignment, a budget item).</summary>
     public Guid? PlanId { get; init; }
     public Guid? EntryId { get; init; }
@@ -108,6 +114,10 @@ public static class PlanReasonCodes
     public const string LoanWithoutExpenseType = "LoanWithoutExpenseType";
     public const string PossibleLoanDuplicate = "PossibleLoanDuplicate";
     public const string ReserveReleaseAccountUnknown = "ReserveReleaseAccountUnknown";
+    /// <summary>#160 (ADR-0032 §3): a pair without a rate in the reserve coverage now — pair and amount, the reserve is not zero.</summary>
+    public const string ReserveRateMissing = "ReserveRateMissing";
+    /// <summary>#160 (ADR-0032 §4): a forecast release without a rate — pair and amount of the payment, the reserve is not released.</summary>
+    public const string ReserveReleaseRateMissing = "ReserveReleaseRateMissing";
     public const string RowsNotReconciled = "RowsNotReconciled";
     public const string ItemUnavailable = "ItemUnavailable";
     public const string DirectionUnknown = "DirectionUnknown";
@@ -386,6 +396,12 @@ public sealed record PlanForecastMovement(
     /// </summary>
     public IReadOnlyList<PlanMovementRelease> Releases { get; init; } = [];
 
+    /// <summary>
+    /// #160 (contract acceptance, #174): the pairs without a rate of the forecast release of this payment and the amounts — an
+    /// incomplete estimate (nothing released, the reserve stays), never a false zero.
+    /// </summary>
+    public IReadOnlyList<Funds.Application.MissingCoverageRate> ReleaseMissingRates { get; init; } = [];
+
     /// <summary>Released reserve in the calculation currency (reserved ↓, free ↑ by it on the projection date).</summary>
     public decimal ReleasedConverted => Releases.Sum(r => r.Amount.ConvertedAmount ?? 0m);
 
@@ -394,7 +410,19 @@ public sealed record PlanForecastMovement(
 }
 
 /// <summary>A release of a fund reserve by a forecast payment on its known account (FinancialPlanForecastMovement.reserveRelease.releases[]).</summary>
-public sealed record PlanMovementRelease(FundId FundId, AccountId AccountId, PlanAmount Amount);
+/// <summary>
+/// A forecast release of a reserve by a payment: the fund, the debited account and the released amount in the payment currency
+/// (<see cref="PlanAmount.Amount"/>; it lowers reserved in the trajectory). #160: the position (AllocationId), its currency and the
+/// released nominal in it (PaymentReleasePlanner, ADR-0032 §4).
+/// </summary>
+public sealed record PlanMovementRelease(FundId FundId, AccountId AccountId, PlanAmount Amount)
+{
+    public Guid? AllocationId { get; init; }
+
+    public CurrencyId? PositionCurrencyId { get; init; }
+
+    public decimal? PositionAmount { get; init; }
+}
 
 /// <summary>A day of the trajectory with the balances at the end of the day (FinancialPlanForecastDay).</summary>
 /// <param name="BudgetOutflow">Daily share of the budget estimates (ADR-0017 §13): lowers cash and free.</param>
@@ -723,6 +751,9 @@ public sealed record FinancialPlanResult(
 
     /// <summary>#126: the actual spendings that are debt returns (by the fund type when recorded, critic C2). Not part of the API.</summary>
     public IReadOnlySet<OperationId> DebtReturnOperationIds { get; init; } = new HashSet<OperationId>();
+
+    /// <summary>#160 (ADR-0032 §3): the reserve pairs without a rate of the scope now (pair and amount) — daily-finance shows them.</summary>
+    public IReadOnlyList<PlanCoverageReason> ReserveRateReasons { get; init; } = [];
 }
 
 /// <summary>State of an assignment of a month in the projection (R4).</summary>

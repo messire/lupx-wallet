@@ -80,7 +80,8 @@ public sealed class SavedPlanFundFacts(IFundContributionFactsSource funds, IExch
             }
         }
 
-        foreach (var movement in movements.Where(m => InScope(m.AccountId)))
+        // #160: a whole-wallet movement counts when its wallet is in the scope.
+        foreach (var movement in movements.Where(m => m.AccountId is { } account ? InScope(account) : projectionScope.WalletIds.Contains(m.WalletId)))
         {
             var rate = await RateAsync(movement.CurrencyId);
             lines.Add((movement.FundId.Value, movement.IsDebt, new MatrixFundFact(

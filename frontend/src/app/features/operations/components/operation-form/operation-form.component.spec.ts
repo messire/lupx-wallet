@@ -418,6 +418,55 @@ describe('OperationFormComponent', () => {
       expect((fixture.nativeElement as HTMLElement).querySelector('.kind-segments--two')).toBeNull();
     });
 
+    describe('default currency follows the primary account (#156, ADR-0032 §1)', () => {
+      const accounts = [
+        { id: 'acc-usd', currencyId: 'cur-usd', currencyCode: 'USD', accountingStartDate: '2026-01-01', isArchived: false },
+        { id: 'acc-eur', currencyId: 'cur-eur', currencyCode: 'EUR', accountingStartDate: '2026-01-01', isArchived: false },
+        { id: 'acc-gbp', currencyId: 'cur-gbp', currencyCode: 'GBP', accountingStartDate: '2026-01-01', isArchived: false },
+      ];
+      const walletWithPrimary = (currencyId: string) => [
+        { id: 'wallet-1', name: 'Binance', displayCurrencyId: currencyId, accounts },
+        { id: 'wallet-2', name: 'Карта', displayCurrencyId: 'cur-usd', accounts: [accounts[0]] },
+      ];
+
+      it('selecting a wallet whose primary account is EUR sets the currency to EUR', () => {
+        fixture.componentRef.setInput('wallets', walletWithPrimary('cur-eur'));
+        fixture.detectChanges();
+
+        component.form.controls.walletId.setValue('wallet-1');
+        fixture.detectChanges();
+
+        expect(component.form.controls.currencyId.value).toBe('cur-eur');
+      });
+
+      it('keeps an explicitly chosen currency when the wallets are re-read with the primary changed USD → EUR', () => {
+        fixture.componentRef.setInput('wallets', walletWithPrimary('cur-usd'));
+        fixture.detectChanges();
+        component.form.controls.walletId.setValue('wallet-1');
+        fixture.detectChanges();
+        expect(component.form.controls.currencyId.value).toBe('cur-usd');
+
+        component.form.controls.currencyId.setValue('cur-gbp');
+        fixture.componentRef.setInput('wallets', walletWithPrimary('cur-eur'));
+        fixture.detectChanges();
+
+        expect(component.form.controls.currencyId.value).toBe('cur-gbp');
+      });
+
+      it('fills the new primary currency when the currency is empty at the re-read', () => {
+        fixture.componentRef.setInput('wallets', walletWithPrimary('cur-usd'));
+        fixture.detectChanges();
+        component.form.controls.walletId.setValue('wallet-1');
+        fixture.detectChanges();
+
+        component.form.controls.currencyId.setValue('');
+        fixture.componentRef.setInput('wallets', walletWithPrimary('cur-eur'));
+        fixture.detectChanges();
+
+        expect(component.form.controls.currencyId.value).toBe('cur-eur');
+      });
+    });
+
     it('ignores a preset wallet that is not in the list', () => {
       fixture.componentRef.setInput('presetWalletId', 'missing');
       fixture.detectChanges();

@@ -1,0 +1,458 @@
+[
+ {
+  "theme": "indigo-glass",
+  "width": 1440,
+  "chartTop": 500,
+  "chartBottom": 720,
+  "lineTop": 514,
+  "summaryTop": 251,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "indigo-glass",
+  "width": 768,
+  "chartTop": 613,
+  "chartBottom": 833,
+  "lineTop": 627,
+  "summaryTop": 243,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "indigo-glass",
+  "width": 390,
+  "chartTop": 865,
+  "chartBottom": 1035,
+  "lineTop": 876,
+  "summaryTop": 375,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "cyberpunk",
+  "width": 1440,
+  "chartTop": 624,
+  "chartBottom": 814,
+  "lineTop": 636,
+  "summaryTop": 371,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "cyberpunk",
+  "width": 768,
+  "chartTop": 727,
+  "chartBottom": 917,
+  "lineTop": 739,
+  "summaryTop": 359,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "cyberpunk",
+  "width": 390,
+  "chartTop": 901,
+  "chartBottom": 1051,
+  "lineTop": 911,
+  "summaryTop": 427,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "rpg",
+  "width": 1440,
+  "chartTop": 611,
+  "chartBottom": 801,
+  "lineTop": 625,
+  "summaryTop": 339,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "rpg",
+  "width": 768,
+  "chartTop": 765,
+  "chartBottom": 955,
+  "lineTop": 779,
+  "summaryTop": 372,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "rpg",
+  "width": 390,
+  "chartTop": 958,
+  "chartBottom": 1108,
+  "lineTop": 969,
+  "summaryTop": 512,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "cyber-strategy",
+  "width": 1440,
+  "chartTop": 695,
+  "chartBottom": 1153,
+  "lineTop": 727,
+  "summaryTop": 446,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "cyber-strategy",
+  "width": 768,
+  "chartTop": 805,
+  "chartBottom": 1041,
+  "lineTop": 821,
+  "summaryTop": 438,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "cyber-strategy",
+  "width": 390,
+  "chartTop": 935,
+  "chartBottom": 1048,
+  "lineTop": 943,
+  "summaryTop": 492,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "ronin",
+  "width": 1440,
+  "chartTop": 726,
+  "chartBottom": 906,
+  "lineTop": 740,
+  "summaryTop": 454,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "ronin",
+  "width": 768,
+  "chartTop": 830,
+  "chartBottom": 1010,
+  "lineTop": 843,
+  "summaryTop": 430,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "ronin",
+  "width": 390,
+  "chartTop": 956,
+  "chartBottom": 1106,
+  "lineTop": 967,
+  "summaryTop": 454,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "corsair",
+  "width": 1440,
+  "chartTop": 584,
+  "chartBottom": 891,
+  "lineTop": 745,
+  "summaryTop": 311,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "corsair",
+  "width": 768,
+  "chartTop": 698,
+  "chartBottom": 951,
+  "lineTop": 826,
+  "summaryTop": 303,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "corsair",
+  "width": 390,
+  "chartTop": 862,
+  "chartBottom": 1092,
+  "lineTop": 984,
+  "summaryTop": 423,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "solarpunk",
+  "width": 1440,
+  "chartTop": 596,
+  "chartBottom": 816,
+  "lineTop": 669,
+  "summaryTop": 327,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "solarpunk",
+  "width": 768,
+  "chartTop": 758,
+  "chartBottom": 978,
+  "lineTop": 831,
+  "summaryTop": 365,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "solarpunk",
+  "width": 390,
+  "chartTop": 1007,
+  "chartBottom": 1227,
+  "lineTop": 1080,
+  "summaryTop": 497,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "noir",
+  "width": 1440,
+  "chartTop": 656,
+  "chartBottom": 876,
+  "lineTop": 672,
+  "summaryTop": 372,
+  "metricRows": 1,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "noir",
+  "width": 768,
+  "chartTop": 755,
+  "chartBottom": 975,
+  "lineTop": 771,
+  "summaryTop": 352,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ },
+ {
+  "theme": "noir",
+  "width": 390,
+  "chartTop": 958,
+  "chartBottom": 1138,
+  "lineTop": 971,
+  "summaryTop": 425,
+  "metricRows": 2,
+  "hScroll": false,
+  "clipped": false,
+  "alerts": 2,
+  "cards": 0,
+  "afterEnter": {
+   "cards": 8,
+   "expanded": "true"
+  },
+  "planCalls": 1,
+  "errors": []
+ }
+]

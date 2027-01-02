@@ -528,9 +528,18 @@ export async function setStatedBalance(
   const dialog = page.getByRole('dialog', { name: 'Указать баланс на дату' });
   await expect(dialog).toBeVisible();
   await chooseOption(dialog, 'walletId', options.walletName);
-  await dateField(dialog, 'date').fill(options.date);
   // The lookup for the wallet and date puts an already stated balance into the empty amount field: wait for its
   // answer first, otherwise it can land between the focus and the typing of fill() and give «350320» instead of «320».
+  // The hint alone is not enough: the hint of the previous date (the dialog's default) is already visible while the
+  // lookup of the typed date is still in flight, so wait for both lookup requests of exactly this date.
+  const lookupResponse = (matches: (params: URLSearchParams) => boolean) =>
+    page.waitForResponse((r) => r.request().method() === 'GET' && matches(new URL(r.url()).searchParams));
+  const lookupResponses = Promise.all([
+    lookupResponse((params) => params.get('date') === options.date),
+    lookupResponse((params) => params.get('kind') === 'StatedBalanceCorrection' && params.get('dateFrom') === options.date),
+  ]);
+  await dateField(dialog, 'date').fill(options.date);
+  await lookupResponses;
   await expect(
     dialog.locator('.balance-lookup').getByText(/^(По операциям на конец дня|Не удалось получить баланс)/),
   ).toBeVisible();

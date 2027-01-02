@@ -346,4 +346,78 @@ describe('planning overview view model (ADR-0017 §5, §11)', () => {
       { from: '2026-12-20', to: '2026-12-31' },
     ]);
   });
+
+  // ------------------------------------------------------------------------------------------------ #164 summary
+
+  const metricOf = (vm: ReturnType<typeof buildPlanningOverviewViewModel>, id: string) => vm.summary!.metrics.find((entry) => entry.id === id)!;
+
+  it('#164: four values in order — free now, net flow, free at the end, minimum of free funds with its date; collapsed by default', () => {
+    const vm = buildPlanningOverviewViewModel(source());
+    expect(vm.detailsOpen).toBe(false);
+    expect(vm.cards).toHaveLength(8);
+    expect(vm.summary!.metrics.map((entry) => [entry.id, entry.label, entry.dateText, entry.text])).toEqual([
+      ['free-now', 'Свободно на дату расчёта', '06.12.2026', '1 200 USD'],
+      ['net-flow', 'Чистый плановый поток', '01.12.2026 — 31.12.2026', '+2 185 USD'],
+      ['free-end', 'Свободно на конец периода', '31.12.2026', '3 385 USD'],
+      ['min-free', 'Минимум свободных средств', '27.12.2026', '-615 USD'],
+    ]);
+    expect(metricOf(vm, 'min-free').negative).toBe(true);
+    expect(buildPlanningOverviewViewModel(source({ detailsOpen: true })).detailsOpen).toBe(true);
+  });
+
+  it('#164: the end of the period is the server value, never free now + net flow', () => {
+    const plan = decemberFinancialPlan();
+    plan.totals.balances.freeEnd = { amount: '2900', currencyId: FIXTURE_USD };
+    expect(metricOf(buildPlanningOverviewViewModel(source({ plan })), 'free-end').text).toBe('2 900 USD');
+  });
+
+  it('#164: minimum of cash and of free funds differ — the summary shows min-free, the cash gap alert min-cash, each with its date', () => {
+    const plan = decemberFinancialPlan();
+    plan.totals.balances.minCash = { amount: { amount: '-615', currencyId: FIXTURE_USD }, date: '2026-12-27' };
+    plan.totals.balances.minFree = { amount: { amount: '-1015', currencyId: FIXTURE_USD }, date: '2026-12-20' };
+    plan.totals.balances.firstNegativeFreeDate = '2026-12-18';
+    const vm = buildPlanningOverviewViewModel(source({ plan }));
+    expect(metricOf(vm, 'min-free')).toMatchObject({ text: '-1 015 USD', dateText: '20.12.2026' });
+    expect(vm.summary!.alerts.map((alert) => [alert.key, alert.label, alert.text])).toEqual([
+      ['cash-gap', 'Кассовый разрыв', 'с 27.12.2026 · минимум денег -615 USD на 27.12.2026'],
+      ['free-negative', 'Свободные уходят в минус', 'с 18.12.2026'],
+    ]);
+    expect(vm.summary!.alerts[0].link?.path).toBe('/planning/calendar');
+  });
+
+  it('#164: zero is «0 USD», no value is «недоступно» (never 0), no risks — no alerts', () => {
+    const plan = decemberFinancialPlan();
+    plan.totals.balances.freeEnd = null;
+    plan.totals.balances.minFree = { amount: null, date: null };
+    plan.totals.balances.minCash = { amount: { amount: '0', currencyId: FIXTURE_USD }, date: '2026-12-06' };
+    plan.totals.balances.firstNegativeCashDate = null;
+    plan.totals.balances.firstNegativeFreeDate = null;
+    plan.position = { ...plan.position, free: { amount: '0', currencyId: FIXTURE_USD } };
+    const vm = buildPlanningOverviewViewModel(source({ plan }));
+    expect(metricOf(vm, 'free-now')).toMatchObject({ text: '0 USD', state: 'value', negative: false });
+    expect(metricOf(vm, 'free-end')).toMatchObject({ text: 'недоступно', state: 'unavailable' });
+    expect(metricOf(vm, 'min-free')).toMatchObject({ text: 'недоступно', state: 'unavailable', dateText: null });
+    expect(vm.summary!.alerts).toEqual([]);
+  });
+
+  it('#164: an incomplete value keeps its amount and names the missing rate with the amount left out', () => {
+    const plan = decemberFinancialPlan();
+    const missing = reason({ code: 'RateMissing', kind: 'RateMissing', text: 'Счета без курса не учтены', exclusionIds: [1] });
+    plan.totals.coverage = withCoverage(plan, { CashBalance: ['Partial', [missing]], FreeBalance: ['Partial', [missing]] });
+    plan.exclusions = [accountExclusion(1, '350')];
+    const vm = buildPlanningOverviewViewModel(source({ plan }));
+    const freeEnd = metricOf(vm, 'free-end');
+    expect(freeEnd.text).toBe('3 385 USD');
+    expect(freeEnd.note).toMatchObject({ tone: 'warning' });
+    expect(freeEnd.note!.text).toContain('350 EUR');
+    expect(freeEnd.note!.text).toContain('нет курса EUR → USD');
+    expect(metricOf(vm, 'net-flow').note).toBeNull();
+  });
+
+  it('#164: the shortfall of fund top-ups is a risk of the period (shown while collapsed)', () => {
+    const plan = decemberFinancialPlan();
+    plan.totals.forecast.plannedReserveShortfall = { amount: '150', currencyId: FIXTURE_USD };
+    const alert = buildPlanningOverviewViewModel(source({ plan })).summary!.alerts.find((entry) => entry.key === 'reserve-shortfall');
+    expect(alert).toMatchObject({ label: 'Дефицит · пополнения фондов', text: '150 USD' });
+  });
 });

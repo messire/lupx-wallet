@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IssueListComponent } from '@shared/ui/issue-list/issue-list.component';
+import { OverviewSummaryComponent } from '@shared/ui/overview-summary/overview-summary.component';
 import { formatDateText } from '@shared/ui/date-input/calendar-date';
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { IconComponent } from '@shared/ui/icon/icon.component';
@@ -57,7 +58,7 @@ function inkLines(chart: PlanningOverviewChart) {
 @Component({
   selector: 'rn-planning-overview',
   standalone: true,
-  imports: [RouterLink, IssueListComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent],
+  imports: [RouterLink, IssueListComponent, OverviewSummaryComponent, ErrorStateComponent, IconComponent, LoadingStateComponent, MonthPickerComponent, SkeletonComponent],
   template: `
     @let view = vm();
     <header class="screen-header">
@@ -158,7 +159,12 @@ function inkLines(chart: PlanningOverviewChart) {
         }
         <app-issue-list [issues]="view.issues" (action)="emit({ type: 'issue', issueKey: $event.issueKey, actionId: $event.actionId })" />
 
-        <section class="ledger" aria-label="Итоги периода">
+        @if (view.summary; as summary) {
+          <app-planning-overview-summary [summary]="summary" [expanded]="view.detailsOpen" [count]="view.cards.length" controls="overview-details" (toggle)="emit({ type: 'details', open: $event })" />
+        }
+
+        @if (view.detailsOpen) {
+        <section class="ledger" id="overview-details" aria-label="Расчёт и исполнение">
           @for (card of view.cards; track card.id) {
             <article class="rn-sheet entry" [attr.data-card]="card.id" [attr.aria-labelledby]="'rn-ov-' + card.id">
               <div class="rn-sheet__head">
@@ -203,6 +209,7 @@ function inkLines(chart: PlanningOverviewChart) {
             </article>
           }
         </section>
+        }
 
         <section class="rn-sheet" aria-labelledby="rn-ov-ink">
           <div class="rn-sheet__head">

@@ -26,7 +26,10 @@ stand-in (`currencies`, `rates` latest and for a period, 422 for an unknown code
 and points the backend at it (`ExchangeRates__FrankfurterBaseUrl`, job env only — production keeps
 `https://api.frankfurter.dev/v2/`). The list of available currencies (ADR-0004 §7) is empty on a fresh database and is filled by a
 rates refresh; `createWallet` and the currency helpers in `fixtures.ts` (`ensureAvailableCurrency`, `ensureCurrency`) call
-`POST /exchange-rates/refresh` when the needed code is missing. `wallet-reserves.spec.ts` also drives the stub's EUR → USD
+`POST /exchange-rates/refresh` when the needed code is missing. JPY stays active in the shared database once a spec used it,
+so a scenario that arranges its own wallet, loan or fund takes `primaryWalletCurrency(page)` (the primary wallet currency, the
+calculation currency of the reports), never the first entry of `GET /currencies` — that order is not a contract.
+`wallet-reserves.spec.ts` also drives the stub's EUR → USD
 through its control address `E2E_RATES_STUB_URL` (`PUT /__stub/rates`, `POST /__stub/reset`, `GET /__stub/state`) and is
 skipped locally without it (in CI it fails instead). Locally, the same way as CI:
 

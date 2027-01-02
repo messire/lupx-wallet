@@ -238,6 +238,41 @@ export async function removeCurrencyIfActive(page: Page, code: string): Promise<
   return (await apiRequest(page, 'DELETE', `/currencies/${active.id}`)).status;
 }
 
+/**
+ * The currency of the primary wallet (the calculation currency of the totals and the reports, ADR-0032 §1) among the active
+ * currencies. A scenario that arranges its own wallet, loan or fund uses it instead of the first active currency: the order of
+ * `GET /currencies` is not a contract, and a currency without a rate (JPY of `layout-state-missing-rate.spec.ts` stays active
+ * in the shared database) would leave the new wallet out of the totals and its movements out of the forecast. No rate is added.
+ * A database without a primary wallet gets one in USD (kept, as in `fund-kinds-plan-items.spec.ts`).
+ */
+export async function primaryWalletCurrency(page: Page): Promise<ActiveCurrencyDto> {
+  const wallets = await apiRequest<{ data: Array<{ id: string; isPrimary: boolean; displayCurrencyId: string }> }>(
+    page,
+    'GET',
+    '/wallets?limit=100',
+  );
+  expect(wallets.status, 'GET /wallets').toBe(200);
+  let currencyId = wallets.body!.data.find((wallet) => wallet.isPrimary)?.displayCurrencyId;
+  if (!currencyId) {
+    await ensureCurrency(page, 'USD');
+    const type = await apiRequest<{ id: string }>(page, 'POST', '/wallet-types', { name: `E2E основной тип ${Date.now()}` });
+    const created = await apiRequest<{ id: string; displayCurrencyId: string }>(page, 'POST', '/wallets', {
+      name: `E2E основной ${Date.now()}`,
+      walletTypeId: type.body!.id,
+      currencyCode: 'USD',
+      initialBalanceAmount: 1000,
+      accountingStartDate: isoDateDaysAgo(0),
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect((await apiRequest(page, 'POST', `/wallets/${created.body!.id}/set-primary`)).status).toBeLessThan(300);
+    currencyId = created.body!.displayCurrencyId;
+  }
+  const { body } = await apiRequest<{ data: ActiveCurrencyDto[] }>(page, 'GET', '/currencies?limit=100');
+  const currency = body?.data.find((item) => item.id === currencyId);
+  expect(currency, `the primary wallet currency ${currencyId} is active`).toBeTruthy();
+  return currency!;
+}
+
 /** Registers a currency to be removed from the active ones when the test finishes (after its wallets are cleaned up). */
 export function trackCurrencyForCleanup(page: Page, code: string): void {
   trackedCurrencyCodes(page).push(code);

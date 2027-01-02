@@ -1,4 +1,4 @@
-import { test, expect, login, apiRequest, chooseOption, ensureOperationType, dateField } from './fixtures';
+import { test, expect, login, apiRequest, chooseOption, ensureOperationType, dateField, primaryWalletCurrency } from './fixtures';
 import type { Page } from '@playwright/test';
 
 /**
@@ -34,6 +34,21 @@ interface LoanDto {
   schedule: Array<{ position: number; dueDate: string; amount: MoneyDto; status: string; canChangeAmount: boolean; isExecuted?: boolean }>;
 }
 
+interface ForecastMovementDto {
+  kind: string;
+  date: string;
+  amount: MoneyDto & { currencyId: string };
+  convertedAmount: MoneyDto;
+  loanId: string | null;
+}
+
+interface ForecastDto {
+  startBalance: MoneyDto & { currencyId: string };
+  days: Array<{ date: string; movements: ForecastMovementDto[] }>;
+  excludedWallets: Array<{ walletId: string }>;
+  missingRates: Array<{ currencyId: string }>;
+}
+
 const num = (value: MoneyDto | undefined) => Number(value?.amount);
 
 /** `iso` + `months` calendar months (the day clamped to the month end, as the server does). */
@@ -60,10 +75,9 @@ test('кредит из ежемесячного платежа: создани�
   const today = new Date().toISOString().slice(0, 10);
 
   // ---- Arrange through the API: a currency, a wallet, two expense types and a creditor ----
-  const currencies = await apiRequest<{ data: CurrencyDto[] } | CurrencyDto[]>(page, 'GET', '/currencies?limit=100');
-  const currencyList = Array.isArray(currencies.body) ? currencies.body : (currencies.body?.data ?? []);
-  expect(currencyList.length, 'an active currency is needed').toBeGreaterThan(0);
-  const currency = currencyList[0];
+  // The primary wallet currency, not the first active one: the forecast is calculated in it, so the wallet and the loan
+  // need no rate (a currency without a rate, e.g. JPY left active by layout-state-missing-rate.spec.ts, would exclude them).
+  const currency: CurrencyDto = await primaryWalletCurrency(page);
   const walletType = await apiRequest<IdDto>(page, 'POST', '/wallet-types', { name: `E2E #121 тип ${stamp}` });
   const walletName = `E2E #121 кошелёк ${stamp}`;
   const wallet = await apiRequest<IdDto>(page, 'POST', '/wallets', {
@@ -191,11 +205,30 @@ test('кредит из ежемесячного платежа: создани�
     [third.dueDate, 800],
   ]);
 
-  // The cash-flow forecast counts the loan's future payments once, with the new amounts (600 + 800).
-  const forecast = await apiRequest(page, 'GET', '/reporting/cash-flow-forecast?months=6');
+  // The cash-flow forecast counts the loan's future payments once, with the new amounts (600 + 800): exactly these two
+  // structured movements of this loan, by date and amount, in the forecast currency (no conversion, nothing left out).
+  const forecast = await apiRequest<ForecastDto>(page, 'GET', '/reporting/cash-flow-forecast?months=6');
   expect(forecast.status).toBe(200);
-  const forecastText = JSON.stringify(forecast.body);
-  expect(forecastText).toContain(loanId);
+  const body = forecast.body!;
+  expect(body.startBalance.currencyId, 'the forecast currency is the primary wallet currency').toBe(currency.id);
+  expect(body.excludedWallets.map((item) => item.walletId), 'the test wallet is not excluded').not.toContain(wallet.body!.id);
+  expect(body.missingRates.map((item) => item.currencyId), 'the loan currency needs no rate').not.toContain(currency.id);
+  const loanMovements = body.days.flatMap((day) =>
+    day.movements.filter((movement) => movement.loanId === loanId).map((movement) => ({ day: day.date, ...movement })),
+  );
+  expect(
+    loanMovements.map((movement) => [
+      movement.day,
+      movement.date,
+      movement.kind,
+      num(movement.amount),
+      movement.amount.currencyId,
+      num(movement.convertedAmount),
+    ]),
+  ).toEqual([
+    [second.dueDate, second.dueDate, 'LoanPayment', -600, currency.id, -600],
+    [third.dueDate, third.dueDate, 'LoanPayment', -800, currency.id, -800],
+  ]);
 
   await page.goto(`/planning/calendar?month=${third.dueDate.slice(0, 7)}`);
   await page.getByRole('group', { name: 'Вид календаря' }).getByRole('button', { name: 'Список' }).click();
@@ -215,10 +248,7 @@ test('кредит с прошлыми датами: прошлые платеж
   const executedCount = Array.from({ length: 12 }, (_, i) => addMonths(firstDate, i)).filter((date) => date < today).length;
   const remaining = 6000 - 500 * executedCount;
 
-  const currencies = await apiRequest<{ data: CurrencyDto[] } | CurrencyDto[]>(page, 'GET', '/currencies?limit=100');
-  const currencyList = Array.isArray(currencies.body) ? currencies.body : (currencies.body?.data ?? []);
-  expect(currencyList.length, 'an active currency is needed').toBeGreaterThan(0);
-  const currency = currencyList[0];
+  const currency: CurrencyDto = await primaryWalletCurrency(page);
   const creditorName = `E2E #121 банк прошлое ${stamp}`;
 
   const loanName = `E2E #121 прошлое ${stamp}`;

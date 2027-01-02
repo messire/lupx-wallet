@@ -1,0 +1,505 @@
+{
+  "before": {
+    "frontendCommit": "28743e8",
+    "count": 72,
+    "unique": 72,
+    "withProblems": 39
+  },
+  "after": {
+    "frontendCommit": "60651ee",
+    "count": 72,
+    "unique": 72,
+    "withProblems": 0
+  },
+  "referenceEqual": {
+    "dailyFinance": true,
+    "plan": true
+  },
+  "combinations": [
+    {
+      "id": "dashboard__indigo-glass__1440x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__indigo-glass__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__indigo-glass__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__cyberpunk__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (922…958)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__cyberpunk__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__cyberpunk__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__rpg__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (874…910)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__rpg__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__rpg__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__cyber-strategy__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (960…996)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__cyber-strategy__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__cyber-strategy__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__ronin__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (1059…1097)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__ronin__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__ronin__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__corsair__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (915…951)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__corsair__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__corsair__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__solarpunk__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (935…975)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__solarpunk__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__solarpunk__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__noir__1440x900",
+      "before": [
+        "1440 first screen: quickSubmit not fully visible (1002…1038)"
+      ],
+      "after": []
+    },
+    {
+      "id": "dashboard__noir__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "dashboard__noir__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__indigo-glass__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__indigo-glass__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__indigo-glass__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__cyberpunk__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__cyberpunk__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__cyberpunk__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__rpg__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__rpg__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__rpg__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__cyber-strategy__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__cyber-strategy__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__cyber-strategy__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__ronin__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__ronin__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__ronin__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__corsair__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__corsair__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__corsair__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__solarpunk__1440x900",
+      "before": [
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__solarpunk__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__solarpunk__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__noir__1440x900",
+      "before": [
+        "1440 first screen: row4 not fully visible (726…1019)",
+        "1440 first screen: row5 not fully visible (726…1019)",
+        "1440 first screen: panelName missing",
+        "1440 first screen: panelFree missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "wallets__noir__768x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "wallets__noir__390x900",
+      "before": [],
+      "after": []
+    },
+    {
+      "id": "planning__indigo-glass__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__indigo-glass__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__indigo-glass__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__cyberpunk__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__cyberpunk__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__cyberpunk__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__rpg__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__rpg__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__rpg__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__cyber-strategy__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing",
+        "1440 first screen: chartStart not fully visible (962…1419)"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__cyber-strategy__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__cyber-strategy__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__ronin__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing",
+        "1440 first screen: chartStart not fully visible (1080…1260)"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__ronin__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__ronin__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__corsair__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing",
+        "1440 first screen: chartStart not fully visible (862…1168)"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__corsair__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__corsair__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__solarpunk__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing",
+        "1440 first screen: chartStart not fully visible (888…1108)"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__solarpunk__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__solarpunk__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__noir__1440x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+        "1440 first screen: free-now missing",
+        "1440 first screen: net-flow missing",
+        "1440 first screen: free-end missing",
+        "1440 first screen: min-free missing",
+        "1440 first screen: chartStart not fully visible (1276…1496)"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__noir__768x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    },
+    {
+      "id": "planning__noir__390x900",
+      "before": [
+        "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+      ],
+      "after": []
+    }
+  ]
+}

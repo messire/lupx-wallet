@@ -1,0 +1,55 @@
+{
+  "id": "planning__ronin__768x900",
+  "route": "planning",
+  "theme": "ronin",
+  "width": 768,
+  "height": 900,
+  "screenshot": "planning__ronin__768x900.png",
+  "reconciled": {
+    "freeNow": "185189911.4200",
+    "netFlow": "1450",
+    "freeEnd": "185190503.92000000",
+    "minFree": "185189825.67000001",
+    "from": "2027-01-01",
+    "to": "2027-01-31"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 430,
+        "bottom": 523,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 430,
+        "bottom": 523,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 531,
+        "bottom": 623,
+        "fullyVisible": true
+      },
+      "min-free": {
+        "top": 531,
+        "bottom": 623,
+        "fullyVisible": true
+      },
+      "chartStart": {
+        "top": 755,
+        "bottom": 935,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

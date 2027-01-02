@@ -1,0 +1,89 @@
+{
+  "390": {
+    "layout": "2x2",
+    "rects": [
+      {
+        "id": "free-now",
+        "left": 12,
+        "top": 423,
+        "width": 179
+      },
+      {
+        "id": "net-flow",
+        "left": 199,
+        "top": 423,
+        "width": 179
+      },
+      {
+        "id": "free-end",
+        "left": 12,
+        "top": 521,
+        "width": 179
+      },
+      {
+        "id": "min-free",
+        "left": 199,
+        "top": 521,
+        "width": 179
+      }
+    ]
+  },
+  "768": {
+    "layout": "2x2",
+    "rects": [
+      {
+        "id": "free-now",
+        "left": 96,
+        "top": 303,
+        "width": 324
+      },
+      {
+        "id": "net-flow",
+        "left": 428,
+        "top": 303,
+        "width": 324
+      },
+      {
+        "id": "free-end",
+        "left": 96,
+        "top": 401,
+        "width": 324
+      },
+      {
+        "id": "min-free",
+        "left": 428,
+        "top": 401,
+        "width": 324
+      }
+    ]
+  },
+  "1440": {
+    "layout": "row",
+    "rects": [
+      {
+        "id": "free-now",
+        "left": 272,
+        "top": 311,
+        "width": 281
+      },
+      {
+        "id": "net-flow",
+        "left": 561,
+        "top": 311,
+        "width": 281
+      },
+      {
+        "id": "free-end",
+        "left": 850,
+        "top": 311,
+        "width": 281
+      },
+      {
+        "id": "min-free",
+        "left": 1139,
+        "top": 311,
+        "width": 281
+      }
+    ]
+  }
+}

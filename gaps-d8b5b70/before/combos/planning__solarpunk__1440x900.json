@@ -1,0 +1,39 @@
+{
+  "id": "planning__solarpunk__1440x900",
+  "route": "planning",
+  "theme": "solarpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "planning__solarpunk__1440x900.png",
+  "reconciled": null,
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": null,
+      "net-flow": null,
+      "free-end": null,
+      "min-free": null,
+      "chartStart": {
+        "top": 888,
+        "bottom": 1108,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": [
+    "filled state of the new composition: expect(locator).toHaveCount(expected) failed",
+    "1440 first screen: free-now missing",
+    "1440 first screen: net-flow missing",
+    "1440 first screen: free-end missing",
+    "1440 first screen: min-free missing",
+    "1440 first screen: chartStart not fully visible (888…1108)"
+  ]
+}

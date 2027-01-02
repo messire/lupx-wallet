@@ -1,0 +1,38 @@
+{
+  "id": "dashboard__noir__1440x900",
+  "route": "dashboard",
+  "theme": "noir",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "dashboard__noir__1440x900.png",
+  "reconciled": {
+    "freeEnd": "185190503.92000000",
+    "available": "857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1002,
+        "bottom": 1038,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 221,
+        "bottom": 284,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": [
+    "1440 first screen: quickSubmit not fully visible (1002…1038)"
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "id": "wallets__indigo-glass__1440x900",
+  "route": "wallets",
+  "theme": "indigo-glass",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "wallets__indigo-glass__1440x900.png",
+  "reconciled": {
+    "split": false
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 256,
+        "bottom": 504,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 256,
+        "bottom": 504,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 256,
+        "bottom": 504,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 256,
+        "bottom": 504,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 516,
+        "bottom": 692,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": [
+    "1440 first screen: panelName missing",
+    "1440 first screen: panelFree missing"
+  ]
+}

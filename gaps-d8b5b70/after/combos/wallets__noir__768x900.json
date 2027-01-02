@@ -1,0 +1,52 @@
+{
+  "id": "wallets__noir__768x900",
+  "route": "wallets",
+  "theme": "noir",
+  "width": 768,
+  "height": 900,
+  "screenshot": "wallets__noir__768x900.png",
+  "reconciled": {
+    "split": false
+  },
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 400,
+        "bottom": 452,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 458,
+        "bottom": 510,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 516,
+        "bottom": 568,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 574,
+        "bottom": 626,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 632,
+        "bottom": 684,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

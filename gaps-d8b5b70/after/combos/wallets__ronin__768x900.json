@@ -1,0 +1,52 @@
+{
+  "id": "wallets__ronin__768x900",
+  "route": "wallets",
+  "theme": "ronin",
+  "width": 768,
+  "height": 900,
+  "screenshot": "wallets__ronin__768x900.png",
+  "reconciled": {
+    "split": false
+  },
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 446,
+        "bottom": 498,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 504,
+        "bottom": 556,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 562,
+        "bottom": 614,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 620,
+        "bottom": 672,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 678,
+        "bottom": 730,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": []
+}

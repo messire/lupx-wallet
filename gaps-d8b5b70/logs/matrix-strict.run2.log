@@ -1,0 +1,20 @@
+
+Running 15 tests using 1 worker
+
+  ✓   1 [chromium] › e2e/layout-matrix.spec.ts:410:5 › матрица: 3 маршрута × 8 тем реестра × 3 размера = 72 уникальных сочетания (1.8s)
+  ✓   2 [chromium] › e2e/layout-matrix.spec.ts:420:5 › данные: одна заполненная фикстура через API и эталонные ответы #160 на одну дату (3.4s)
+  ✓   3 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы indigo-glass: 3 маршрута × 3 размера (8.9s)
+  ✓   4 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы cyberpunk: 3 маршрута × 3 размера (8.6s)
+  ✓   5 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы rpg: 3 маршрута × 3 размера (9.3s)
+  ✓   6 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы cyber-strategy: 3 маршрута × 3 размера (9.4s)
+  ✓   7 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы ronin: 3 маршрута × 3 размера (9.3s)
+  ✓   8 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы corsair: 3 маршрута × 3 размера (10.6s)
+  ✓   9 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы solarpunk: 3 маршрута × 3 размера (8.8s)
+  ✓  10 [chromium] › e2e/layout-matrix.spec.ts:430:7 › сочетания темы noir: 3 маршрута × 3 размера (10.0s)
+  ✓  11 [chromium] › e2e/layout-matrix.spec.ts:439:5 › манифест: ровно 72 сочетания без пропусков и лишних, с замерами и эталонами (1.2s)
+  ✓  12 [chromium] › e2e/layout-matrix.spec.ts:471:5 › смена темы без перезагрузки: черновик быстрой записи и раскрытый «Расчёт и исполнение» остаются (3.4s)
+  ✓  13 [chromium] › e2e/layout-matrix.spec.ts:508:5 › клавиатура: Enter выбирает кошелёк, Enter/Пробел раскрывают и сворачивают «Расчёт и исполнение» (2.3s)
+  ✓  14 [chromium] › e2e/layout-matrix.spec.ts:535:5 › мобильный возврат (390): «Назад» после перехода из нижней панели возвращает экран с данными (4.1s)
+  ✓  15 [chromium] › e2e/layout-matrix.spec.ts:565:5 › замеры: ни в одном из 72 сочетаний нет отклонений (список по идентификаторам) (1.2s)
+
+  15 passed (1.6m)

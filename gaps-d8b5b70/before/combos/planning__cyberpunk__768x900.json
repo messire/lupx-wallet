@@ -1,0 +1,34 @@
+{
+  "id": "planning__cyberpunk__768x900",
+  "route": "planning",
+  "theme": "cyberpunk",
+  "width": 768,
+  "height": 900,
+  "screenshot": "planning__cyberpunk__768x900.png",
+  "reconciled": null,
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": null,
+      "net-flow": null,
+      "free-end": null,
+      "min-free": null,
+      "chartStart": {
+        "top": 1219,
+        "bottom": 1409,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": [
+    "filled state of the new composition: expect(locator).toHaveCount(expected) failed"
+  ]
+}

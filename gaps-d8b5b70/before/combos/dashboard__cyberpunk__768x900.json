@@ -1,0 +1,36 @@
+{
+  "id": "dashboard__cyberpunk__768x900",
+  "route": "dashboard",
+  "theme": "cyberpunk",
+  "width": 768,
+  "height": 900,
+  "screenshot": "dashboard__cyberpunk__768x900.png",
+  "reconciled": {
+    "freeEnd": "185190503.92000000",
+    "available": "857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 768,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "quickSubmit": {
+        "top": 1179,
+        "bottom": 1215,
+        "fullyVisible": false
+      },
+      "dailyLimit": {
+        "top": 505,
+        "bottom": 568,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

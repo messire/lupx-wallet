@@ -1,0 +1,55 @@
+{
+  "id": "planning__cyber-strategy__390x900",
+  "route": "planning",
+  "theme": "cyber-strategy",
+  "width": 390,
+  "height": 900,
+  "screenshot": "planning__cyber-strategy__390x900.png",
+  "reconciled": {
+    "freeNow": "185189911.4200",
+    "netFlow": "1450",
+    "freeEnd": "185190503.92000000",
+    "minFree": "185189825.67000001",
+    "from": "2027-01-01",
+    "to": "2027-01-31"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 390,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "free-now": {
+        "top": 492,
+        "bottom": 620,
+        "fullyVisible": true
+      },
+      "net-flow": {
+        "top": 492,
+        "bottom": 620,
+        "fullyVisible": true
+      },
+      "free-end": {
+        "top": 628,
+        "bottom": 756,
+        "fullyVisible": true
+      },
+      "min-free": {
+        "top": 628,
+        "bottom": 756,
+        "fullyVisible": true
+      },
+      "chartStart": {
+        "top": 884,
+        "bottom": 996,
+        "fullyVisible": false
+      }
+    }
+  },
+  "problems": []
+}

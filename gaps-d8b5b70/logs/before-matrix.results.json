@@ -1,0 +1,1240 @@
+{
+  "config": {
+    "argv": [
+      "/opt/node22/bin/node",
+      "/home/user/wt-layoutgaps/frontend/node_modules/.bin/playwright",
+      "test",
+      "e2e/layout-matrix.spec.ts",
+      "--retries=0",
+      "--reporter=list,json"
+    ],
+    "configFile": "/home/user/wt-layoutgaps/frontend/playwright.config.ts",
+    "rootDir": "/home/user/wt-layoutgaps/frontend/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": true,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/user/wt-layoutgaps/frontend/e2e/screenshots",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/home/user/wt-layoutgaps/frontend/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "layout-matrix.spec.ts",
+      "file": "layout-matrix.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "матрица: 3 маршрута × 8 тем реестра × 3 размера = 72 уникальных сочетания",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2404,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:30:14.665Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-24bee09f1c2eaf2b5cf6",
+          "file": "layout-matrix.spec.ts",
+          "line": 410,
+          "column": 5
+        },
+        {
+          "title": "данные: одна заполненная фикстура через API и эталонные ответы #160 на одну дату",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7574,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:30:17.211Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-328bf12ce8db41677feb",
+          "file": "layout-matrix.spec.ts",
+          "line": 420,
+          "column": 5
+        },
+        {
+          "title": "сочетания темы indigo-glass: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 24708,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__indigo-glass__1440x900",
+                      "duration": 1299
+                    },
+                    {
+                      "title": "dashboard__indigo-glass__768x900",
+                      "duration": 898
+                    },
+                    {
+                      "title": "dashboard__indigo-glass__390x900",
+                      "duration": 854
+                    },
+                    {
+                      "title": "wallets__indigo-glass__1440x900",
+                      "duration": 1168
+                    },
+                    {
+                      "title": "wallets__indigo-glass__768x900",
+                      "duration": 1068
+                    },
+                    {
+                      "title": "wallets__indigo-glass__390x900",
+                      "duration": 768
+                    },
+                    {
+                      "title": "planning__indigo-glass__1440x900",
+                      "duration": 5980
+                    },
+                    {
+                      "title": "planning__indigo-glass__768x900",
+                      "duration": 5897
+                    },
+                    {
+                      "title": "planning__indigo-glass__390x900",
+                      "duration": 5749
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:30:24.799Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-7d53fe7a927444ba96cc",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы cyberpunk: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 23741,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__cyberpunk__1440x900",
+                      "duration": 1238
+                    },
+                    {
+                      "title": "dashboard__cyberpunk__768x900",
+                      "duration": 830
+                    },
+                    {
+                      "title": "dashboard__cyberpunk__390x900",
+                      "duration": 807
+                    },
+                    {
+                      "title": "wallets__cyberpunk__1440x900",
+                      "duration": 902
+                    },
+                    {
+                      "title": "wallets__cyberpunk__768x900",
+                      "duration": 757
+                    },
+                    {
+                      "title": "wallets__cyberpunk__390x900",
+                      "duration": 784
+                    },
+                    {
+                      "title": "planning__cyberpunk__1440x900",
+                      "duration": 5921
+                    },
+                    {
+                      "title": "planning__cyberpunk__768x900",
+                      "duration": 5783
+                    },
+                    {
+                      "title": "planning__cyberpunk__390x900",
+                      "duration": 5759
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:30:49.519Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-67043c77bcc8fa5d034d",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы rpg: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 24437,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__rpg__1440x900",
+                      "duration": 1273
+                    },
+                    {
+                      "title": "dashboard__rpg__768x900",
+                      "duration": 867
+                    },
+                    {
+                      "title": "dashboard__rpg__390x900",
+                      "duration": 854
+                    },
+                    {
+                      "title": "wallets__rpg__1440x900",
+                      "duration": 1064
+                    },
+                    {
+                      "title": "wallets__rpg__768x900",
+                      "duration": 929
+                    },
+                    {
+                      "title": "wallets__rpg__390x900",
+                      "duration": 966
+                    },
+                    {
+                      "title": "planning__rpg__1440x900",
+                      "duration": 5858
+                    },
+                    {
+                      "title": "planning__rpg__768x900",
+                      "duration": 5828
+                    },
+                    {
+                      "title": "planning__rpg__390x900",
+                      "duration": 5845
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:31:13.275Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-daef89299994b0ad9c3b",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы cyber-strategy: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 24509,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__cyber-strategy__1440x900",
+                      "duration": 1387
+                    },
+                    {
+                      "title": "dashboard__cyber-strategy__768x900",
+                      "duration": 959
+                    },
+                    {
+                      "title": "dashboard__cyber-strategy__390x900",
+                      "duration": 771
+                    },
+                    {
+                      "title": "wallets__cyber-strategy__1440x900",
+                      "duration": 1059
+                    },
+                    {
+                      "title": "wallets__cyber-strategy__768x900",
+                      "duration": 870
+                    },
+                    {
+                      "title": "wallets__cyber-strategy__390x900",
+                      "duration": 798
+                    },
+                    {
+                      "title": "planning__cyber-strategy__1440x900",
+                      "duration": 6113
+                    },
+                    {
+                      "title": "planning__cyber-strategy__768x900",
+                      "duration": 5842
+                    },
+                    {
+                      "title": "planning__cyber-strategy__390x900",
+                      "duration": 5794
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:31:37.729Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-bc1ce8cd5b9c9bbf3240",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы ronin: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 24444,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__ronin__1440x900",
+                      "duration": 1151
+                    },
+                    {
+                      "title": "dashboard__ronin__768x900",
+                      "duration": 847
+                    },
+                    {
+                      "title": "dashboard__ronin__390x900",
+                      "duration": 798
+                    },
+                    {
+                      "title": "wallets__ronin__1440x900",
+                      "duration": 1238
+                    },
+                    {
+                      "title": "wallets__ronin__768x900",
+                      "duration": 919
+                    },
+                    {
+                      "title": "wallets__ronin__390x900",
+                      "duration": 809
+                    },
+                    {
+                      "title": "planning__ronin__1440x900",
+                      "duration": 6070
+                    },
+                    {
+                      "title": "planning__ronin__768x900",
+                      "duration": 5891
+                    },
+                    {
+                      "title": "planning__ronin__390x900",
+                      "duration": 5799
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:32:02.255Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-34455ec9ccff57019860",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы corsair: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 25439,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__corsair__1440x900",
+                      "duration": 1439
+                    },
+                    {
+                      "title": "dashboard__corsair__768x900",
+                      "duration": 997
+                    },
+                    {
+                      "title": "dashboard__corsair__390x900",
+                      "duration": 912
+                    },
+                    {
+                      "title": "wallets__corsair__1440x900",
+                      "duration": 1175
+                    },
+                    {
+                      "title": "wallets__corsair__768x900",
+                      "duration": 985
+                    },
+                    {
+                      "title": "wallets__corsair__390x900",
+                      "duration": 912
+                    },
+                    {
+                      "title": "planning__corsair__1440x900",
+                      "duration": 6150
+                    },
+                    {
+                      "title": "planning__corsair__768x900",
+                      "duration": 5971
+                    },
+                    {
+                      "title": "planning__corsair__390x900",
+                      "duration": 5835
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:32:26.714Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-8afa12dc378fb6cfb861",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы solarpunk: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 24517,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__solarpunk__1440x900",
+                      "duration": 1362
+                    },
+                    {
+                      "title": "dashboard__solarpunk__768x900",
+                      "duration": 927
+                    },
+                    {
+                      "title": "dashboard__solarpunk__390x900",
+                      "duration": 875
+                    },
+                    {
+                      "title": "wallets__solarpunk__1440x900",
+                      "duration": 1023
+                    },
+                    {
+                      "title": "wallets__solarpunk__768x900",
+                      "duration": 873
+                    },
+                    {
+                      "title": "wallets__solarpunk__390x900",
+                      "duration": 876
+                    },
+                    {
+                      "title": "planning__solarpunk__1440x900",
+                      "duration": 5984
+                    },
+                    {
+                      "title": "planning__solarpunk__768x900",
+                      "duration": 5834
+                    },
+                    {
+                      "title": "planning__solarpunk__390x900",
+                      "duration": 5754
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:32:52.168Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-26039f68b2a3c8c15d57",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "сочетания темы noir: 3 маршрута × 3 размера",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 900000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 25486,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "dashboard__noir__1440x900",
+                      "duration": 1357
+                    },
+                    {
+                      "title": "dashboard__noir__768x900",
+                      "duration": 987
+                    },
+                    {
+                      "title": "dashboard__noir__390x900",
+                      "duration": 885
+                    },
+                    {
+                      "title": "wallets__noir__1440x900",
+                      "duration": 1230
+                    },
+                    {
+                      "title": "wallets__noir__768x900",
+                      "duration": 1053
+                    },
+                    {
+                      "title": "wallets__noir__390x900",
+                      "duration": 911
+                    },
+                    {
+                      "title": "planning__noir__1440x900",
+                      "duration": 6133
+                    },
+                    {
+                      "title": "planning__noir__768x900",
+                      "duration": 5995
+                    },
+                    {
+                      "title": "planning__noir__390x900",
+                      "duration": 5840
+                    }
+                  ],
+                  "startTime": "2027-01-02T15:33:16.700Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-727d67a18dde1ff506de",
+          "file": "layout-matrix.spec.ts",
+          "line": 430,
+          "column": 7
+        },
+        {
+          "title": "манифест: ровно 72 сочетания без пропусков и лишних, с замерами и эталонами",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1250,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:33:42.200Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "64dc397593911da75932-c2b3e19f143719cdc37a",
+          "file": "layout-matrix.spec.ts",
+          "line": 439,
+          "column": 5
+        },
+        {
+          "title": "смена темы без перезагрузки: черновик быстрой записи и раскрытый «Расчёт и исполнение» остаются",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "skip",
+                  "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 472,
+                    "column": 8
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 1342,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:33:43.466Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "skip",
+                      "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 472,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "64dc397593911da75932-d76d5d5b541fa7a1305c",
+          "file": "layout-matrix.spec.ts",
+          "line": 471,
+          "column": 5
+        },
+        {
+          "title": "клавиатура: Enter выбирает кошелёк, Enter/Пробел раскрывают и сворачивают «Расчёт и исполнение»",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "skip",
+                  "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 509,
+                    "column": 8
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 1290,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:33:44.825Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "skip",
+                      "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 509,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "64dc397593911da75932-89f940a1cbb12c8287b8",
+          "file": "layout-matrix.spec.ts",
+          "line": 508,
+          "column": 5
+        },
+        {
+          "title": "мобильный возврат (390): «Назад» после перехода из нижней панели возвращает экран с данными",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "skip",
+                  "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 536,
+                    "column": 8
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 1349,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:33:46.131Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "skip",
+                      "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 536,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "64dc397593911da75932-1d8f00c4a7d8afce6e46",
+          "file": "layout-matrix.spec.ts",
+          "line": 535,
+          "column": 5
+        },
+        {
+          "title": "замеры: ни в одном из 72 сочетаний нет отклонений (список по идентификаторам)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "skip",
+                  "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                  "location": {
+                    "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                    "line": 566,
+                    "column": 8
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 1116,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2027-01-02T15:33:47.498Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "skip",
+                      "description": "the new composition only (E2E_LAYOUT_BASELINE)",
+                      "location": {
+                        "file": "/home/user/wt-layoutgaps/frontend/e2e/layout-matrix.spec.ts",
+                        "line": 566,
+                        "column": 8
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "64dc397593911da75932-0dd201b63f84547d9019",
+          "file": "layout-matrix.spec.ts",
+          "line": 565,
+          "column": 5
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2027-01-02T15:30:13.810Z",
+    "duration": 217263.262,
+    "expected": 11,
+    "skipped": 4,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

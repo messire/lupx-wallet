@@ -1,0 +1,55 @@
+{
+  "id": "wallets__cyberpunk__1440x900",
+  "route": "wallets",
+  "theme": "cyberpunk",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "wallets__cyberpunk__1440x900.png",
+  "reconciled": {
+    "split": false
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 309,
+        "bottom": 595,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 309,
+        "bottom": 595,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 309,
+        "bottom": 595,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 609,
+        "bottom": 876,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 609,
+        "bottom": 876,
+        "fullyVisible": true
+      },
+      "panelName": null,
+      "panelFree": null
+    }
+  },
+  "problems": [
+    "1440 first screen: panelName missing",
+    "1440 first screen: panelFree missing"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "Закрыть": {
+    "scrollYBefore": 512,
+    "scrollYAfter": 512,
+    "rowTopBefore": 421.8125,
+    "rowTopAfter": 421.8125,
+    "scrollable": 685
+  },
+  "Назад": {
+    "scrollYBefore": 512,
+    "scrollYAfter": 512,
+    "rowTopBefore": 421.8125,
+    "rowTopAfter": 421.8125,
+    "scrollable": 685
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "id": "wallets__indigo-glass__1440x900",
+  "route": "wallets",
+  "theme": "indigo-glass",
+  "width": 1440,
+  "height": 900,
+  "screenshot": "wallets__indigo-glass__1440x900.png",
+  "reconciled": {
+    "selectedWalletId": "31ba47ce-96fa-4464-bedc-0d9118ad84be",
+    "free": "3857.5"
+  },
+  "measurements": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "horizontalOverflow": 0,
+    "clipped": [],
+    "outsideViewport": [],
+    "overlaps": [],
+    "underFixedBars": [],
+    "firstScreen": {
+      "row1": {
+        "top": 308,
+        "bottom": 361,
+        "fullyVisible": true
+      },
+      "row2": {
+        "top": 361,
+        "bottom": 414,
+        "fullyVisible": true
+      },
+      "row3": {
+        "top": 414,
+        "bottom": 467,
+        "fullyVisible": true
+      },
+      "row4": {
+        "top": 467,
+        "bottom": 523,
+        "fullyVisible": true
+      },
+      "row5": {
+        "top": 523,
+        "bottom": 576,
+        "fullyVisible": true
+      },
+      "panelName": {
+        "top": 273,
+        "bottom": 296,
+        "fullyVisible": true
+      },
+      "panelFree": {
+        "top": 512,
+        "bottom": 557,
+        "fullyVisible": true
+      }
+    }
+  },
+  "problems": []
+}

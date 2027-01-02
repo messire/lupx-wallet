@@ -16,6 +16,7 @@ const walletUsd1: Wallet = {
   walletTypeId: 'wt-1',
   purposeDescription: null,
   displayCurrencyId: 'c-usd',
+  primaryAccountId: 'wallet-1',
   accountingStartDate: '2026-01-01',
   currentBalance: { amount: '500', currencyId: 'c-usd' },
   balanceRatesAsOfDate: null,

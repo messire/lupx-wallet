@@ -20,6 +20,7 @@ const base: Wallet = {
   walletTypeId: 'wt-1',
   purposeDescription: null,
   displayCurrencyId: 'c-usd',
+  primaryAccountId: 'w-1',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
   accounts: [],
@@ -190,9 +191,9 @@ describe('WalletsComponent — UI v2', () => {
   it('warns that the display currency of the primary wallet recalculates the totals (UC-32, R5)', () => {
     const fixture = create();
     fixture.componentInstance.editingWallet.set(base);
-    expect(fixture.componentInstance.displayCurrencyHint()).toContain('Это основной кошелёк');
+    expect(fixture.componentInstance.primaryAccountHint()).toContain('Это основной кошелёк');
     fixture.componentInstance.editingWallet.set(second);
-    expect(fixture.componentInstance.displayCurrencyHint()).not.toContain('основной');
+    expect(fixture.componentInstance.primaryAccountHint()).not.toContain('основной');
   });
 
   it('the card name is a link to the detail (?wallet=), the menu is a separate button', () => {

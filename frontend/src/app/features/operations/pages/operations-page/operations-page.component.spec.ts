@@ -19,6 +19,7 @@ const wallet: Wallet = {
   walletTypeId: 'wt-1',
   purposeDescription: null,
   displayCurrencyId: 'c-usd',
+  primaryAccountId: 'wallet-1',
   balanceRatesAsOfDate: null,
   excludedAccountIds: [],
   accounts: [

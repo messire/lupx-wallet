@@ -32,8 +32,10 @@ export interface Wallet {
   name: string;
   walletTypeId: string;
   purposeDescription: string | null;
-  /** Display currency — any active currency (ADR-0012 М4, М14, К6); changed via PATCH /wallets/{id}. */
+  /** Wallet currency = the currency of the primary account (ADR-0032 §1); balances and history are shown in it. */
   displayCurrencyId: string;
+  /** The primary account (ADR-0032 §1): exactly one, active, of this wallet; changed via PATCH /wallets/{id}. */
+  primaryAccountId: string;
   /** Accounting start of the wallet: the account created with it and auto-created accounts get it (К4). */
   accountingStartDate: string;
   /** Sum of the accounts (archived included) in the display currency at the latest rates. */
@@ -73,8 +75,8 @@ export interface CreateWalletRequest {
 
 /**
  * PATCH /wallets/{id} (UC-02). includeInTotal is ignored by the backend (stays true) for the primary
- * wallet (Q8) — silently ignored, not a 409. `displayCurrencyId` — any active currency (М14, К6);
- * omitted or null keeps the current one.
+ * wallet (Q8) — silently ignored, not a 409. `primaryAccountId` — an active account of this wallet (ADR-0032 §1);
+ * omitted or null keeps the current one. `displayCurrencyId` is deprecated (the active account of that currency becomes primary).
  */
 export interface UpdateWalletRequest {
   name?: string;
@@ -84,6 +86,8 @@ export interface UpdateWalletRequest {
   displayOrder?: number;
   color?: string | null;
   icon?: string | null;
+  primaryAccountId?: string | null;
+  /** @deprecated ADR-0032 §1 — use primaryAccountId. */
   displayCurrencyId?: string | null;
 }
 

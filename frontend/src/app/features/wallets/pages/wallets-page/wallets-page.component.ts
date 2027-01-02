@@ -50,7 +50,6 @@ import { LoadingStateComponent } from '@shared/ui/loading-state/loading-state.co
 import { ErrorStateComponent } from '@shared/ui/error-state/error-state.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
-import { CurrencyActivateDialogComponent } from '../../components/currency-activate-dialog/currency-activate-dialog.component';
 import { WalletTypeCreateDialogComponent } from '../../components/wallet-type-create-dialog/wallet-type-create-dialog.component';
 import { SelectComponent } from '@shared/ui/select/select.component';
 import { SelectOptionDirective } from '@shared/ui/select/select-option.directive';
@@ -124,7 +123,6 @@ interface FreeFundsState {
     SkeletonComponent,
     ToastComponent,
     WalletTypeCreateDialogComponent,
-    CurrencyActivateDialogComponent,
     IconComponent,
     WalletDetailComponent,
     TransferFormComponent,
@@ -232,8 +230,6 @@ export class WalletsComponent implements OnInit {
 
   /** "+ добавить новый" of a wallet-type dropdown (ADR-0009 §7): which form gets the created type; `null` — dialog closed. */
   readonly walletTypeDialogTarget = signal<'create' | 'edit' | null>(null);
-  /** "+ добавить новый" of the display-currency dropdown of «Изменить» (any active currency, М14). */
-  readonly isActivatingCurrency = signal(false);
 
   readonly form = this.formBuilder.nonNullable.group({
     name: ['', Validators.required],
@@ -254,13 +250,13 @@ export class WalletsComponent implements OnInit {
   /** UC-02 — PATCH /wallets/{id}, with the display currency (ADR-0012 М14). */
   readonly editingWallet = signal<Wallet | null>(null);
   /**
-   * The display currency of the primary wallet is the app's main currency (UC-32): changing it recalculates the total,
-   * «Обзор», «Аналитика» and the rates — said up front.
+   * The currency of the primary account is the wallet currency (ADR-0032 §1); for the primary wallet it is also the app's
+   * main currency (UC-32): changing it recalculates the total, «Обзор», «Аналитика» and the rates — said up front.
    */
-  readonly displayCurrencyHint = computed(() =>
+  readonly primaryAccountHint = computed(() =>
     this.editingWallet()?.isPrimary
-      ? 'В ней показываются баланс и история кошелька; счета и операции не меняются. Это основной кошелёк: общая сумма, обзор, аналитика и курсы будут пересчитаны в новой валюте.'
-      : 'В ней показываются баланс и история кошелька; счета и операции не меняются.',
+      ? 'Его валюта — валюта кошелька; балансы счетов и операции не меняются. Это основной кошелёк: общая сумма, обзор, аналитика и курсы будут пересчитаны в новой валюте.'
+      : 'Его валюта — валюта кошелька; балансы счетов и операции не меняются.',
   );
   readonly isEditSubmitting = signal(false);
   readonly editError = signal<string | null>(null);
@@ -268,8 +264,8 @@ export class WalletsComponent implements OnInit {
   readonly editForm = this.formBuilder.nonNullable.group({
     name: ['', Validators.required],
     walletTypeId: ['', Validators.required],
-    /** Display currency (ADR-0012 М4, М14, К6): any active currency; balances and history are shown in it. */
-    displayCurrencyId: ['', Validators.required],
+    /** The primary account (ADR-0032 §1): an active account of the wallet; its currency is the wallet currency. */
+    primaryAccountId: ['', Validators.required],
     purposeDescription: [''],
     includeInTotal: [true],
     displayOrder: [0],
@@ -709,16 +705,14 @@ export class WalletsComponent implements OnInit {
     this.loadWalletTypes();
   }
 
-  /** Display currency of «Изменить»: the newly activated currency joins the active list and is selected. */
-  onCurrencyActivated(created: Currency): void {
-    this.isActivatingCurrency.set(false);
-    this.currencies.update((currencies) => [...currencies.filter((currency) => currency.id !== created.id), created]);
-    this.editForm.controls.displayCurrencyId.setValue(created.id);
-    this.editForm.controls.displayCurrencyId.markAsDirty();
-    this.editForm.controls.displayCurrencyId.markAsTouched();
-  }
+  /** «Основной счёт» of «Изменить» (ADR-0032 §1): the active accounts of the edited wallet; archived ones cannot be primary. */
+  readonly primaryAccountOptions = computed(() =>
+    (this.editingWallet()?.accounts ?? [])
+      .filter((account) => !account.isArchived)
+      .map((account) => ({ id: account.id, label: this.currencyCode(account.currencyId) ?? account.currencyId })),
+  );
 
-  // ---- UC-02: edit wallet (PATCH), including the display currency (М14) ----
+  // ---- UC-02: edit wallet (PATCH), including the primary account (ADR-0032 §1) ----
 
   openEditForm(wallet: Wallet): void {
     this.clearWalletFeedback();
@@ -729,7 +723,7 @@ export class WalletsComponent implements OnInit {
     this.editForm.reset({
       name: wallet.name,
       walletTypeId: wallet.walletTypeId,
-      displayCurrencyId: wallet.displayCurrencyId,
+      primaryAccountId: wallet.primaryAccountId,
       purposeDescription: wallet.purposeDescription ?? '',
       includeInTotal: wallet.includeInTotal,
       displayOrder: wallet.displayOrder,
@@ -776,8 +770,8 @@ export class WalletsComponent implements OnInit {
       displayOrder: raw.displayOrder ?? 0,
       color: raw.color || null,
       icon: raw.icon || null,
-      // Sent only when changed: an omitted value keeps the display currency (openapi WalletUpdateRequest).
-      ...(raw.displayCurrencyId !== wallet.displayCurrencyId && { displayCurrencyId: raw.displayCurrencyId }),
+      // Sent only when changed: an omitted value keeps the primary account (openapi WalletUpdateRequest).
+      ...(raw.primaryAccountId !== wallet.primaryAccountId && { primaryAccountId: raw.primaryAccountId }),
     };
 
     this.walletsService.update(wallet.id, request).subscribe({
